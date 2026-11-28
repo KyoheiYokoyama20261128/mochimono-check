@@ -859,20 +859,27 @@ src/
 └── ui/
     ├── shared/                          # 共有モードの入口（ルーターの外）
     │   ├── SharedAppGate.tsx
-    │   ├── GatePlaceholders.tsx         # ステップ6の仮の画面（ステップ7・9で置き換える）
+    │   ├── GatePage.tsx                 # ゲートの画面の枠（PageHeader・BottomActionBar）
+    │   ├── LoginFlow.tsx                # A1 → A2 の切り替え
     │   ├── LoginEmailPage.tsx           # A1
     │   ├── LoginCodePage.tsx            # A2
+    │   ├── HouseholdSetup.tsx           # H1 → H2 / H3 の切り替え
     │   ├── HouseholdChoicePage.tsx      # H1
     │   ├── CreateHouseholdPage.tsx      # H2
     │   ├── JoinHouseholdPage.tsx        # H3
     │   ├── LocalUploadPrompt.tsx        # M1
-    │   └── SharedStartupError.tsx
+    │   ├── SharedStartupError.tsx       # E1（と起動中の画面 SharedStarting）
+    │   └── MembersProvider.tsx          # メンバー一覧を1か所で読んで配る
     ├── pages/InvitePage.tsx             # S6
+    ├── pages/SharedSettingsSections.tsx # S5 の共有モードの項目（世帯・共有に移す・アカウント）
     ├── components/LastResetLabel.tsx
     ├── components/ConnectionBanner.tsx
     ├── components/DisplayNameSheet.tsx  # D4
     ├── format/formatCheckCaption.ts (+test)
-    └── hooks/useMemberNames.ts / useConnectionStatus.ts / useSharedSessionState.ts
+    ├── format/loginErrorMessage.ts / resendCooldown.ts / inviteText.ts / uploadResultMessage.ts (+test)
+    └── hooks/useMemberNames.ts / useConnectionStatus.ts / useSharedSessionState.ts / useLeaveOnListNotFound.ts
+
+src/dev/fakeSharedRuntime.ts             # 開発専用の偽物の共有モード（9.14「画面の確認」。本番ビルドには入らない）
 ```
 
 変更する既存ファイル: `Item.ts` `Checklist.ts`（+テスト）、`validation.ts`、`ChecklistDto.ts` `ChecklistMapper.ts` `migrations.ts`（+テスト）、`ChecklistService.ts`（+テスト）、`composition.ts`（+テスト）、`main.tsx` `App.tsx`、`ItemRow.tsx` `ChecklistPage.tsx` `ListIndexPage.tsx` `AppSettingsPage.tsx`、`errorMessage.ts`（+テスト）、`.github/workflows/deploy.yml`、`.gitignore`（`.env*.local` を追加）、`package.json`（`@supabase/supabase-js` 2系を追加）。
@@ -1852,7 +1859,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - **`createAppRuntime` は非同期**（`Promise<AppRuntime>`）。共有モードの組み立ては `src/compositionShared.ts` の `createSharedRuntime(options)` に分け、`createAppRuntime` から動的 `import()` で読む。supabase-js（約240kB）を別のチャンクにして、ローカルモードでは読み込まない（ビルドの「500kB を超えるチャンク」の警告も出ない）。`main.tsx` は `createAppRuntime(...).then(...)` で描画し、共有モードなら `runtime.shared.session.start()` を1回だけ呼ぶ（StrictMode の二重実行を避けるため React の外で呼ぶ）。
 - `Services.shared` の型は `SharedServices`（`membership` / `household` / `auth` / `session` / `connection` / `share`）。`membership` はサービスを作ったときの値なので、表示名の最新は `session` の状態（`updateMembership` 後）か `household.listMembers()` で読む。
 - `CreateAppRuntimeOptions` には差し替え用（テスト）に `lifecycle` / `connection` / `share` / `uploadState` も足した。既定はブラウザの実装。
-- `App` は `runtime` を受け取り、`local` なら今までどおり、`shared` なら `SharedAppGate`（`src/ui/shared/SharedAppGate.tsx`）を描画する。ゲートは `useSharedSessionState(session)`（`useSyncExternalStore`）で状態を読み、状態ごとの画面を `GateScreens`（`Starting` / `SignedOut` / `NeedsHousehold` / `StartupError`）から出す。ステップ6では仮の画面（`GatePlaceholders.tsx`）で、ステップ7・9 で本物に差し替える。`ready` では所属（世帯 ID・メンバー ID）ごとに1回だけ `createHouseholdServices` を呼び（`key` で作り直す）、`ServiceProvider` と `RouterProvider` を描画する。`error` の間は `connection` が `online` になったら自動で `retry()` する。
+- `App` は `runtime` を受け取り、`local` なら今までどおり、`shared` なら `SharedAppGate`（`src/ui/shared/SharedAppGate.tsx`）を描画する。ゲートは `useSharedSessionState(session)`（`useSyncExternalStore`）で状態を読み、状態ごとの画面を `GateScreens`（`Starting` / `SignedOut` / `NeedsHousehold` / `StartupError` / `LocalUpload`）から出す。ステップ6では仮の画面だったが、ステップ7・9 で本物に差し替えた（9.12「実装で決めた細部」）。`ready` では所属（世帯 ID・メンバー ID）ごとに1回だけ `createHouseholdServices` を呼び（`key` で作り直す）、`ServiceProvider` と `RouterProvider` を描画する。`error` の間は `connection` が `online` になったら自動で `retry()` する。
 - 型 `ImportMetaEnv` に2つの変数を `src/vite-env.d.ts` で宣言する。
 - `vite.config.ts` でも、本番ビルド（`vite build`）のときに2つの変数の片方だけが設定されていればエラーにする（CI の確認と同じ。手元のビルドでも気づけるように）。
 
@@ -1886,6 +1893,16 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - ゲート（A1〜E1）はルーターの外で `SharedAppGate` が `SharedSessionState` に応じて出し分ける（URL は変えない。ログイン後は開いていたハッシュの画面がそのまま出る）。各画面は第1段階と同じ部品（`PageHeader` / `TextField` / `BottomActionBar`）で作り、主要ボタンは下部の固定バーに置く。
 - ログアウトの確認: 「ログアウトしますか？」「もう一度使うときは、メールに届くコードでログインします」。
 - バックアップ復元の確認文は共有モードでは「世帯のリストがすべて置き換わります。パートナーの端末にも反映されます」。
+
+#### 実装で決めた細部（9.16 ステップ7: ゲート）
+- ゲートはルーターの外なので、`PageHeader` の戻るボタンは `back: { onBack, label }`（前の手順に戻る）も受け取れるようにした（アプリ本体は今までどおり `{ parent, label }`）。各画面は `GatePage`（`PageHeader`＋`main.page__content`＋`BottomActionBar`）で作り、送信ボタンは下部の固定バーに置いて `form` 属性でフォームと結ぶ。
+- `TextField` に `type` / `inputMode` / `autoComplete` / `autoCapitalize` / `autoCorrect` / `spellCheck` / `pattern` / `enterKeyHint` / `hint`（入力欄の下の説明）/ `variant="code"`（大きく等幅）を任意で足した。省略時は第1段階と同じ属性になる（ローカルモードの見た目は変わらない。Playwright で S1〜S3・S5 のスクリーンショットが第1段階と1画素も違わないことを確認）。
+- A1・A2 の画面の切り替え（メール→コード→メールを変える）は `LoginFlow` の状態、H1〜H3 は `HouseholdSetup` の状態で持つ（`SharedSessionState` は変えない）。
+- A2: 6桁そろったかは、ドメインの `isCompleteOtpCode(input)`（`OtpCode.ts`。`parseOtpCode` が通るか）で判定し、そろった瞬間に1回だけ自動で確かめる（失敗したら、入力を変えてそろい直すか「ログイン」で再試行）。再送の待ち時間は `resendRemainingSeconds(sentAt, now)`（`ui/format/resendCooldown.ts`、60秒）で、ボタンに「コードを再送する（42秒後）」と出す。
+- `sendCode` / `verifyCode` の `OfflineError` は「保存できませんでした」になるので、`loginErrorMessage(error, 'send' | 'verify')` で「オフラインのためコードを送れませんでした（確かめられませんでした）。インターネットにつながっているか確かめてください」に言い換える。
+- H1 の「ログアウト」は確認ダイアログを出さない（失うものがなく、すぐにログインし直せるため）。
+- M1（`LocalUploadPrompt`）は `ready` かつ `justCreated` のときに `GateScreens.LocalUpload` として出す。開くと `localUploadOffer()` を読み、`null`（ローカルに無い・移した・断った）なら何も出さずに `finishLocalUpload()`。「移す」が成功したら結果は出さずにそのまま一覧へ（移したリストが一覧に並ぶ）。失敗したらエラーを出し、ボタンを「もう一度」にする。
+- E1 には「インターネットにつながると、自動でもう一度読み込みます」を添える。
 
 #### 「誰が」の表示
 - `useMemberNames(): ReadonlyMap<MemberId, string> | null`（`ui/hooks`）: 共有モードでは `household.listMembers()` を読み、`subscribeMembers` と前面復帰で読み直す。ローカルモードでは `null`。

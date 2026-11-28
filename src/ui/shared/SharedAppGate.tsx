@@ -2,14 +2,12 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import type { Membership } from '../../application/household/HouseholdGateway';
 import type { Services, SharedRuntime } from '../../composition';
 import { useSharedSessionState } from '../hooks/useSharedSessionState';
-import {
-  NeedsHouseholdPlaceholder,
-  SignedOutPlaceholder,
-  StartingPlaceholder,
-  StartupErrorPlaceholder,
-} from './GatePlaceholders';
+import { HouseholdSetup } from './HouseholdSetup';
+import { LocalUploadPrompt } from './LocalUploadPrompt';
+import { LoginFlow } from './LoginFlow';
+import { SharedStarting, SharedStartupError } from './SharedStartupError';
 
-/** ゲートの各画面（SharedSessionState の status ごと）。ステップ7以降で本物の画面に差し替える */
+/** ゲートの各画面（SharedSessionState の status ごと。テストでは差し替えられる） */
 export interface GateScreens {
   /** starting: セッション・所属の確認中 */
   Starting: ComponentType;
@@ -19,13 +17,16 @@ export interface GateScreens {
   NeedsHousehold: ComponentType<{ shared: SharedRuntime; email: string }>;
   /** error: E1（オフラインで起動など） */
   StartupError: ComponentType<{ shared: SharedRuntime; error: unknown }>;
+  /** ready で justCreated: M1（この端末のリストを共有に移すか） */
+  LocalUpload: ComponentType<{ shared: SharedRuntime }>;
 }
 
 export const DEFAULT_GATE_SCREENS: GateScreens = {
-  Starting: StartingPlaceholder,
-  SignedOut: SignedOutPlaceholder,
-  NeedsHousehold: NeedsHouseholdPlaceholder,
-  StartupError: StartupErrorPlaceholder,
+  Starting: SharedStarting,
+  SignedOut: LoginFlow,
+  NeedsHousehold: HouseholdSetup,
+  StartupError: SharedStartupError,
+  LocalUpload: LocalUploadPrompt,
 };
 
 interface Props {
@@ -54,7 +55,8 @@ export function SharedAppGate({ shared, children, screens = DEFAULT_GATE_SCREENS
     case 'error':
       return <screens.StartupError shared={shared} error={state.error} />;
     case 'ready': {
-      // TODO(ステップ9): state.justCreated なら先に M1（LocalUploadPrompt）を出す
+      // 世帯を作った直後は、アプリ本体の前に M1（この端末のリストを共有に移すか）を出す（9.11）
+      if (state.justCreated) return <screens.LocalUpload shared={shared} />;
       const { membership } = state;
       return (
         <HouseholdApp

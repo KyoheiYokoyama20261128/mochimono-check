@@ -15,3 +15,13 @@ export function parseOtpCode(input: string): string {
   }
   return normalized;
 }
+
+/** 正規化すると6桁のコードになるか（コード入力画面で、6桁そろったら自動で確かめるのに使う） */
+export function isCompleteOtpCode(input: string): boolean {
+  try {
+    parseOtpCode(input);
+    return true;
+  } catch {
+    return false;
+  }
+}

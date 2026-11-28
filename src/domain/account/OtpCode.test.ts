@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../checklist/errors';
-import { OTP_CODE_LENGTH, parseOtpCode } from './OtpCode';
+import { isCompleteOtpCode, OTP_CODE_LENGTH, parseOtpCode } from './OtpCode';
 
 describe('parseOtpCode', () => {
   it('6桁の数字を受け付ける', () => {
@@ -22,5 +22,16 @@ describe('parseOtpCode', () => {
       );
     }
     expect(() => parseOtpCode('١٢٣٤٥٦')).toThrow(ValidationError);
+  });
+});
+
+describe('isCompleteOtpCode', () => {
+  it('正規化して6桁になれば true（全角・空白入りの貼り付けも）', () => {
+    expect(isCompleteOtpCode('123456')).toBe(true);
+    expect(isCompleteOtpCode('１２３ ４５６')).toBe(true);
+  });
+
+  it('途中・桁あふれ・英字入りは false', () => {
+    for (const s of ['', '12345', '1234567', '12345a']) expect(isCompleteOtpCode(s)).toBe(false);
   });
 });
