@@ -1,0 +1,151 @@
+import type { SaveChecklistPayload } from '../infrastructure/supabase/checklistDiff';
+import type { ChecklistRemoteApi, RemoteChangeHandlers } from '../infrastructure/supabase/ChecklistRemoteApi';
+import { RemoteCallError } from '../infrastructure/supabase/errors';
+import type { ChecklistRow, ChecklistWithItemsRow, ItemRow } from '../infrastructure/supabase/rows';
+
+type Method = 'fetchAll' | 'fetchOne' | 'saveChecklist' | 'deleteChecklist' | 'replaceAll';
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/**
+ * テスト用の ChecklistRemoteApi。メモリ上の行で save_checklist などのサーバーの動き（9.4）をまねる。
+ * - offline = true で全メソッドが network の RemoteCallError になる
+ * - failNext で次の1回を任意のエラーにする
+ * - 呼ばれた payload を savedPayloads に記録する
+ * - Realtime の通知は emit* で手で起こす（書き込みでは自動で起こさない）
+ * 同じインスタンスを2つのリポジトリに渡すと「夫婦の2台が同じサーバーを使う」状態になる。
+ */
+export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
+  readonly checklists = new Map<string, ChecklistRow>();
+  readonly items = new Map<string, ItemRow>();
+  readonly savedPayloads: SaveChecklistPayload[] = [];
+  readonly calls: Record<Method, number> = {
+    fetchAll: 0,
+    fetchOne: 0,
+    saveChecklist: 0,
+    deleteChecklist: 0,
+    replaceAll: 0,
+  };
+  /** true にすると全メソッドが通信エラーになる */
+  offline = false;
+  /** 他の世帯が使っている ID（replaceAll で重なると 23505） */
+  readonly foreignIds = new Set<string>();
+
+  private readonly subscriptions = new Map<number, { householdId: string; handlers: RemoteChangeHandlers }>();
+  private nextSubscriptionId = 1;
+  private readonly failures = new Map<Method, unknown>();
+
+  /** 開いているチャンネルの数 */
+  get subscriptionCount(): number {
+    return this.subscriptions.size;
+  }
+
+  failNext(method: Method, error: unknown): void {
+    this.failures.set(method, error);
+  }
+
+  /** サーバーに直接行を入れる（相手の端末が保存した状態など） */
+  seed(row: ChecklistWithItemsRow): void {
+    const { items, ...checklist } = clone(row);
+    this.checklists.set(checklist.id, checklist);
+    for (const item of items) this.items.set(item.id, item);
+  }
+
+  /** サーバーで直接リストを消す（相手の端末が削除した） */
+  remove(id: string): void {
+    this.checklists.delete(id);
+    for (const [itemId, item] of this.items) if (item.checklist_id === id) this.items.delete(itemId);
+  }
+
+  // ---- Realtime の通知をまねる ----
+  emitChecklistChanged(id: string): void {
+    this.each((h) => h.onChecklistChanged(id));
+  }
+  emitChecklistDeleted(id: string): void {
+    this.each((h) => h.onChecklistDeleted(id));
+  }
+  emitItemChanged(checklistId: string): void {
+    this.each((h) => h.onItemChanged(checklistId));
+  }
+  emitStatus(status: 'subscribed' | 'disconnected'): void {
+    this.each((h) => h.onStatus(status));
+  }
+
+  // ---- ChecklistRemoteApi ----
+
+  async fetchAll(householdId: string): Promise<unknown[]> {
+    this.begin('fetchAll');
+    return [...this.checklists.values()]
+      .filter((c) => c.household_id === householdId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+      .map((c) => this.withItems(c));
+  }
+
+  async fetchOne(id: string): Promise<unknown | null> {
+    this.begin('fetchOne');
+    const c = this.checklists.get(id);
+    return c === undefined ? null : this.withItems(c);
+  }
+
+  async saveChecklist(payload: SaveChecklistPayload): Promise<void> {
+    this.begin('saveChecklist');
+    this.savedPayloads.push(clone(payload));
+    const id = payload.checklist.id;
+    const exists = this.checklists.has(id);
+    if ((payload.mode === 'update' || payload.mode === 'items_only') && !exists) {
+      throw new RemoteCallError('server', 'P0001', 'checklist_not_found', 400);
+    }
+    if (payload.mode !== 'items_only') this.checklists.set(id, clone(payload.checklist));
+    for (const itemId of payload.deleteItemIds) {
+      if (this.items.get(itemId)?.checklist_id === id) this.items.delete(itemId);
+    }
+    const householdId = this.checklists.get(id)!.household_id;
+    for (const item of payload.upsertItems) {
+      const current = this.items.get(item.id);
+      if (current !== undefined && current.checklist_id !== id) continue;
+      this.items.set(item.id, { ...clone(item), checklist_id: id, household_id: householdId });
+    }
+  }
+
+  async deleteChecklist(id: string): Promise<void> {
+    this.begin('deleteChecklist');
+    this.remove(id);
+  }
+
+  async replaceAll(rows: ChecklistWithItemsRow[]): Promise<void> {
+    this.begin('replaceAll');
+    if (rows.some((r) => this.foreignIds.has(r.id) || r.items.some((i) => this.foreignIds.has(i.id)))) {
+      throw new RemoteCallError('server', '23505', 'duplicate key value violates unique constraint', 409);
+    }
+    const householdIds = new Set(rows.map((r) => r.household_id));
+    for (const c of [...this.checklists.values()]) if (householdIds.has(c.household_id)) this.remove(c.id);
+    for (const row of rows) this.seed(row);
+  }
+
+  subscribe(householdId: string, handlers: RemoteChangeHandlers): () => void {
+    const id = this.nextSubscriptionId++;
+    this.subscriptions.set(id, { householdId, handlers });
+    return () => {
+      this.subscriptions.delete(id);
+    };
+  }
+
+  private withItems(c: ChecklistRow): ChecklistWithItemsRow {
+    const items = [...this.items.values()].filter((i) => i.checklist_id === c.id);
+    return clone({ ...c, items });
+  }
+
+  private each(fn: (handlers: RemoteChangeHandlers) => void): void {
+    for (const { handlers } of [...this.subscriptions.values()]) fn(handlers);
+  }
+
+  private begin(method: Method): void {
+    this.calls[method] += 1;
+    if (this.failures.has(method)) {
+      const error = this.failures.get(method);
+      this.failures.delete(method);
+      throw error;
+    }
+    if (this.offline) throw new RemoteCallError('network', null, 'TypeError: Load failed', 0);
+  }
+}

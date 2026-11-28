@@ -1,0 +1,306 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChecklistService } from '../../application/ChecklistService';
+import { FixedCurrentMemberProvider } from '../../application/CurrentMemberProvider';
+import { OfflineError, RemoteServiceError } from '../../application/errors';
+import { BackupIdConflictError } from '../../application/household/errors';
+import { SerialExecutor } from '../../application/SerialExecutor';
+import { Checklist } from '../../domain/checklist/Checklist';
+import type { ChecklistChangeEvent } from '../../domain/checklist/ChecklistRepository';
+import { ChecklistNotFoundError } from '../../domain/checklist/errors';
+import { FakeChecklistRemoteApi } from '../../testing/FakeChecklistRemoteApi';
+import { FixedClock, SequentialIdGenerator } from '../../testing/fakes';
+import type { ResumeEventSource } from '../BrowserLifecycle';
+import { RemoteCallError } from './errors';
+import { SupabaseChecklistRepository, type SupabaseChecklistRepositoryOptions } from './SupabaseChecklistRepository';
+import { SupabaseRowMapper } from './SupabaseRowMapper';
+
+const at = (m: number) => new Date(Date.UTC(2026, 10, 28, 7, 0) + m * 60_000);
+const silent = { warn: vi.fn() };
+
+function sample(id = 'c1', minute = 0): Checklist {
+  return Checklist.create({ id, name: `リスト${id}`, now: at(minute) })
+    .addItem({ id: `${id}-i1`, name: '着替え', quantity: 3 }, at(minute + 1))
+    .addItem({ id: `${id}-i2`, name: '連絡帳' }, at(minute + 2));
+}
+
+class FakeLifecycle implements ResumeEventSource {
+  readonly listeners = new Set<() => void>();
+  onResume(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  resume() {
+    for (const l of [...this.listeners]) l();
+  }
+}
+
+function setup(options: SupabaseChecklistRepositoryOptions = {}, api = new FakeChecklistRemoteApi()) {
+  const lifecycle = new FakeLifecycle();
+  const repo = new SupabaseChecklistRepository(api, 'h1', { lifecycle, logger: silent, ...options });
+  const events: ChecklistChangeEvent[] = [];
+  return { api, repo, lifecycle, events, listen: () => repo.subscribe((e) => events.push(e)) };
+}
+
+describe('SupabaseChecklistRepository', () => {
+  describe('読み書き', () => {
+    it('往復: save → findById で同じ内容（checkedBy / lastResetBy を含む）', async () => {
+      const { repo } = setup();
+      const c = sample().toggleItem('c1-i1', at(5), 'm1').reset(at(6), 'm2').toggleItem('c1-i2', at(7), 'm2');
+      await repo.save(c);
+      const back = await repo.findById('c1');
+      expect(back?.toSnapshot()).toEqual(c.toSnapshot());
+      expect(await repo.findById('none')).toBeNull();
+    });
+
+    it('findAll は作成日時順。読めない行は読み飛ばして警告する', async () => {
+      const { api, repo } = setup();
+      api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c2', 10), 'h1'));
+      api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c1', 0), 'h1'));
+      api.seed({ ...SupabaseRowMapper.toChecklistWithItemsRow(sample('bad', 5), 'h1'), name: '' });
+      api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('other', 1), 'h2'));
+      silent.warn.mockClear();
+      expect((await repo.findAll()).map((c) => c.id)).toEqual(['c1', 'c2']);
+      expect(silent.warn).toHaveBeenCalledTimes(1);
+      expect(api.checklists.has('bad')).toBe(true); // サーバーのデータは消さない
+      expect(await repo.takeSkippedDataReport()).toBeNull();
+    });
+
+    it('新規は upsert、チェック1件は items_only・1行だけ送る', async () => {
+      const { api, repo } = setup();
+      const c = sample();
+      await repo.save(c);
+      expect(api.savedPayloads[0]?.mode).toBe('upsert');
+      const loaded = (await repo.findById('c1'))!;
+      await repo.save(loaded.toggleItem('c1-i2', at(5), 'm1'));
+      expect(api.savedPayloads[1]).toMatchObject({ mode: 'items_only', deleteItemIds: [] });
+      expect(api.savedPayloads[1]?.upsertItems.map((i) => i.id)).toEqual(['c1-i2']);
+    });
+
+    it('変更がなければ通信しない', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample());
+      await repo.save((await repo.findById('c1'))!);
+      expect(api.calls.saveChecklist).toBe(1);
+    });
+
+    it('2台で同じリストの別の持ち物を続けてチェックしても、両方のチェックが残る（差分保存）', async () => {
+      const api = new FakeChecklistRemoteApi();
+      const clock = new FixedClock(at(10));
+      const ids = new SequentialIdGenerator();
+      const papaRepo = new SupabaseChecklistRepository(api, 'h1', { logger: silent });
+      const mamaRepo = new SupabaseChecklistRepository(api, 'h1', { logger: silent });
+      const papa = new ChecklistService(papaRepo, clock, ids, new SerialExecutor(), new FixedCurrentMemberProvider('papa'));
+      const mama = new ChecklistService(mamaRepo, clock, ids, new SerialExecutor(), new FixedCurrentMemberProvider('mama'));
+      await papaRepo.save(sample());
+      // 2台とも同じ内容を表示している
+      await papaRepo.findAll();
+      await mamaRepo.findAll();
+      await papa.toggleItem('c1', 'c1-i1');
+      clock.advanceMinutes(1);
+      await mama.toggleItem('c1', 'c1-i2');
+      const result = (await papaRepo.findById('c1'))!;
+      expect(result.checkOf('c1-i1')?.by).toBe('papa');
+      expect(result.checkOf('c1-i2')?.by).toBe('mama');
+    });
+
+    it('delete はキャッシュから消して deleted を通知する', async () => {
+      const { api, repo, events, listen } = setup();
+      listen();
+      await repo.save(sample());
+      await repo.delete('c1');
+      expect(api.checklists.has('c1')).toBe(false);
+      expect(events).toEqual([
+        { type: 'saved', id: 'c1' },
+        { type: 'deleted', id: 'c1' },
+      ]);
+    });
+
+    it('replaceAll は置き換えて replacedAll を通知。ID の重なり（23505）は BackupIdConflictError', async () => {
+      const { api, repo, events, listen } = setup();
+      listen();
+      await repo.save(sample('old'));
+      await repo.replaceAll([sample('c1'), sample('c2', 5)]);
+      expect([...api.checklists.keys()].sort()).toEqual(['c1', 'c2']);
+      expect(events.at(-1)).toEqual({ type: 'replacedAll' });
+      api.foreignIds.add('c3');
+      await expect(repo.replaceAll([sample('c3')])).rejects.toBeInstanceOf(BackupIdConflictError);
+      expect([...api.checklists.keys()].sort()).toEqual(['c1', 'c2']);
+    });
+
+    it('サーバーの想定外のエラーは RemoteServiceError', async () => {
+      const { api, repo } = setup();
+      api.failNext('fetchAll', new RemoteCallError('server', '42501', 'permission denied', 403));
+      await expect(repo.findAll()).rejects.toBeInstanceOf(RemoteServiceError);
+    });
+  });
+
+  describe('相手が削除したリスト', () => {
+    it('保存すると ChecklistNotFoundError、deleted を通知し、復活させない', async () => {
+      const { api, repo, events, listen } = setup();
+      listen();
+      await repo.save(sample());
+      const loaded = (await repo.findById('c1'))!;
+      api.remove('c1'); // 相手が削除
+      await expect(repo.save(loaded.toggleItem('c1-i1', at(5), 'm1'))).rejects.toBeInstanceOf(ChecklistNotFoundError);
+      expect(events.at(-1)).toEqual({ type: 'deleted', id: 'c1' });
+      expect(api.checklists.has('c1')).toBe(false);
+    });
+
+    it('ChecklistService 経由でも ChecklistNotFoundError', async () => {
+      const { api, repo } = setup();
+      const service = new ChecklistService(repo, new FixedClock(at(5)), new SequentialIdGenerator());
+      await repo.save(sample());
+      api.remove('c1');
+      await expect(service.toggleItem('c1', 'c1-i1')).rejects.toBeInstanceOf(ChecklistNotFoundError);
+    });
+  });
+
+  describe('オフライン', () => {
+    it('読み込み済みならキャッシュを返し、保存は OfflineError(write)', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample());
+      await repo.findAll();
+      api.offline = true;
+      expect((await repo.findAll()).map((c) => c.id)).toEqual(['c1']);
+      const cached = (await repo.findById('c1'))!;
+      expect(cached.id).toBe('c1');
+      const error = await repo.save(cached.toggleItem('c1-i1', at(5), 'm1')).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OfflineError);
+      expect((error as OfflineError).operation).toBe('write');
+      await expect(repo.delete('c1')).rejects.toBeInstanceOf(OfflineError);
+      await expect(repo.replaceAll([])).rejects.toBeInstanceOf(OfflineError);
+      // 失敗した保存はキャッシュに入らない
+      expect((await repo.findById('c1'))?.checkOf('c1-i1')).toBeNull();
+    });
+
+    it('未読み込みなら OfflineError(read)', async () => {
+      const { api, repo } = setup();
+      api.offline = true;
+      const error = await repo.findAll().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OfflineError);
+      expect((error as OfflineError).operation).toBe('read');
+      await expect(repo.findById('c1')).rejects.toBeInstanceOf(OfflineError);
+    });
+
+    it('通信が戻ればサーバーの内容を読む', async () => {
+      const { api, repo } = setup();
+      await repo.findAll();
+      api.offline = true;
+      expect(await repo.findAll()).toEqual([]);
+      api.offline = false;
+      api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample(), 'h1'));
+      expect((await repo.findAll()).map((c) => c.id)).toEqual(['c1']);
+    });
+  });
+
+  describe('Realtime の通知', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('対応表どおりに saved / deleted を出す。キャッシュに無い ID の DELETE は無視する', async () => {
+      const { api, repo, events, listen } = setup();
+      await repo.save(sample('c1'));
+      listen();
+      api.emitChecklistChanged('c1');
+      vi.advanceTimersByTime(100);
+      api.emitItemChanged('c2');
+      vi.advanceTimersByTime(100);
+      api.emitChecklistDeleted('other-household-list');
+      api.emitChecklistDeleted('c1');
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([
+        { type: 'saved', id: 'c1' },
+        { type: 'saved', id: 'c2' },
+        { type: 'deleted', id: 'c1' },
+      ]);
+    });
+
+    it('100ms ためて同じ ID は最後の1つにまとめる', async () => {
+      const { api, repo, events, listen } = setup();
+      await repo.save(sample('c1'));
+      listen();
+      api.emitChecklistChanged('c1');
+      api.emitItemChanged('c1');
+      api.emitItemChanged('c2');
+      vi.advanceTimersByTime(99);
+      expect(events).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(events).toEqual([
+        { type: 'saved', id: 'c1' },
+        { type: 'saved', id: 'c2' },
+      ]);
+    });
+
+    it('異なるリストが4つ以上なら replacedAll 1つにまとめる', () => {
+      const { api, events, listen } = setup();
+      listen();
+      for (const id of ['a', 'b', 'c', 'd', 'a']) api.emitItemChanged(id);
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([{ type: 'replacedAll' }]);
+    });
+
+    it('自分の保存はすぐ通知する（Realtime を待たない）', async () => {
+      const { repo, events, listen } = setup();
+      listen();
+      await repo.save(sample());
+      expect(events).toEqual([{ type: 'saved', id: 'c1' }]);
+    });
+
+    it('disconnected → subscribed で replacedAll。最初の subscribed では出さない', () => {
+      const { api, events, listen } = setup();
+      listen();
+      api.emitStatus('subscribed');
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([]);
+      api.emitStatus('disconnected');
+      api.emitStatus('disconnected');
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([]);
+      api.emitStatus('subscribed');
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([{ type: 'replacedAll' }]);
+    });
+
+    it('前面復帰・オンライン復帰（lifecycle）で replacedAll', () => {
+      const { lifecycle, events, listen } = setup();
+      listen();
+      lifecycle.resume();
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([{ type: 'replacedAll' }]);
+    });
+
+    it('最初のリスナーでチャンネルを開き、最後のリスナーが外れて少したつと閉じる', () => {
+      const { api, repo, lifecycle } = setup({ closeDelayMs: 5000 });
+      const a = repo.subscribe(() => {});
+      const b = repo.subscribe(() => {});
+      expect(api.subscriptionCount).toBe(1);
+      expect(lifecycle.listeners.size).toBe(1);
+      a();
+      b();
+      // 画面の切り替え（外してすぐ付け直す）では開き直さない
+      vi.advanceTimersByTime(4999);
+      const c = repo.subscribe(() => {});
+      vi.advanceTimersByTime(10_000);
+      expect(api.subscriptionCount).toBe(1);
+      c();
+      vi.advanceTimersByTime(5000);
+      expect(api.subscriptionCount).toBe(0);
+      expect(lifecycle.listeners.size).toBe(0);
+    });
+
+    it('閉じたあとは通知しない', () => {
+      const { api, repo, events } = setup({ closeDelayMs: 0 });
+      const off = repo.subscribe((e) => events.push(e));
+      api.emitItemChanged('c1');
+      off();
+      vi.advanceTimersByTime(100);
+      expect(events).toEqual([]);
+    });
+  });
+});
