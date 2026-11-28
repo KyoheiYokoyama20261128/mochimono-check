@@ -33,7 +33,7 @@ export class FakeHouseholdGateway implements HouseholdGateway {
   /** 招待コードの有効期限（発行時刻からではなく固定値。テストで比べやすいように） */
   inviteExpiresAt = new Date('2026-11-29T07:30:00.000Z');
 
-  private membership: Membership | null = null;
+  protected membership: Membership | null = null;
   private readonly members = new Map<HouseholdId, Member[]>();
   private readonly invites = new Map<string, { householdId: HouseholdId; used: boolean }>();
   private readonly memberListeners = new Map<HouseholdId, Set<() => void>>();
@@ -54,6 +54,18 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     this.addMember(householdId, Member.create({ id: this.nextId('member'), displayName: ownerName }));
     this.issue(householdId, code);
     return householdId;
+  }
+
+  /** 世帯に別の人（パートナー）を加える（通知はしない。必要なら emitMembersChanged） */
+  seedMember(householdId: HouseholdId, displayName: string): Member {
+    const member = Member.create({ id: this.nextId('member'), displayName });
+    this.addMember(householdId, member);
+    return member;
+  }
+
+  /** 世帯のメンバー（自分の世帯でなくてもよい。テスト・開発用の確認） */
+  membersOf(householdId: HouseholdId): Member[] {
+    return [...(this.members.get(householdId) ?? [])];
   }
 
   /** 次の1回の呼び出しを error で失敗させる */

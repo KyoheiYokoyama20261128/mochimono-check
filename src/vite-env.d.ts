@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;
   /** Supabase の anon key（公開してよい鍵） */
   readonly VITE_SUPABASE_ANON_KEY?: string;
+  /** 開発専用: '1' なら `npm run dev` で偽物の共有モード（src/dev/fakeSharedRuntime.ts）。本番ビルドでは無視される */
+  readonly VITE_FAKE_SHARED?: string;
 }
 
 interface ImportMeta {

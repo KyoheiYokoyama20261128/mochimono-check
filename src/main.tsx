@@ -9,8 +9,15 @@ import './ui/styles/index.css';
 // データが消されにくくなるよう永続化を頼む（対応していなければ何もしない）
 void requestPersistentStorage(typeof navigator === 'undefined' ? undefined : navigator.storage);
 
-// VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY がビルド時に両方あれば共有モード、どちらもなければローカルモード（9.10）
-void createAppRuntime({ supabase: readSupabaseConfig(import.meta.env) }).then((runtime) => {
+// VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY がビルド時に両方あれば共有モード、どちらもなければローカルモード（9.10）。
+// 開発サーバーで VITE_FAKE_SHARED=1 なら Supabase の代わりに偽物を使う共有モード（本番ビルドでは import.meta.env.DEV が
+// false になり、この分岐ごと消える）
+const runtimePromise =
+  import.meta.env.DEV && import.meta.env.VITE_FAKE_SHARED === '1'
+    ? import('./dev/fakeSharedRuntime').then((m) => m.createFakeAppRuntime())
+    : createAppRuntime({ supabase: readSupabaseConfig(import.meta.env) });
+
+void runtimePromise.then((runtime) => {
   if (runtime.mode === 'shared') void runtime.shared.session.start();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

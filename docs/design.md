@@ -1934,6 +1934,11 @@ npx supabase test db      # supabase/tests の pgTAP を実行
   - 並べた結果を比べるときは `order by … collate "C"` にする（Supabase とローカルで既定の照合順序が違っても結果が変わらないように）。
   - 参考: 9.3〜9.5 の SQL は、実装時に `local-shim/run.sh`（素の Postgres 16）で pgTAP 225件が通ることを確認した。設計時にも素の Postgres 16（`auth.users` / `auth.uid()` / `anon` / `authenticated` / `supabase_realtime` を仮に作ったもの）で適用でき、世帯の作成・招待・参加、RLS による他の世帯の遮断、`save_checklist` の3モード（無いリストは `checklist_not_found`、CHECK 違反で全部巻き戻る）、`import_checklists` の2回目が全件 `skipped`、`replace_all_checklists` の失敗で元のまま、を確認済み。Supabase 本体での確認は pgTAP で行う。
 - **結合テスト（任意）**: `src/infrastructure/supabase/SupabaseChecklistRemoteApi.integration.test.ts`。環境変数 `SUPABASE_TEST_URL` / `SUPABASE_TEST_ANON_KEY` があるときだけ実行（`describe.skipIf`）。ローカルの Supabase に2ユーザーでログインし、保存・取得・Realtime の通知を確かめる（ローカルのメール受信箱 Mailpit `http://127.0.0.1:54324` を使わず、`supabase.auth.signUp` ＋ `config.toml` の `enable_confirmations = false` で作る）。
+- **画面の確認（開発専用の偽物の共有モード）**: Supabase なしで共有モードの画面（ゲート・誰がの表示・設定）を確かめるため、`src/dev/fakeSharedRuntime.ts` を置く。`VITE_FAKE_SHARED=1 npm run dev` のときだけ `main.tsx` が動的 `import()` で読み、`SharedRuntime` を `src/testing/` の偽物（`FakeAuthGateway`・`FakeHouseholdGateway` を継承した取り込み付きの偽物・`FakeChecklistRemoteApi`＋本物の `SupabaseChecklistRepository`）で組み立てる。
+  - 条件は `import.meta.env.DEV && import.meta.env.VITE_FAKE_SHARED === '1'`。本番ビルドでは `DEV` が `false` に置き換わって分岐ごと消えるので、偽物は本番の成果物に入らない（`npm run build` の `dist` に含まれないことを確認済み）。
+  - ログインはどのメールアドレスでもコード `123456`。招待コード `K7Q-4MZ` で「パパ」の世帯（リスト「保育園」入り）に参加できる。ブラウザの offline（DevTools・Playwright の `setOffline`）で通信が全部失敗する。データはメモリだけで、再読み込みで最初に戻る。
+  - `window.__fakeShared` でパートナーの操作をまねる: `addPartner(name)`・`partnerToggle(itemName)`・`partnerReset(listName)`・`partnerDeleteList(listName, { notify })`（`notify: false` は Realtime の通知を取りこぼした状態）。
+  - そのため `FakeHouseholdGateway` に `seedMember(householdId, name)`・`membersOf(householdId)` を足し、`membership` を `protected` にした。
 - **利用者が実機で確認すること**（自動テストでは確かめられない）:
   1. iPhone のホーム画面版で、メールのコードがキーボード上に候補表示され、タップで入力できる
   2. ホーム画面版を閉じて開き直してもログインしたまま（数日後も）
