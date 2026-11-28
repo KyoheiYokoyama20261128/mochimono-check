@@ -6,6 +6,7 @@
 - 更新: 2026-11-28 確認事項 Q3〜Q6・Q8〜Q12 の回答を反映（第2段階はオンライン前提・世帯単位で全リスト共有・後勝ち、将来の複製機能を考慮）
 - 更新: 2026-11-28 第1段階の実装に合わせて修正（BackupService の Serializer、持ち物削除の位置、updatedAt の更新範囲）
 - 更新: 2026-11-28 端末の時計がリセット時刻より遅れていてもチェックできるよう、チェック時刻を「リセット時刻＋1ミリ秒」以上にするルールを追加（6.1）
+- 更新: 2026-11-28 ChecklistService と BackupService の変更操作を共通の `SerialExecutor` で1つずつ実行するように変更（2.3）
 - 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
 
 ---
@@ -239,6 +240,7 @@ export class ChecklistService {
     private readonly repo: ChecklistRepository,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly serial: SerialExecutor = new SerialExecutor(), // BackupService と共有する
   ) {}
 
   listAll(): Promise<Checklist[]>;
@@ -264,6 +266,7 @@ export class BackupService {
     private readonly repo: ChecklistRepository,
     private readonly clock: Clock,
     private readonly serializer: ChecklistSerializer, // JSONの解析・移行・検証（実装: infrastructure の JsonChecklistSerializer）
+    private readonly serial: SerialExecutor = new SerialExecutor(), // ChecklistService と共有する
   ) {}
 
   /** 全リストを保存形式（5章）と同じJSON文字列にする */
@@ -275,6 +278,7 @@ export class BackupService {
 ```
 
 - ファイル名: `mochimono-check-backup-YYYYMMDD-HHmm.json`
+- 変更操作の直列化: `ChecklistService` の変更系メソッド（取得→操作→保存）と `importReplacingAll` の `replaceAll` は、composition root で作った**1つの `SerialExecutor`（`application/SerialExecutor.ts`）を共有**し、受け付けた順に1つずつ実行する。実行中の消し込みが復元の後に保存されて、復元した内容を上書きするのを防ぐ。
 - JSON の形式は localStorage の保存形式（5.2）と同一とし、`ChecklistMapper` と `migrations` を共用する。古いバージョンのバックアップも読み込める。
 - アプリケーション層はインフラ層を import できないため、JSON の解析・移行・検証は `ChecklistSerializer` インターフェース越しに行う（実装は `ChecklistMapper` と `migrations` を使う `JsonChecklistSerializer`）。
 - ファイルの保存・選択というブラウザ依存部分は `infrastructure/backup/BackupFileGateway.ts` に分離する。
@@ -621,6 +625,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | ドメインはイミュータブル | React の再描画判定と相性がよい。意図しない共有変更を防ぐ | ミュータブルなクラス＋明示的な通知 |
 | 薄いアプリケーション層（ChecklistService / BackupService）を追加 | 「取得→操作→保存」を UI から追い出す。UIの責務を表示に限定 | UI のカスタムフックで直接リポジトリを使う |
 | リポジトリは最初から非同期・購読付き | Supabase 差し替え時に上位層を変更しない | 第1段階は同期APIにして後で変える |
+| 変更操作は共有の `SerialExecutor` で1つずつ実行 | リポジトリが非同期なので「取得→保存」の間に別の操作（復元を含む）が割り込むと上書きが起きる。サービスをまたいで順番を保証する | サービスごとにキューを持つ（復元と消し込みの順序が保証されない）、リポジトリ側でロック |
 | ID は UUID、日時は UTC ISO 文字列 | 複数端末での採番衝突回避、タイムゾーン非依存 | 連番、ローカル時刻 |
 | 並び順は数値 `sortOrder`（中間値挿入） | サーバーでは行単位保存になる。移動時に1行の更新で済む | 配列順のみ／毎回全件振り直し |
 | localStorage は全データを1キーに保存 | 書き込みが原子的で、マイグレーションも1回で済む。データ量は小さい | リストごとにキーを分ける |
