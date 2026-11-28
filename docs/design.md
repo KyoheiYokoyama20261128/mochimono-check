@@ -805,7 +805,13 @@ supabase/
     ├── 01_rls.test.sql                  # pgTAP（9.14）
     ├── 02_household.test.sql
     ├── 03_save_checklist.test.sql
-    └── 04_replace_import.test.sql
+    ├── 04_replace_import.test.sql
+    └── local-shim/                      # Docker なしで素の Postgres に流すための代用品と実行スクリプト（9.14）
+        ├── README.md
+        ├── shim.psql
+        └── run.sh
+
+.github/workflows/db-test.yml            # supabase/** が変わったら `supabase test db`（9.14）
 
 src/
 ├── domain/
@@ -1325,6 +1331,9 @@ to authenticated;
 - `replace_all_checklists` で、ID が**他の世帯**のリスト・持ち物と重なると主キー違反（`23505`）で全体が失敗する（同じバックアップを2つの世帯で復元した場合。現実にはほぼ起きない）。クライアントは「このバックアップは別の世帯で使われているため復元できませんでした」と表示する。`import_checklists` は同じ場合に黙って飛ばす（`skipped` に数える）。
 - 招待コードは 31^6 ≒ 8.9億通り。有効期限24時間・最新1つだけ有効・失敗は1時間10回までなので総当たりは現実的でない。`get_byte % 31` のわずかな偏りは問題にしない。
 - 世帯の人数上限は10人（夫婦＋祖父母などを想定した安全弁）。
+- ID が**他の世帯**の行と重なったときの `save_checklist`（pgTAP で確認済み。UUID なので現実にはほぼ起きない）:
+  - `'upsert'` のリスト ID が他の世帯のリストと同じ → `on conflict do update` が RLS に当たり `42501` で全体が失敗する（他の世帯の行は変わらない）。
+  - 持ち物 ID が他のリスト（同じ世帯・他の世帯とも）の持ち物と同じ → `where public.items.checklist_id = excluded.checklist_id` により、その持ち物だけ黙って飛ばす（元の持ち物は移動も変更もされない）。`p_delete_item_ids` に他のリストの持ち物 ID があっても消さない。
 
 ### 9.5 Realtime（相手の変更の受け取り）
 
@@ -1874,8 +1883,10 @@ npx supabase test db      # supabase/tests の pgTAP を実行
   - ユーザーの切り替えは各テスト内で `insert into auth.users (id, email) …` してから `set local role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '<uuid>', 'role', 'authenticated')::text, true);`。
   - 確認すること: 他の世帯のリスト・持ち物・メンバーが見えない／書けない（select / insert / update / delete・`save_checklist`・`replace_all_checklists`）、未ログイン（`anon`）は何もできない、`household_invites` を直接読めない、世帯の作成（2回目は `already_in_household`）、招待（期限切れ・使用済み・発行し直した古いコードは `invalid_invite`、11回目は `too_many_attempts`、自分ひとり・0件の世帯からは移れる・リストがあれば移れない）、`save_checklist` の3つのモード（`update` / `items_only` で無いリストは `checklist_not_found`、削除と追加が1トランザクション、途中の CHECK 違反で全部巻き戻る）、`checked_by` に他の世帯のメンバーを入れると `null` になる、`replace_all_checklists` の途中失敗で元のまま、`import_checklists` の2回目は全部 `skipped`。
   - CI: `.github/workflows/db-test.yml` を追加し、`supabase/**` が変わったときに `supabase/setup-cli@v1` → `supabase db start` → `supabase test db` を実行する（GitHub の ubuntu ランナーは Docker が使える）。
-  - Docker が使えない環境で実装するエージェントは pgTAP を書くところまでとし、実行は CI に任せる（素の Postgres には `auth` スキーマや `supabase_realtime` が無いので、そのままでは流せない）。
-  - 参考: 9.3〜9.5 の SQL は、設計時に素の Postgres 16（`auth.users` / `auth.uid()` / `anon` / `authenticated` / `supabase_realtime` を仮に作ったもの）で適用でき、世帯の作成・招待・参加、RLS による他の世帯の遮断、`save_checklist` の3モード（無いリストは `checklist_not_found`、CHECK 違反で全部巻き戻る）、`import_checklists` の2回目が全件 `skipped`、`replace_all_checklists` の失敗で元のまま、を確認済み。Supabase 本体での確認は pgTAP で行う。
+  - Docker が使えない環境では `supabase/tests/local-shim/run.sh` で流す。使い捨てのクラスタに、`auth.users` / `auth.uid()` / `anon` / `authenticated` / `service_role` / public の既定の権限 / `supabase_realtime` の代用品（`shim.psql`）→ migrations を適用し、`pg_prove` で全テストを実行する（必要なもの・使い方は `supabase/tests/local-shim/README.md`）。代用品なので最終確認は CI の `supabase test db`。
+  - テストの補助関数（`tests` スキーマ）は各テストファイルの中で作り、ファイルの最後の `rollback` で消える。`supabase test db` はファイルごとに別のトランザクションで流すため、補助関数は各ファイルに同じものを書く。
+  - 並べた結果を比べるときは `order by … collate "C"` にする（Supabase とローカルで既定の照合順序が違っても結果が変わらないように）。
+  - 参考: 9.3〜9.5 の SQL は、実装時に `local-shim/run.sh`（素の Postgres 16）で pgTAP 225件が通ることを確認した。設計時にも素の Postgres 16（`auth.users` / `auth.uid()` / `anon` / `authenticated` / `supabase_realtime` を仮に作ったもの）で適用でき、世帯の作成・招待・参加、RLS による他の世帯の遮断、`save_checklist` の3モード（無いリストは `checklist_not_found`、CHECK 違反で全部巻き戻る）、`import_checklists` の2回目が全件 `skipped`、`replace_all_checklists` の失敗で元のまま、を確認済み。Supabase 本体での確認は pgTAP で行う。
 - **結合テスト（任意）**: `src/infrastructure/supabase/SupabaseChecklistRemoteApi.integration.test.ts`。環境変数 `SUPABASE_TEST_URL` / `SUPABASE_TEST_ANON_KEY` があるときだけ実行（`describe.skipIf`）。ローカルの Supabase に2ユーザーでログインし、保存・取得・Realtime の通知を確かめる（ローカルのメール受信箱 Mailpit `http://127.0.0.1:54324` を使わず、`supabase.auth.signUp` ＋ `config.toml` の `enable_confirmations = false` で作る）。
 - **利用者が実機で確認すること**（自動テストでは確かめられない）:
   1. iPhone のホーム画面版で、メールのコードがキーボード上に候補表示され、タップで入力できる
