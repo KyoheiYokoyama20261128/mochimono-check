@@ -264,6 +264,11 @@
   height: 15px;
 }
 
+/* 読み上げ用に常に置く領域。空のときは .page__content の gap を打ち消して場所を取らない */
+.ready-banner-region:empty {
+  margin-bottom: calc(-1 * var(--space-4));
+}
+
 .ready-banner {
   display: flex;
   align-items: center;

@@ -67,7 +67,7 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
         }
       />
       <main className="page__content">
-        {ready && <ReadyBanner />}
+        <ReadyBanner ready={ready} />
         <section className="check-summary" aria-label="チェックの状況">
           <Progress checked={checkedCount} total={total} />
           <LastCheckedLabel at={checklist.lastCheckedAt()} now={now} />
