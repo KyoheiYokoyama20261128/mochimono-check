@@ -72,7 +72,7 @@ end $$;
 do $$ begin perform public.join_household('XXXXXX', 'B'); end $$;
 reset role;
 
-select plan(71);
+select plan(75);
 
 -- ===== schema-level checks =====
 select ok((select bool_and(relrowsecurity) from pg_class
@@ -119,11 +119,16 @@ select throws_ok(
      values ('ca000000-0000-4000-8000-0000000000ff',
              tests.household_id('b0000000-0000-4000-8000-000000000001'), 'x', now(), now()) $$,
   '42501', null, 'A cannot insert a checklist into household B');
-select lives_ok(
+-- 20261128000500_review_fixes: checklists / items are written only through the RPCs
+select throws_ok(
   $$ insert into public.checklists (id, household_id, name, created_at, updated_at)
      values ('ca000000-0000-4000-8000-000000000002',
              tests.household_id('a0000000-0000-4000-8000-000000000001'), '直接', now(), now()) $$,
-  'A can insert a checklist into household A');
+  '42501', null, 'A cannot insert a checklist directly, even into household A');
+select lives_ok(
+  $$ select public.save_checklist('upsert', tests.list_json('ca000000-0000-4000-8000-000000000002', '直接'),
+       '[]', '{}') $$,
+  'A creates a second checklist through save_checklist');
 select throws_ok(
   $$ insert into public.items (id, household_id, checklist_id, name, quantity, sort_order, created_at, updated_at)
      values ('da000000-0000-4000-8000-0000000000ff',
@@ -135,7 +140,13 @@ select throws_ok(
      values ('da000000-0000-4000-8000-0000000000fe',
              tests.household_id('a0000000-0000-4000-8000-000000000001'),
              'cb000000-0000-4000-8000-000000000001', 'x', 1, 0, now(), now()) $$,
-  '23503', null, 'an item of household A cannot point at a checklist of household B');
+  '42501', null, 'A cannot insert an item directly, even into household A');
+select throws_ok(
+  $$ insert into public.items (id, household_id, checklist_id, name, quantity, sort_order, created_at, updated_at)
+     values ('da000000-0000-4000-8000-0000000000fc',
+             tests.household_id('a0000000-0000-4000-8000-000000000001'),
+             'ca000000-0000-4000-8000-000000000001', 'x', 1, 0, now(), now()) $$,
+  '42501', null, 'A cannot insert an item directly into its own checklist');
 select throws_ok(
   $$ insert into public.households (created_by) values (auth.uid()) $$,
   '42501', null, 'households cannot be inserted directly');
@@ -150,12 +161,12 @@ select throws_ok(
   '42501', null, 'household_invites cannot be inserted directly');
 
 -- update
-select is_empty(
-  $$ update public.checklists set name = '乗っ取り' where id = 'cb000000-0000-4000-8000-000000000001' returning id $$,
-  'A cannot update a checklist of household B');
-select is_empty(
-  $$ update public.items set name = '乗っ取り' where id = 'db000000-0000-4000-8000-000000000001' returning id $$,
-  'A cannot update an item of household B');
+select throws_ok(
+  $$ update public.checklists set name = '乗っ取り' where id = 'cb000000-0000-4000-8000-000000000001' $$,
+  '42501', null, 'A cannot update a checklist of household B');
+select throws_ok(
+  $$ update public.items set name = '乗っ取り' where id = 'db000000-0000-4000-8000-000000000001' $$,
+  '42501', null, 'A cannot update an item of household B');
 select throws_ok(
   $$ update public.checklists set household_id = tests.household_id('b0000000-0000-4000-8000-000000000001')
      where id = 'ca000000-0000-4000-8000-000000000002' $$,
@@ -164,9 +175,22 @@ select throws_ok(
   $$ update public.items set household_id = tests.household_id('b0000000-0000-4000-8000-000000000001')
      where id = 'da000000-0000-4000-8000-000000000001' $$,
   '42501', null, 'A cannot move its item into household B');
-select isnt_empty(
-  $$ update public.checklists set name = '直接2' where id = 'ca000000-0000-4000-8000-000000000002' returning id $$,
-  'A can update its own checklist');
+select throws_ok(
+  $$ update public.checklists set name = '直接2' where id = 'ca000000-0000-4000-8000-000000000002' $$,
+  '42501', null, 'A cannot update its own checklist directly');
+select throws_ok(
+  $$ update public.items set checked_at = now(), checked_by = tests.member_id('a0000000-0000-4000-8000-000000000002')
+     where id = 'da000000-0000-4000-8000-000000000001' $$,
+  '42501', null, 'A cannot update its own item directly (e.g. to forge checked_by)');
+select ok(not has_table_privilege('authenticated', 'public.checklists', 'insert')
+          and not has_table_privilege('authenticated', 'public.checklists', 'update')
+          and not has_table_privilege('authenticated', 'public.items', 'insert')
+          and not has_table_privilege('authenticated', 'public.items', 'update')
+          and has_table_privilege('authenticated', 'public.checklists', 'select')
+          and has_table_privilege('authenticated', 'public.checklists', 'delete')
+          and has_table_privilege('authenticated', 'public.items', 'select')
+          and has_table_privilege('authenticated', 'public.items', 'delete'),
+  'authenticated keeps only select / delete on checklists and items');
 select throws_ok($$ update public.households set created_by = null $$, '42501', null,
   'households cannot be updated directly');
 select throws_ok($$ update public.household_members set display_name = 'x' $$, '42501', null,

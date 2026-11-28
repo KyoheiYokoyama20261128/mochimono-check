@@ -69,7 +69,7 @@ select lives_ok($$
       || jsonb_build_object('household_id', tests.household_id('b0000000-0000-4000-8000-000000000001')),
     jsonb_build_array(
       tests.item_json('e0000000-0000-4000-8000-000000000001', 'タオル', 1000, 1,
-                      '2026-11-28T07:30:00Z', tests.member_id('a0000000-0000-4000-8000-000000000002')),
+                      '2026-11-28T07:30:00Z', tests.member_id('a0000000-0000-4000-8000-000000000001')),
       tests.item_json('e0000000-0000-4000-8000-000000000002', '着替え', 2000, 3)),
     '{}')
 $$, 'upsert a new list with 2 items');
@@ -86,7 +86,7 @@ select results_eq(
   $$ values
      ('e0000000-0000-4000-8000-000000000001'::uuid, tests.household_id('a0000000-0000-4000-8000-000000000001'),
       'c0000000-0000-4000-8000-000000000001'::uuid, 'タオル'::text, 1, 1000::float8,
-      '2026-11-28T07:30:00Z'::timestamptz, tests.member_id('a0000000-0000-4000-8000-000000000002')),
+      '2026-11-28T07:30:00Z'::timestamptz, tests.member_id('a0000000-0000-4000-8000-000000000001')),
      ('e0000000-0000-4000-8000-000000000002'::uuid, tests.household_id('a0000000-0000-4000-8000-000000000001'),
       'c0000000-0000-4000-8000-000000000001'::uuid, '着替え'::text, 3, 2000::float8,
       null::timestamptz, null::uuid) $$,
@@ -109,11 +109,11 @@ select ok((select name = '保育園（月）' and updated_at = '2026-11-28T02:00
 select lives_ok($$
   select public.save_checklist('update',
     tests.list_json('c0000000-0000-4000-8000-000000000001', '保育園', '2026-11-28T03:00:00Z',
-                    '2026-11-28T06:50:00Z', tests.member_id('a0000000-0000-4000-8000-000000000002')),
+                    '2026-11-28T06:50:00Z', tests.member_id('a0000000-0000-4000-8000-000000000001')),
     '[]', '{}')
-$$, 'update the list row (reset by ママ)');
+$$, 'update the list row (reset by パパ, the caller)');
 select ok((select name = '保育園' and updated_at = '2026-11-28T03:00:00Z' and last_reset_at = '2026-11-28T06:50:00Z'
-             and last_reset_by = tests.member_id('a0000000-0000-4000-8000-000000000002')
+             and last_reset_by = tests.member_id('a0000000-0000-4000-8000-000000000001')
            from public.checklists where id = 'c0000000-0000-4000-8000-000000000001'),
   'update stores name / updated_at / last_reset_at / last_reset_by');
 select is((select checked_at from public.items where id = 'e0000000-0000-4000-8000-000000000001'),
@@ -258,8 +258,8 @@ select results_eq(
                   'e0000000-0000-4000-8000-000000000024') order by sort_order $$,
   $$ values ('B'::text, '2026-11-28T09:10:00Z'::timestamptz, null::uuid),
             ('不明', '2026-11-28T09:20:00Z', null),
-            ('ママ', '2026-11-28T09:30:00Z', tests.member_id('a0000000-0000-4000-8000-000000000002')) $$,
-  'checked_by of a non-member becomes null, of a member is kept');
+            ('ママ', '2026-11-28T09:30:00Z', null) $$,
+  'checked_by of a non-member becomes null, and so does another member''s (only the caller is accepted)');
 select lives_ok($$
   select public.save_checklist('upsert',
     tests.list_json('c0000000-0000-4000-8000-000000000003', '旅行', '2026-11-28T09:00:00Z',
@@ -273,6 +273,8 @@ select is((select last_reset_by from public.checklists where id = 'c0000000-0000
 reset role;
 update public.checklists set last_reset_by = tests.member_id('a0000000-0000-4000-8000-000000000002')
   where id = 'c0000000-0000-4000-8000-000000000002';
+update public.items set checked_by = tests.member_id('a0000000-0000-4000-8000-000000000002')
+  where id = 'e0000000-0000-4000-8000-000000000024';
 delete from public.household_members where user_id = 'a0000000-0000-4000-8000-000000000002';
 select ok((select checked_by is null and checked_at = '2026-11-28T09:30:00Z' from public.items
            where id = 'e0000000-0000-4000-8000-000000000024'),
