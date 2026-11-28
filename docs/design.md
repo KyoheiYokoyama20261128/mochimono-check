@@ -7,6 +7,7 @@
 - 更新: 2026-11-28 第1段階の実装に合わせて修正（BackupService の Serializer、持ち物削除の位置、updatedAt の更新範囲）
 - 更新: 2026-11-28 端末の時計がリセット時刻より遅れていてもチェックできるよう、チェック時刻を「リセット時刻＋1ミリ秒」以上にするルールを追加（6.1）
 - 更新: 2026-11-28 ChecklistService と BackupService の変更操作を共通の `SerialExecutor` で1つずつ実行するように変更（2.3）
+- 更新: 2026-11-28 保存データがアプリより新しい形式のときは読み書きせずエラー表示、壊れたデータを読み飛ばしたときは一覧画面で知らせるように変更（3章・5.2）
 - 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
 
 ---
@@ -319,18 +320,33 @@ export interface ChecklistRepository {
    * 第2段階: Supabase Realtime でパートナー端末の変更も通知
    */
   subscribe(listener: (event: ChecklistChangeEvent) => void): () => void;
+
+  /**
+   * 読み込み時に壊れたデータを読み飛ばしていたら、その報告を1回だけ返す（以後は null）。
+   * 第2段階の Supabase 実装では常に null でよい。
+   */
+  takeSkippedDataReport(): Promise<SkippedDataReport | null>;
 }
 
 export type ChecklistChangeEvent =
   | { type: 'saved'; id: ChecklistId }
   | { type: 'deleted'; id: ChecklistId }
   | { type: 'replacedAll' };
+
+/** 壊れていて読み飛ばしたデータがあった。backedUp は元のデータを退避できたか */
+export interface SkippedDataReport {
+  backedUp: boolean;
+}
+
+/** 保存データがこのアプリより新しい形式（新しいバージョンのアプリで保存された）。読み書きはすべてこのエラーになる */
+export class NewerDataVersionError extends Error {}
 ```
 
 ### 設計上のポイント
 - **最初から `Promise` を返す**。localStorage は同期APIだが、Supabase は非同期。今から非同期にしておけば、差し替え時に UI・アプリケーション層を書き換えずに済む。
 - **集約単位で保存**（`save(checklist)`）。第1段階はリスト全体を JSON で書き込むだけ。第2段階の Supabase 実装では、内部で `updatedAt` を比較して変更のあった行（リスト行・持ち物行）だけを upsert する。インターフェースは変えない。
 - **`subscribe` を第1段階から用意**しておく。UI は「保存したら自分で再取得」ではなく「通知を受けたら再取得」で作る。これで共有時に相手の消し込みが自然に反映される。
+- **読み込みの異常はリポジトリが型で伝える**。新しい形式のデータは `NewerDataVersionError`（読み書きとも拒否）、読み飛ばした壊れたデータは `takeSkippedDataReport()`。`ChecklistService` が同名のメソッドで中継し、UI はそれを見て文言を出す（5.2）。
 - 実装:
   - `LocalStorageChecklistRepository`: キー `mochimono-check:v1` に全リストを1つの JSON として保存（5章）。読み込み時にマイグレーションを適用。`replaceAll` は1キーへの1回の書き込みなので原子的。
   - `InMemoryChecklistRepository`: テスト用。Map で保持。
@@ -480,7 +496,10 @@ export interface ItemDtoV1 {
 }
 ```
 
-- localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避する。
+- localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避し、退避できたら本体を読めたリストだけで書き直す（退避できなければ本体は書き換えない）。
+  - 読み飛ばしたことは利用者にも知らせる。リポジトリが `takeSkippedDataReport()` で1回だけ報告し、リスト一覧（S1）に「読み込めないデータがありました（バックアップ済み）」と表示する（退避できなかったときは「（バックアップ済み）」を付けない）。報告は1回の起動につき1回まで。
+- **`schemaVersion` がアプリの対応より新しい**（新しいバージョンのアプリで保存した後、古いキャッシュのアプリが起動した等）ときは、壊れたデータとは扱わない。退避も書き直しもせず、読み込み・保存・削除・全置き換えをすべて `NewerDataVersionError` で拒否する（古いアプリで新しいデータを上書きしないため）。画面には「新しいバージョンのデータです。アプリを再読み込みしてください」と「再読み込み」ボタンを出す。
+  - `schemaVersion` が整数でない・1未満などは従来どおり壊れたデータとして扱う。
 - バックアップ読み込み時は**1件でも不正なら全体を拒否**し、何も変更しない（中途半端な復元を避ける）。
 - `sortOrder` は 1000 刻みで採番し、移動時は前後の中間値を入れる。間隔が詰まったら（差が 1 未満）リスト内で振り直す。
 
@@ -629,6 +648,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | ID は UUID、日時は UTC ISO 文字列 | 複数端末での採番衝突回避、タイムゾーン非依存 | 連番、ローカル時刻 |
 | 並び順は数値 `sortOrder`（中間値挿入） | サーバーでは行単位保存になる。移動時に1行の更新で済む | 配列順のみ／毎回全件振り直し |
 | localStorage は全データを1キーに保存 | 書き込みが原子的で、マイグレーションも1回で済む。データ量は小さい | リストごとにキーを分ける |
+| 新しい `schemaVersion` のデータは読み書きせずエラー表示 | 古いアプリが「壊れている」と判断して空で書き直すと、新しいアプリで保存したデータが一覧から消えたように見え、次の保存で失われる | 壊れたデータとして退避し空から始める（当初の実装） |
 | HashRouter | GitHub Pages は SPA のサブパスで 404 になるため | 404.html でリダイレクトする手法 |
 | 持ち物0件のリストは「準備OK」にしない | 空のまま「準備OK」と出ると誤解を招く | 0件でも準備OK |
 | チェック画面と編集画面を分ける | 使う場面での誤操作防止、片手での操作をシンプルに | 1画面でインライン編集 |
