@@ -31,13 +31,17 @@ describe('HouseholdService', () => {
   let uploadState: InMemoryLocalUploadStateStore;
   let clock: FixedClock;
   let service: HouseholdService;
+  /** ログインしているアカウント（null はログアウト） */
+  let userId: string | null;
+  const currentUser = () => userId;
 
   beforeEach(() => {
     gateway = new FakeHouseholdGateway();
     local = new InMemoryChecklistRepository([localList('c1', 0), localList('c2', 10)]);
     uploadState = new InMemoryLocalUploadStateStore();
+    userId = 'user-1';
     clock = new FixedClock(at(60));
-    service = new HouseholdService(gateway, local, uploadState, clock);
+    service = new HouseholdService(gateway, local, uploadState, clock, currentUser);
   });
 
   describe('世帯の作成・参加', () => {
@@ -114,17 +118,17 @@ describe('HouseholdService', () => {
     });
 
     it('localUploadOffer: ローカルにリストがなければ null', async () => {
-      const empty = new HouseholdService(gateway, new InMemoryChecklistRepository(), uploadState, clock);
+      const empty = new HouseholdService(gateway, new InMemoryChecklistRepository(), uploadState, clock, currentUser);
       expect(await empty.localUploadOffer()).toBeNull();
     });
 
     it('localUploadOffer: 移した・断ったあとは null', async () => {
-      expect(await new HouseholdService(gateway, local, new InMemoryLocalUploadStateStore({ status: 'done', at: T0 }), clock).localUploadOffer()).toBeNull();
-      expect(await new HouseholdService(gateway, local, new InMemoryLocalUploadStateStore({ status: 'dismissed', at: T0 }), clock).localUploadOffer()).toBeNull();
+      expect(await new HouseholdService(gateway, local, new InMemoryLocalUploadStateStore({ status: 'done', at: T0 }), clock, currentUser).localUploadOffer()).toBeNull();
+      expect(await new HouseholdService(gateway, local, new InMemoryLocalUploadStateStore({ status: 'dismissed', at: T0 }), clock, currentUser).localUploadOffer()).toBeNull();
     });
 
     it('ローカルを読めなければ（新しい形式のデータなど）案内は null、件数は 0', async () => {
-      const broken = new HouseholdService(gateway, failingRepo(new NewerDataVersionError(3)), uploadState, clock);
+      const broken = new HouseholdService(gateway, failingRepo(new NewerDataVersionError(3)), uploadState, clock, currentUser);
       expect(await broken.localUploadOffer()).toBeNull();
       expect(await broken.localChecklistCount()).toBe(0);
     });
@@ -140,7 +144,7 @@ describe('HouseholdService', () => {
       const before = (await local.findAll()).map((c) => c.toSnapshot());
       await expect(service.uploadLocalChecklists()).resolves.toEqual({ imported: 2, skipped: 0 });
       expect(gateway.sharedChecklists().map((c) => c.toSnapshot())).toEqual(before);
-      expect(uploadState.load()).toEqual({ status: 'done', at: at(60) });
+      expect(uploadState.load('user-1')).toEqual({ status: 'done', at: at(60) });
       expect((await local.findAll()).map((c) => c.toSnapshot())).toEqual(before);
       expect(await service.localUploadOffer()).toBeNull();
     });
@@ -171,22 +175,45 @@ describe('HouseholdService', () => {
     });
 
     it('ローカルを読めなければエラーを投げ、何も記録しない', async () => {
-      const broken = new HouseholdService(gateway, failingRepo(new NewerDataVersionError(3)), uploadState, clock);
+      const broken = new HouseholdService(gateway, failingRepo(new NewerDataVersionError(3)), uploadState, clock, currentUser);
       await expect(broken.uploadLocalChecklists()).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(uploadState.saved).toEqual([]);
       expect(gateway.calls.importChecklists).toBe(0);
     });
 
     it('ローカルが0件なら通信せずに done を記録する', async () => {
-      const empty = new HouseholdService(gateway, new InMemoryChecklistRepository(), uploadState, clock);
+      const empty = new HouseholdService(gateway, new InMemoryChecklistRepository(), uploadState, clock, currentUser);
       await expect(empty.uploadLocalChecklists()).resolves.toEqual({ imported: 0, skipped: 0 });
       expect(gateway.calls.importChecklists).toBe(0);
-      expect(uploadState.load().status).toBe('done');
+      expect(uploadState.load('user-1').status).toBe('done');
+    });
+
+    it('記録はアカウントごと: 別のアカウントには案内が出て、元のアカウントには出ない', async () => {
+      await service.createHousehold('パパ');
+      await service.uploadLocalChecklists();
+      expect(uploadState.saved).toEqual([{ userId: 'user-1', state: { status: 'done', at: at(60) } }]);
+      userId = 'user-2';
+      expect(await service.localUploadOffer()).toEqual({ checklistCount: 2 });
+      service.dismissLocalUploadOffer();
+      expect(uploadState.load('user-2')).toEqual({ status: 'dismissed', at: at(60) });
+      expect(await service.localUploadOffer()).toBeNull();
+      userId = 'user-1';
+      expect(await service.localUploadOffer()).toBeNull();
+      expect(uploadState.load('user-1')).toEqual({ status: 'done', at: at(60) });
+    });
+
+    it('ログインしていなければ案内は null で、移しても何も記録しない', async () => {
+      await service.createHousehold('パパ');
+      userId = null;
+      expect(await service.localUploadOffer()).toBeNull();
+      await service.uploadLocalChecklists();
+      service.dismissLocalUploadOffer();
+      expect(uploadState.saved).toEqual([]);
     });
 
     it('dismissLocalUploadOffer は dismissed を記録し、以後は案内しない', async () => {
       service.dismissLocalUploadOffer();
-      expect(uploadState.load()).toEqual({ status: 'dismissed', at: at(60) });
+      expect(uploadState.load('user-1')).toEqual({ status: 'dismissed', at: at(60) });
       expect(await service.localUploadOffer()).toBeNull();
       // 設定画面からはいつでも移せる
       expect(await service.localChecklistCount()).toBe(2);

@@ -22,6 +22,12 @@ import { SystemClock } from './infrastructure/SystemClock';
 import { BrowserTextShareGateway } from './infrastructure/TextShareGateway';
 import { UuidGenerator } from './infrastructure/UuidGenerator';
 
+/** ログインしているアカウントのユーザー ID（「共有に移す」の記録をアカウントごとにするため。9.9） */
+function signedInUserId(auth: AuthService): string | null {
+  const state = auth.getState();
+  return state.status === 'signedIn' ? state.userId : null;
+}
+
 /**
  * 共有モードの組み立て（design.md 9.10）。composition.ts の createAppRuntime から動的 import で読む
  * （supabase-js をローカルモードのチャンクに入れないため）。ここでは通信しない（Supabase クライアントを作るだけ）。
@@ -38,6 +44,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
     createLocalRepository(options, clock),
     options.uploadState ?? new LocalUploadStateStorage(options.storage ?? window.localStorage),
     clock,
+    () => signedInUserId(auth),
   );
   const session = new SharedSessionController(auth, household);
   const connection = options.connection ?? new BrowserConnectionStatus();

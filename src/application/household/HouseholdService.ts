@@ -16,6 +16,8 @@ export class HouseholdService {
     private readonly localChecklists: ChecklistRepository,
     private readonly uploadState: LocalUploadStateStore,
     private readonly clock: Clock,
+    /** ログインしているアカウントのユーザー ID（LocalUploadState はアカウントごと）。ログインしていなければ null */
+    private readonly currentUserId: () => string | null,
   ) {}
 
   getMyMembership(): Promise<Membership | null> {
@@ -54,7 +56,8 @@ export class HouseholdService {
 
   /** 世帯を作った直後に自動で「移しますか？」を出すか。ローカルにリストがあり、まだ移していない・断っていなければ件数 */
   async localUploadOffer(): Promise<{ checklistCount: number } | null> {
-    if (this.uploadState.load().status !== 'none') return null;
+    const userId = this.currentUserId();
+    if (userId === null || this.uploadState.load(userId).status !== 'none') return null;
     const checklistCount = await this.localChecklistCount();
     return checklistCount > 0 ? { checklistCount } : null;
   }
@@ -69,18 +72,23 @@ export class HouseholdService {
   }
 
   /**
-   * ローカルの全リストを世帯に追加する（同じ ID のリストは飛ばす）。成功したら 'done' を記録する。
+   * ローカルの全リストを世帯に追加する（同じ ID のリストは飛ばす）。成功したら、ログインしているアカウントに 'done' を記録する。
    * ローカルのデータは消さない。失敗したら何も記録せずにエラーを投げる
    */
   async uploadLocalChecklists(): Promise<{ imported: number; skipped: number }> {
     const checklists = await this.localChecklists.findAll();
     const result = checklists.length === 0 ? { imported: 0, skipped: 0 } : await this.gateway.importChecklists(checklists);
-    this.uploadState.save({ status: 'done', at: this.clock.now() });
+    this.record('done');
     return result;
   }
 
   /** 「移さない」を記録（自動の案内を二度と出さない。設定画面からはいつでも移せる） */
   dismissLocalUploadOffer(): void {
-    this.uploadState.save({ status: 'dismissed', at: this.clock.now() });
+    this.record('dismissed');
+  }
+
+  private record(status: 'done' | 'dismissed'): void {
+    const userId = this.currentUserId();
+    if (userId !== null) this.uploadState.save(userId, { status, at: this.clock.now() });
   }
 }

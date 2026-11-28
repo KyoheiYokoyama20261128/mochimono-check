@@ -35,7 +35,10 @@ describe('SharedSessionController', () => {
     uploadState = new InMemoryLocalUploadStateStore();
     clock = new FixedClock(at(60));
     auth = new AuthService(authGateway);
-    household = new HouseholdService(householdGateway, local, uploadState, clock);
+    household = new HouseholdService(householdGateway, local, uploadState, clock, () => {
+      const state = auth.getState();
+      return state.status === 'signedIn' ? state.userId : null;
+    });
     controller = new SharedSessionController(auth, household);
     states = [];
     controller.subscribe((s) => states.push(s));

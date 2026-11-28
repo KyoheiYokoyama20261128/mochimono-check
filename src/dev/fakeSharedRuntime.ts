@@ -156,6 +156,10 @@ export function createFakeAppRuntime(): AppRuntime {
     createLocalRepository({}, clock),
     new LocalUploadStateStorage(window.localStorage),
     clock,
+    () => {
+      const state = auth.getState();
+      return state.status === 'signedIn' ? state.userId : null;
+    },
   );
   const session = new SharedSessionController(auth, household);
   const connection = new BrowserConnectionStatus();

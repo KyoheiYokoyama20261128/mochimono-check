@@ -27,14 +27,18 @@ export class SequentialIdGenerator implements IdGenerator {
 }
 
 /** テスト用: メモリに持つ LocalUploadStateStore */
+/** アカウントごとの記録。コンストラクタの state は初期状態として userId（既定 'user-1'）に入る */
 export class InMemoryLocalUploadStateStore implements LocalUploadStateStore {
-  readonly saved: LocalUploadState[] = [];
-  constructor(private state: LocalUploadState = { status: 'none' }) {}
-  load(): LocalUploadState {
-    return this.state;
+  readonly saved: { userId: string; state: LocalUploadState }[] = [];
+  private readonly states = new Map<string, LocalUploadState>();
+  constructor(state: LocalUploadState = { status: 'none' }, userId = 'user-1') {
+    this.states.set(userId, state);
   }
-  save(state: LocalUploadState): void {
-    this.state = state;
-    this.saved.push(state);
+  load(userId: string): LocalUploadState {
+    return this.states.get(userId) ?? { status: 'none' };
+  }
+  save(userId: string, state: LocalUploadState): void {
+    this.states.set(userId, state);
+    this.saved.push({ userId, state });
   }
 }
