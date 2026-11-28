@@ -6,12 +6,16 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
 import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
+import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { errorMessage } from '../format/errorMessage';
+import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
 import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
+import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -28,8 +32,11 @@ export function ChecklistPage() {
 }
 
 function ChecklistView({ checklist }: { checklist: Checklist }) {
-  const { checklistService } = useServices();
+  const { checklistService, shared } = useServices();
+  // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
+  const names = useMemberNames();
   const now = useNow();
+  const leaveIfGone = useLeaveOnListNotFound();
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const id = checklist.id;
@@ -39,14 +46,21 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
     (itemId: string) => {
       checklistService.toggleItem(id, itemId).then(
         () => setError(null),
-        (e: unknown) => setError(errorMessage(e)),
+        (e: unknown) => {
+          if (!leaveIfGone(e)) setError(errorMessage(e));
+        },
       );
     },
-    [checklistService, id],
+    [checklistService, id, leaveIfGone],
   );
 
   const reset = async () => {
-    await checklistService.reset(id);
+    try {
+      await checklistService.reset(id);
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
     setConfirmingReset(false);
     setError(null);
   };
@@ -54,6 +68,13 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
   const total = checklist.items.length;
   const checkedCount = checklist.checkedCount();
   const ready = checklist.isReady();
+  const lastChecked = checklist.lastChecked();
+  const lastReset = shared ? checklist.lastReset() : null;
+  const captionOf = (itemId: string): string | undefined => {
+    if (!shared) return undefined;
+    const record = checklist.checkOf(itemId);
+    return record === null ? undefined : formatCheckCaption(record.at, now, memberNameOf(names, record.by));
+  };
 
   return (
     <div className="page page--with-bar">
@@ -70,7 +91,12 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
         <ReadyBanner ready={ready} />
         <section className="check-summary" aria-label="チェックの状況">
           <Progress checked={checkedCount} total={total} />
-          <LastCheckedLabel at={checklist.lastCheckedAt()} now={now} />
+          <LastCheckedLabel
+            at={lastChecked?.at ?? null}
+            now={now}
+            memberName={memberNameOf(names, lastChecked?.by ?? null)}
+          />
+          {lastReset && <LastResetLabel at={lastReset.at} now={now} memberName={memberNameOf(names, lastReset.by)} />}
         </section>
 
         {error && (
@@ -93,6 +119,7 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
                 label={item.label}
                 checked={checklist.isItemChecked(item.id)}
                 onToggle={toggle}
+                caption={captionOf(item.id)}
               />
             ))}
           </ul>

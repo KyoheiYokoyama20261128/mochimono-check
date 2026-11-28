@@ -8,6 +8,7 @@ import { ItemEditorSheet, type ItemEditorTarget } from '../components/ItemEditor
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useGoBack } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -27,25 +28,38 @@ function EditView({ checklist }: { checklist: Checklist }) {
   const { checklistService } = useServices();
   const id = checklist.id;
   const done = useGoBack(`/lists/${id}`);
+  const leaveIfGone = useLeaveOnListNotFound();
   const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (target: ItemEditorTarget, values: { name: string; quantity: number }) => {
-    if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity);
-    else await checklistService.updateItem(id, target.itemId, values);
+    try {
+      if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity);
+      else await checklistService.updateItem(id, target.itemId, values);
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
   };
 
   const move = (itemId: string, toIndex: number) => {
     checklistService.moveItem(id, itemId, toIndex).then(
       () => setError(null),
-      (e: unknown) => setError(errorMessage(e)),
+      (e: unknown) => {
+        if (!leaveIfGone(e)) setError(errorMessage(e));
+      },
     );
   };
 
   const deleting = deletingItemId === null ? null : checklist.items.find((i) => i.id === deletingItemId);
   const remove = async () => {
-    if (deletingItemId !== null) await checklistService.removeItem(id, deletingItemId);
+    try {
+      if (deletingItemId !== null) await checklistService.removeItem(id, deletingItemId);
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
     setDeletingItemId(null);
   };
 

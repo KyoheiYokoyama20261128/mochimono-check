@@ -362,6 +362,43 @@ describe('reset', () => {
   it('空のリストも reset できる', () => {
     expect(empty().reset(at(5)).lastResetAt).toEqual(at(5));
   });
+
+  it('相手の時計が進んでいて checkedAt が now より未来でも、reset で全件未チェックになる', () => {
+    // 相手の端末（時計が10分進んでいる）が at(30) としてチェックし、自分が at(20) にリセットする
+    const snapshot = withItems().toSnapshot();
+    const items = snapshot.items.map((i) => (i.id === 'a' ? { ...i, checkedAt: at(30), checkedBy: 'm2' } : i));
+    const c = Checklist.restore({ ...snapshot, items }).toggleItem('b', at(19), 'm1').reset(at(20), 'm1');
+    expect(c.isItemChecked('a')).toBe(false);
+    expect(c.isItemChecked('b')).toBe(false);
+    expect(c.checkedCount()).toBe(0);
+    expect(c.lastCheckedAt()).toBeNull();
+    // リセット時刻は最大の checkedAt に繰り上がる。updatedAt は now のまま
+    expect(c.lastResetAt).toEqual(at(30));
+    expect(c.lastReset()).toEqual({ at: at(30), by: 'm1' });
+    expect(c.updatedAt).toEqual(at(20));
+    // 持ち物は書き換えない
+    expect(c.getItem('a').checkedAt).toEqual(at(30));
+    // リセット後にチェックすると lastResetAt + 1ms で付く
+    const again = c.toggleItem('a', at(21));
+    expect(again.isItemChecked('a')).toBe(true);
+    expect(again.getItem('a').checkedAt).toEqual(new Date(at(30).getTime() + 1));
+  });
+
+  it('時計を戻す前のチェック（繰り上げたチェックを含む）も reset で外れる', () => {
+    // at(30) にリセット → 時計が at(10) に戻った端末でチェック（at(30)+1ms に繰り上げ）→ 同じ端末で at(11) にリセット
+    const checked = withItems().reset(at(30)).toggleItem('a', at(10)).toggleItem('b', at(10));
+    expect(checked.checkedCount()).toBe(2);
+    const c = checked.reset(at(11));
+    expect(c.checkedCount()).toBe(0);
+    expect(c.isReady()).toBe(false);
+    expect(c.lastResetAt).toEqual(new Date(at(30).getTime() + 1));
+    expect(c.updatedAt).toEqual(at(11));
+  });
+
+  it('checkedAt がすべて now 以前なら lastResetAt = now', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20));
+    expect(c.lastResetAt).toEqual(at(20));
+  });
 });
 
 describe('checkedCount / isReady', () => {
@@ -409,6 +446,123 @@ describe('lastCheckedAt', () => {
   it('reset より前のチェックは対象外', () => {
     const c = withItems().toggleItem('a', at(10)).reset(at(20)).toggleItem('b', at(15 + 10));
     expect(c.lastCheckedAt()).toEqual(at(25));
+  });
+});
+
+describe('誰がチェック／リセットしたか（9.6）', () => {
+  it('toggleItem(…, by) で checkedBy が入り、外すと null に戻る', () => {
+    const checked = withItems().toggleItem('a', at(10), 'm1');
+    expect(checked.getItem('a').checkedBy).toBe('m1');
+    const unchecked = checked.toggleItem('a', at(11), 'm2');
+    expect(unchecked.isItemChecked('a')).toBe(false);
+    expect(unchecked.getItem('a').checkedBy).toBeNull();
+  });
+
+  it('toggleItem で by を省略すると checkedBy は null', () => {
+    expect(withItems().toggleItem('a', at(10)).getItem('a').checkedBy).toBeNull();
+  });
+
+  it('リセット前の古いチェックを再チェックすると、新しい人で上書きされる', () => {
+    const c = withItems().toggleItem('a', at(10), 'm1').reset(at(20)).toggleItem('a', at(21), 'm2');
+    expect(c.getItem('a').checkedBy).toBe('m2');
+    expect(c.checkOf('a')).toEqual({ at: at(21), by: 'm2' });
+  });
+
+  it('時計が遅れていても by は記録される（checkedAt は lastResetAt + 1ms）', () => {
+    const c = withItems().reset(at(30), 'm1').toggleItem('a', at(25), 'm2');
+    expect(c.checkOf('a')).toEqual({ at: new Date(at(30).getTime() + 1), by: 'm2' });
+  });
+
+  it('reset(now, by) で lastResetBy が入り、lastReset() が { at, by } を返す', () => {
+    const c = withItems().reset(at(20), 'm1');
+    expect(c.lastResetBy).toBe('m1');
+    expect(c.lastReset()).toEqual({ at: at(20), by: 'm1' });
+  });
+
+  it('reset で by を省略すると lastResetBy は null（直前の記録も消える）', () => {
+    const c = withItems().reset(at(20), 'm1').reset(at(21));
+    expect(c.lastReset()).toEqual({ at: at(21), by: null });
+  });
+
+  it('reset は空の by を拒否する', () => {
+    expect(() => withItems().reset(at(20), '')).toThrow(ValidationError);
+  });
+
+  it('リセットしていなければ lastReset() は null', () => {
+    expect(withItems().lastReset()).toBeNull();
+    expect(withItems().lastResetBy).toBeNull();
+  });
+
+  it('lastChecked() は最新のチェックの at と by を返す', () => {
+    const c = withItems().toggleItem('a', at(10), 'm1').toggleItem('b', at(12), 'm2').toggleItem('c', at(11), 'm1');
+    expect(c.lastChecked()).toEqual({ at: at(12), by: 'm2' });
+    expect(c.lastCheckedAt()).toEqual(at(12));
+  });
+
+  it('lastChecked() はチェックがなければ null、リセット後も null', () => {
+    expect(withItems().lastChecked()).toBeNull();
+    const c = withItems().toggleItem('a', at(10), 'm1').reset(at(20), 'm2');
+    expect(c.lastChecked()).toBeNull();
+    expect(c.lastCheckedAt()).toBeNull();
+  });
+
+  it('lastChecked() は同時刻なら並び順で先の持ち物', () => {
+    const c = withItems().toggleItem('c', at(10), 'mc').toggleItem('a', at(10), 'ma').toggleItem('b', at(10), 'mb');
+    expect(c.lastChecked()).toEqual({ at: at(10), by: 'ma' });
+    // 並べ替えると先頭が変わる
+    expect(c.moveItem('b', 0, at(11)).lastChecked()).toEqual({ at: at(10), by: 'mb' });
+  });
+
+  it('lastChecked() の by は記録なしなら null', () => {
+    expect(withItems().toggleItem('a', at(10)).lastChecked()).toEqual({ at: at(10), by: null });
+  });
+
+  it('checkOf() はチェック済みなら記録、未チェックなら null', () => {
+    const c = withItems().toggleItem('a', at(10), 'm1');
+    expect(c.checkOf('a')).toEqual({ at: at(10), by: 'm1' });
+    expect(c.checkOf('b')).toBeNull();
+  });
+
+  it('checkOf() はリセット前の古いチェックなら null', () => {
+    const c = withItems().toggleItem('a', at(10), 'm1').reset(at(20));
+    expect(c.getItem('a').checkedAt).toEqual(at(10));
+    expect(c.checkOf('a')).toBeNull();
+  });
+
+  it('checkOf() は存在しない持ち物なら ItemNotFoundError', () => {
+    expect(() => withItems().checkOf('zzz')).toThrow(ItemNotFoundError);
+  });
+
+  it('返した記録の Date を書き換えてもリストは変わらない', () => {
+    const c = withItems().reset(at(5), 'm2').toggleItem('a', at(10), 'm1');
+    c.lastChecked()?.at.setFullYear(2000);
+    c.checkOf('a')?.at.setFullYear(2000);
+    c.lastReset()?.at.setFullYear(2000);
+    expect(c.lastCheckedAt()).toEqual(at(10));
+    expect(c.lastResetAt).toEqual(at(5));
+  });
+
+  it('checkedBy / lastResetBy は toSnapshot → restore で保たれる', () => {
+    const c = withItems().reset(at(5), 'm2').toggleItem('a', at(10), 'm1');
+    const snapshot = c.toSnapshot();
+    expect(snapshot.lastResetBy).toBe('m2');
+    expect(snapshot.items[0]?.checkedBy).toBe('m1');
+    expect(Checklist.restore(snapshot).toSnapshot()).toEqual(snapshot);
+  });
+
+  it('restore: lastResetAt が null なのに lastResetBy があればエラー（field: lastResetBy）', () => {
+    const base = withItems().toSnapshot();
+    expect(() => Checklist.restore({ ...base, lastResetBy: 'm1' })).toThrow(
+      expect.objectContaining({ field: 'lastResetBy' }),
+    );
+    expect(() => Checklist.restore({ ...base, lastResetAt: at(5), lastResetBy: '' })).toThrow(ValidationError);
+    expect(Checklist.restore({ ...base, lastResetAt: at(5), lastResetBy: 'm1' }).lastResetBy).toBe('m1');
+  });
+
+  it('restore: checkedAt が null なのに checkedBy がある持ち物があればエラー', () => {
+    const base = withItems().toSnapshot();
+    const items = base.items.map((i) => (i.id === 'a' ? { ...i, checkedBy: 'm1' } : i));
+    expect(() => Checklist.restore({ ...base, items })).toThrow(expect.objectContaining({ field: 'checkedBy' }));
   });
 });
 

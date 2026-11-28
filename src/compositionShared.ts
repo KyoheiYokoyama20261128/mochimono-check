@@ -1,0 +1,79 @@
+import { AuthService } from './application/auth/AuthService';
+import { BackupService } from './application/BackupService';
+import { ChecklistService } from './application/ChecklistService';
+import { FixedCurrentMemberProvider } from './application/CurrentMemberProvider';
+import type { Membership } from './application/household/HouseholdGateway';
+import { HouseholdService } from './application/household/HouseholdService';
+import { SerialExecutor } from './application/SerialExecutor';
+import { SharedSessionController } from './application/SharedSessionController';
+import { createLocalRepository, type CreateAppRuntimeOptions, type Services, type SharedRuntime } from './composition';
+import { BrowserBackupFileGateway } from './infrastructure/backup/BackupFileGateway';
+import { BrowserConnectionStatus } from './infrastructure/BrowserConnectionStatus';
+import { BrowserLifecycle } from './infrastructure/BrowserLifecycle';
+import { LocalUploadStateStorage } from './infrastructure/LocalUploadStateStorage';
+import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
+import type { SupabaseConfig } from './infrastructure/supabase/config';
+import { SupabaseAuthGateway } from './infrastructure/supabase/SupabaseAuthGateway';
+import { SupabaseChecklistRemoteApi } from './infrastructure/supabase/SupabaseChecklistRemoteApi';
+import { SupabaseChecklistRepository } from './infrastructure/supabase/SupabaseChecklistRepository';
+import { createSupabaseClient } from './infrastructure/supabase/supabaseClient';
+import { SupabaseHouseholdGateway } from './infrastructure/supabase/SupabaseHouseholdGateway';
+import { SystemClock } from './infrastructure/SystemClock';
+import { BrowserTextShareGateway } from './infrastructure/TextShareGateway';
+import { UuidGenerator } from './infrastructure/UuidGenerator';
+
+/** ログインしているアカウントのユーザー ID（「共有に移す」の記録をアカウントごとにするため。9.9） */
+function signedInUserId(auth: AuthService): string | null {
+  const state = auth.getState();
+  return state.status === 'signedIn' ? state.userId : null;
+}
+
+/**
+ * 共有モードの組み立て（design.md 9.10）。composition.ts の createAppRuntime から動的 import で読む
+ * （supabase-js をローカルモードのチャンクに入れないため）。ここでは通信しない（Supabase クライアントを作るだけ）。
+ */
+export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabase: SupabaseConfig }): SharedRuntime {
+  const clock = options.clock ?? new SystemClock();
+  const ids = options.ids ?? new UuidGenerator();
+  const client = createSupabaseClient(options.supabase);
+  const api = new SupabaseChecklistRemoteApi(client);
+  const auth = new AuthService(new SupabaseAuthGateway(client.auth));
+  const household = new HouseholdService(
+    new SupabaseHouseholdGateway(client),
+    // この端末の第1段階のリスト（読むだけ。書き換えない・消さない。9.11）
+    createLocalRepository(options, clock),
+    options.uploadState ?? new LocalUploadStateStorage(options.storage ?? window.localStorage),
+    clock,
+    () => signedInUserId(auth),
+  );
+  const session = new SharedSessionController(auth, household);
+  const connection = options.connection ?? new BrowserConnectionStatus();
+  const share = options.share ?? new BrowserTextShareGateway();
+  const lifecycle = options.lifecycle ?? new BrowserLifecycle();
+  const backupFiles = options.backupFiles ?? new BrowserBackupFileGateway();
+
+  return {
+    session,
+    auth,
+    household,
+    connection,
+    share,
+    createHouseholdServices(membership: Membership): Services {
+      const repository = new SupabaseChecklistRepository(api, membership.householdId, { lifecycle });
+      const serial = new SerialExecutor();
+      return {
+        checklistService: new ChecklistService(
+          repository,
+          clock,
+          ids,
+          serial,
+          new FixedCurrentMemberProvider(membership.member.id),
+        ),
+        backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
+        clock,
+        backupFiles,
+        shared: { membership, household, auth, session, connection, share },
+      };
+    },
+  };
+}

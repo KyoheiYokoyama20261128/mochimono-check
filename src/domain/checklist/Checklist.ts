@@ -1,6 +1,7 @@
 import { DomainError, ItemNotFoundError, ValidationError } from './errors';
 import { Item, type ItemId, type ItemSnapshot } from './Item';
-import { normalizeName, toTime, toTimeOrNull, validateId } from './validation';
+import { normalizeName, toTime, toTimeOrNull, validateId, validateMemberIdOrNull } from './validation';
+import type { MemberId } from '../household/Member';
 
 export type ChecklistId = string;
 
@@ -9,9 +10,17 @@ export interface ChecklistSnapshot {
   id: ChecklistId;
   name: string;
   lastResetAt: Date | null;
+  /** 最後にリセットした人（第2段階）。リセットしていない・記録なしは null */
+  lastResetBy: MemberId | null;
   createdAt: Date;
   updatedAt: Date;
   items: ItemSnapshot[];
+}
+
+/** 「いつ・誰が」。by が null は記録なし（第1段階のデータ・ローカルモード・退会したメンバー） */
+export interface ActionRecord {
+  at: Date;
+  by: MemberId | null;
 }
 
 /** sortOrder の採番間隔（5.2） */
@@ -47,6 +56,8 @@ export class Checklist {
     readonly name: string,
     items: readonly Item[],
     private readonly lastResetAtMs: number | null,
+    /** 最後にリセットした人。リセットしていない・記録なしは null */
+    readonly lastResetBy: MemberId | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -62,6 +73,7 @@ export class Checklist {
       normalizeName(params.name, CHECKLIST_NAME_LABEL),
       [],
       null,
+      null,
       t,
       t,
     );
@@ -73,11 +85,17 @@ export class Checklist {
     const items = snapshot.items.map((s) => Item.restore(s));
     const ids = new Set(items.map((i) => i.id));
     if (ids.size !== items.length) throw new ValidationError('持ち物の ID が重複しています', 'items');
+    const lastResetAtMs = toTimeOrNull(snapshot.lastResetAt, 'lastResetAt');
+    const lastResetBy = validateMemberIdOrNull(snapshot.lastResetBy, 'lastResetBy');
+    if (lastResetAtMs === null && lastResetBy !== null) {
+      throw new ValidationError('リセットしていないリストにリセットした人が記録されています', 'lastResetBy');
+    }
     return new Checklist(
       validateId(snapshot.id),
       normalizeName(snapshot.name, CHECKLIST_NAME_LABEL),
       sortItems(items),
-      toTimeOrNull(snapshot.lastResetAt, 'lastResetAt'),
+      lastResetAtMs,
+      lastResetBy,
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -167,19 +185,30 @@ export class Checklist {
   /**
    * 消し込み／解除の切り替え。数量付きでも1回で全部チェック済みになる。
    * チェック時刻は max(now, lastResetAt + 1ms)。端末の時計が遅れて now <= lastResetAt でも
-   * タップしたらチェック済みになるようにする（6.1）
+   * タップしたらチェック済みになるようにする（6.1）。
+   * by はチェックした人（9.6）。外すときは checkedBy も null に戻る。
+   * by を省略できるのはローカルモードとテストのため（ChecklistService は常に明示的に渡す）
    */
-  toggleItem(itemId: ItemId, now: Date): Checklist {
+  toggleItem(itemId: ItemId, now: Date, by: MemberId | null = null): Checklist {
     const item = this.getItem(itemId);
     if (this.isItemChecked(itemId)) return this.replaceItem(item.uncheck(now));
     const nowMs = toTime(now, 'now');
     const checkedAtMs = this.lastResetAtMs !== null && nowMs <= this.lastResetAtMs ? this.lastResetAtMs + 1 : nowMs;
-    return this.replaceItem(item.check(new Date(checkedAtMs)));
+    return this.replaceItem(item.check(new Date(checkedAtMs), by));
   }
 
-  /** 全チェックを外す（lastResetAt = now）。持ち物は書き換えない */
-  reset(now: Date): Checklist {
-    return this.copy({ lastResetAtMs: toTime(now, 'now') }, now);
+  /**
+   * 全チェックを外す（lastResetBy = by）。持ち物は書き換えない。
+   * lastResetAt = max(now, 全持ち物の checkedAt)。相手の端末の時計が進んでいた・時計を戻す前のチェックなど、
+   * checkedAt が now より未来の持ち物も必ず未チェックになるようにする（6.1）。updatedAt は now
+   */
+  reset(now: Date, by: MemberId | null = null): Checklist {
+    let lastResetAtMs = toTime(now, 'now');
+    for (const item of this.items) {
+      const checkedAt = item.checkedAt;
+      if (checkedAt !== null && checkedAt.getTime() > lastResetAtMs) lastResetAtMs = checkedAt.getTime();
+    }
+    return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by') }, now);
   }
 
   // ---- 問い合わせ ----
@@ -204,15 +233,39 @@ export class Checklist {
     return this.items.length > 0 && this.items.every((i) => this.isChecked(i));
   }
 
-  /** 最終チェック日時。チェック済みの持ち物の checkedAt の最大値。1件もなければ null */
-  lastCheckedAt(): Date | null {
-    let max: number | null = null;
+  /**
+   * 最後のチェック（いつ・誰が）。チェック済みの持ち物のうち checkedAt が最大のもの。
+   * 同時刻なら並び順で先の持ち物。1件もなければ null
+   */
+  lastChecked(): ActionRecord | null {
+    let latest: Item | null = null;
     for (const item of this.items) {
       if (!this.isChecked(item)) continue;
-      const t = (item.checkedAt as Date).getTime();
-      if (max === null || t > max) max = t;
+      if (latest === null || (item.checkedAt as Date).getTime() > (latest.checkedAt as Date).getTime()) {
+        latest = item;
+      }
     }
-    return max === null ? null : new Date(max);
+    return latest === null ? null : { at: latest.checkedAt as Date, by: latest.checkedBy };
+  }
+
+  /** 最終チェック日時。チェック済みの持ち物の checkedAt の最大値。1件もなければ null */
+  lastCheckedAt(): Date | null {
+    return this.lastChecked()?.at ?? null;
+  }
+
+  /** 最後のリセット（いつ・誰が）。リセットしていなければ null */
+  lastReset(): ActionRecord | null {
+    return this.lastResetAtMs === null ? null : { at: new Date(this.lastResetAtMs), by: this.lastResetBy };
+  }
+
+  /**
+   * その持ち物が今チェック済みなら、そのチェックの記録。未チェック・リセット前の古いチェックなら null。
+   * 持ち物がなければ ItemNotFoundError
+   */
+  checkOf(itemId: ItemId): ActionRecord | null {
+    const item = this.getItem(itemId);
+    if (!this.isChecked(item)) return null;
+    return { at: item.checkedAt as Date, by: item.checkedBy };
   }
 
   /** 永続化用のプレーンオブジェクト */
@@ -221,6 +274,7 @@ export class Checklist {
       id: this.id,
       name: this.name,
       lastResetAt: this.lastResetAt,
+      lastResetBy: this.lastResetBy,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
       items: this.items.map((i) => i.toSnapshot()),
@@ -247,13 +301,19 @@ export class Checklist {
       this.name,
       this.items.map((i) => (i.id === item.id ? item : i)),
       this.lastResetAtMs,
+      this.lastResetBy,
       this.createdAtMs,
       this.updatedAtMs,
     );
   }
 
   private copy(
-    changes: Partial<{ name: string; items: readonly Item[]; lastResetAtMs: number | null }>,
+    changes: Partial<{
+      name: string;
+      items: readonly Item[];
+      lastResetAtMs: number | null;
+      lastResetBy: MemberId | null;
+    }>,
     now: Date,
   ): Checklist {
     return new Checklist(
@@ -261,6 +321,7 @@ export class Checklist {
       changes.name ?? this.name,
       changes.items ?? this.items,
       changes.lastResetAtMs !== undefined ? changes.lastResetAtMs : this.lastResetAtMs,
+      changes.lastResetBy !== undefined ? changes.lastResetBy : this.lastResetBy,
       this.createdAtMs,
       toTime(now, 'now'),
     );

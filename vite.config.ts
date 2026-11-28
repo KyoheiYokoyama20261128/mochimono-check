@@ -1,12 +1,22 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const BASE = '/mochimono-check/';
 const THEME_COLOR = '#2f7d5b';
 
-export default defineConfig({
+/** 共有モードの環境変数が片方だけなら本番ビルドを止める（気づかずにローカルモードで公開しないように。design.md 9.15） */
+function checkSupabaseEnv(mode: string): void {
+  const env = { ...loadEnv(mode, process.cwd(), 'VITE_SUPABASE_'), ...process.env };
+  const url = env.VITE_SUPABASE_URL?.trim() ?? '';
+  const key = env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
+  if ((url === '') !== (key === '')) {
+    throw new Error('VITE_SUPABASE_URL と VITE_SUPABASE_ANON_KEY は両方設定してください（どちらも未設定ならローカルモード）');
+  }
+}
+
+const config = {
   base: BASE,
   plugins: [
     react(),
@@ -44,4 +54,9 @@ export default defineConfig({
     env: { TZ: 'Asia/Tokyo' },
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
   },
+} satisfies UserConfig;
+
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build') checkSupabaseEnv(mode);
+  return config;
 });

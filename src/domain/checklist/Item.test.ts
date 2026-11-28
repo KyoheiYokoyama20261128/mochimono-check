@@ -108,6 +108,26 @@ describe('Item の変更（イミュータブル）', () => {
     expect(checked.updatedAt).toEqual(T1);
   });
 
+  it('check は by を checkedBy に記録する。省略時は null', () => {
+    expect(make().check(T1, 'm1').checkedBy).toBe('m1');
+    expect(make().check(T1).checkedBy).toBeNull();
+    expect(make().check(T1, null).checkedBy).toBeNull();
+  });
+
+  it('check は空の by を拒否する', () => {
+    expect(() => make().check(T1, '')).toThrow(ValidationError);
+    expect(() => make().check(T1, '  ')).toThrow(ValidationError);
+  });
+
+  it('uncheck は checkedBy も null に戻す', () => {
+    const unchecked = make().check(T1, 'm1').uncheck(T1);
+    expect(unchecked.checkedBy).toBeNull();
+  });
+
+  it('作った直後の checkedBy は null', () => {
+    expect(make().checkedBy).toBeNull();
+  });
+
   it('uncheck は checkedAt を null にし updatedAt を更新する', () => {
     const T2 = new Date('2026-11-28T09:00:00.000Z');
     const unchecked = make().check(T1).uncheck(T2);
@@ -145,6 +165,7 @@ describe('Item.restore / toSnapshot', () => {
     quantity: 3,
     sortOrder: 1500.5,
     checkedAt: new Date('2026-11-28T12:10:00.000Z'),
+    checkedBy: 'm1',
     createdAt: T0,
     updatedAt: new Date('2026-11-28T12:10:00.000Z'),
   };
@@ -166,5 +187,19 @@ describe('Item.restore / toSnapshot', () => {
     expect(() => Item.restore({ ...snapshot, checkedAt: new Date('x') })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, createdAt: 'x' as unknown as Date })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, sortOrder: Number.POSITIVE_INFINITY })).toThrow(ValidationError);
+  });
+
+  it('restore は checkedBy を検証する（null か空でない文字列）', () => {
+    expect(Item.restore({ ...snapshot, checkedBy: null }).checkedBy).toBeNull();
+    expect(() => Item.restore({ ...snapshot, checkedBy: '' })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, checkedBy: 1 as unknown as string })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, checkedBy: undefined as unknown as null })).toThrow(ValidationError);
+  });
+
+  it('restore: checkedAt が null なのに checkedBy があればエラー（field: checkedBy）', () => {
+    expect(() => Item.restore({ ...snapshot, checkedAt: null, checkedBy: 'm1' })).toThrow(
+      expect.objectContaining({ field: 'checkedBy' }),
+    );
+    expect(Item.restore({ ...snapshot, checkedAt: null, checkedBy: null }).checkedAt).toBeNull();
   });
 });

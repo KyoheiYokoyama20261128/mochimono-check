@@ -1,4 +1,14 @@
-import { normalizeName, toTime, toTimeOrNull, validateId, validateQuantity, validateSortOrder } from './validation';
+import type { MemberId } from '../household/Member';
+import { ValidationError } from './errors';
+import {
+  normalizeName,
+  toTime,
+  toTimeOrNull,
+  validateId,
+  validateMemberIdOrNull,
+  validateQuantity,
+  validateSortOrder,
+} from './validation';
 
 export type ItemId = string;
 
@@ -9,6 +19,8 @@ export interface ItemSnapshot {
   quantity: number;
   sortOrder: number;
   checkedAt: Date | null;
+  /** チェックした人（第2段階）。未チェック・記録なしは null */
+  checkedBy: MemberId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -35,6 +47,8 @@ export class Item {
     readonly quantity: number,
     readonly sortOrder: number,
     private readonly checkedAtMs: number | null,
+    /** チェックした人。未チェック・記録なし（第1段階のデータ・ローカルモード）は null */
+    readonly checkedBy: MemberId | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -49,6 +63,7 @@ export class Item {
       validateQuantity(params.quantity ?? 1),
       validateSortOrder(params.sortOrder),
       null,
+      null,
       t,
       t,
     );
@@ -56,12 +71,18 @@ export class Item {
 
   /** 保存データからの復元（バリデーションのみ。時刻は更新しない） */
   static restore(snapshot: ItemSnapshot): Item {
+    const checkedAtMs = toTimeOrNull(snapshot.checkedAt, 'checkedAt');
+    const checkedBy = validateMemberIdOrNull(snapshot.checkedBy, 'checkedBy');
+    if (checkedAtMs === null && checkedBy !== null) {
+      throw new ValidationError('チェックしていない持ち物にチェックした人が記録されています', 'checkedBy');
+    }
     return new Item(
       validateId(snapshot.id),
       normalizeName(snapshot.name, ITEM_NAME_LABEL),
       validateQuantity(snapshot.quantity),
       validateSortOrder(snapshot.sortOrder),
-      toTimeOrNull(snapshot.checkedAt, 'checkedAt'),
+      checkedAtMs,
+      checkedBy,
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -106,14 +127,14 @@ export class Item {
     return this.copy({ sortOrder: s }, now);
   }
 
-  /** checkedAt = now */
-  check(now: Date): Item {
-    return this.copy({ checkedAtMs: toTime(now, 'now') }, now);
+  /** checkedAt = at、checkedBy = by、updatedAt = at。by は省略時 null（記録なし） */
+  check(at: Date, by: MemberId | null = null): Item {
+    return this.copy({ checkedAtMs: toTime(at, 'now'), checkedBy: validateMemberIdOrNull(by, 'by') }, at);
   }
 
-  /** checkedAt = null */
+  /** checkedAt = null、checkedBy = null */
   uncheck(now: Date): Item {
-    return this.copy({ checkedAtMs: null }, now);
+    return this.copy({ checkedAtMs: null, checkedBy: null }, now);
   }
 
   toSnapshot(): ItemSnapshot {
@@ -123,13 +144,20 @@ export class Item {
       quantity: this.quantity,
       sortOrder: this.sortOrder,
       checkedAt: this.checkedAt,
+      checkedBy: this.checkedBy,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
   }
 
   private copy(
-    changes: Partial<{ name: string; quantity: number; sortOrder: number; checkedAtMs: number | null }>,
+    changes: Partial<{
+      name: string;
+      quantity: number;
+      sortOrder: number;
+      checkedAtMs: number | null;
+      checkedBy: MemberId | null;
+    }>,
     now: Date,
   ): Item {
     return new Item(
@@ -138,6 +166,7 @@ export class Item {
       changes.quantity ?? this.quantity,
       changes.sortOrder ?? this.sortOrder,
       changes.checkedAtMs !== undefined ? changes.checkedAtMs : this.checkedAtMs,
+      changes.checkedBy !== undefined ? changes.checkedBy : this.checkedBy,
       this.createdAtMs,
       toTime(now, 'now'),
     );

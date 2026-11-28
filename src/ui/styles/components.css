@@ -735,3 +735,269 @@
 .danger-zone .card__title {
   color: var(--color-danger);
 }
+
+/* ---- 第2段階: 入力欄の追加 ---- */
+.field__hint {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+.field__input--code {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  text-transform: uppercase;
+}
+
+.field__input--code::placeholder {
+  color: var(--color-text-muted);
+  opacity: 0.45;
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.text-button:active:not(:disabled) {
+  background: var(--color-surface-pressed);
+}
+
+.text-button:disabled {
+  opacity: 0.45;
+}
+
+/* ---- 第2段階: ゲート（ログイン・世帯の準備） ---- */
+.gate-lead {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.gate-muted {
+  font-size: 14px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.gate-email {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.gate-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gate-account {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+  text-align: center;
+}
+
+.gate-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  text-align: center;
+}
+
+.gate-hero__icon {
+  color: var(--color-accent);
+}
+
+.gate-hero__title {
+  font-size: 21px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.choice-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 88px;
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+}
+
+.choice-card:active:not(:disabled) {
+  background: var(--color-surface-pressed);
+}
+
+.choice-card__icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--color-accent);
+}
+
+.choice-card__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice-card__title {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.choice-card__text {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+.choice-card__chevron {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+/* ---- 第2段階: 誰がの表示・オフライン ---- */
+.check-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.check-row__caption {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.last-reset {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+.connection-banner-region {
+  position: sticky;
+  top: calc(56px + var(--safe-top));
+  z-index: 9;
+}
+
+.connection-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) calc(var(--space-4) + var(--safe-right)) var(--space-2) calc(var(--space-4) + var(--safe-left));
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 1px 0 var(--color-border);
+}
+
+.connection-banner__icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- 第2段階: 設定（世帯・招待コード） ---- */
+.member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+
+.member-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+}
+
+.member-list__item + .member-list__item {
+  border-top: 1px solid var(--color-border);
+}
+
+.member-list__name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.member-list__you {
+  flex: none;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.invite-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-4);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.invite-code-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-4);
+  border: 1.5px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.invite-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.invite-expiry {
+  font-size: 15px;
+  color: var(--color-text-muted);
+}

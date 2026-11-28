@@ -2,42 +2,15 @@ import { Checklist } from '../../domain/checklist/Checklist';
 import type { ItemSnapshot } from '../../domain/checklist/Item';
 import type { ChecklistDto, ItemDto, StorageRoot } from './ChecklistDto';
 import { CorruptDataError } from './errors';
+import {
+  isRecord,
+  parseDate,
+  parseDateOrNull,
+  requireNumber,
+  requireString,
+  requireStringOrNull,
+} from './fieldReaders';
 import { CURRENT_SCHEMA_VERSION, migrate } from './migrations';
-
-// ISO 8601（タイムゾーン必須）。保存時は toISOString() の UTC 形式で書く
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requireString(obj: Record<string, unknown>, key: string, path: string): string {
-  const value = obj[key];
-  if (typeof value !== 'string') throw new CorruptDataError(`${path}.${key} が文字列ではありません`);
-  return value;
-}
-
-function requireNumber(obj: Record<string, unknown>, key: string, path: string): number {
-  const value = obj[key];
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new CorruptDataError(`${path}.${key} が数値ではありません`);
-  }
-  return value;
-}
-
-function parseDate(obj: Record<string, unknown>, key: string, path: string): Date {
-  const value = requireString(obj, key, path);
-  const date = new Date(value);
-  if (!ISO_DATE_TIME.test(value) || Number.isNaN(date.getTime())) {
-    throw new CorruptDataError(`${path}.${key} が日時（ISO 8601）ではありません`);
-  }
-  return date;
-}
-
-function parseDateOrNull(obj: Record<string, unknown>, key: string, path: string): Date | null {
-  if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
-  return obj[key] === null ? null : parseDate(obj, key, path);
-}
 
 function itemFromDto(raw: unknown, path: string): ItemSnapshot {
   if (!isRecord(raw)) throw new CorruptDataError(`${path} がオブジェクトではありません`);
@@ -47,6 +20,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     quantity: requireNumber(raw, 'quantity', path),
     sortOrder: requireNumber(raw, 'sortOrder', path),
     checkedAt: parseDateOrNull(raw, 'checkedAt', path),
+    checkedBy: requireStringOrNull(raw, 'checkedBy', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -60,6 +34,7 @@ export const ChecklistMapper = {
       id: s.id,
       name: s.name,
       lastResetAt: s.lastResetAt?.toISOString() ?? null,
+      lastResetBy: s.lastResetBy,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
       items: s.items.map(
@@ -69,6 +44,7 @@ export const ChecklistMapper = {
           quantity: i.quantity,
           sortOrder: i.sortOrder,
           checkedAt: i.checkedAt?.toISOString() ?? null,
+          checkedBy: i.checkedBy,
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),
@@ -85,6 +61,7 @@ export const ChecklistMapper = {
       id: requireString(raw, 'id', path),
       name: requireString(raw, 'name', path),
       lastResetAt: parseDateOrNull(raw, 'lastResetAt', path),
+      lastResetBy: requireStringOrNull(raw, 'lastResetBy', path),
       createdAt: parseDate(raw, 'createdAt', path),
       updatedAt: parseDate(raw, 'updatedAt', path),
       items: items.map((item, i) => itemFromDto(item, `${path}.items[${i}]`)),
