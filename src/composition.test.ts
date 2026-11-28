@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { createServices } from './composition';
+import { describe, expect, it, vi } from 'vitest';
+import { Member } from './domain/household/Member';
+import { createAppRuntime, createServices } from './composition';
 import { InMemoryChecklistRepository } from './infrastructure/repository/InMemoryChecklistRepository';
 import { STORAGE_KEY } from './infrastructure/repository/LocalStorageChecklistRepository';
 
@@ -36,5 +37,47 @@ describe('createServices', () => {
     const { checklistService } = createServices({ repository });
     await checklistService.createChecklist('旅行');
     expect((await repository.findAll()).map((c) => c.name)).toEqual(['旅行']);
+  });
+});
+
+describe('createAppRuntime', () => {
+  const onlineConnection = { getStatus: () => 'online' as const, subscribe: () => () => {} };
+  const noResume = { onResume: () => () => {} };
+
+  it('supabase が null ならローカルモード（createServices と同じ・shared なし）', async () => {
+    const storage = new MemoryStorage();
+    const runtime = await createAppRuntime({ supabase: null, storage, eventSource: noEvents });
+    expect(runtime.mode).toBe('local');
+    if (runtime.mode !== 'local') return;
+    expect(runtime.services.shared).toBeUndefined();
+    await runtime.services.checklistService.createChecklist('保育園');
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).checklists[0].name).toBe('保育園');
+  });
+
+  it('設定があれば共有モード（作るだけで通信しない）', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const runtime = await createAppRuntime({
+      supabase: { url: 'http://127.0.0.1:1', anonKey: 'dummy' },
+      storage: new MemoryStorage(),
+      eventSource: noEvents,
+      connection: onlineConnection,
+      lifecycle: noResume,
+      share: { copy: async () => {}, share: async () => 'unsupported', canShare: () => false },
+      backupFiles: { save: async () => 'downloaded', pick: async () => null },
+    });
+    expect(runtime.mode).toBe('shared');
+    if (runtime.mode !== 'shared') return;
+    const { shared } = runtime;
+    expect(shared.session.getState()).toEqual({ status: 'starting' });
+    const membership = { householdId: 'h1', member: Member.create({ id: 'm1', displayName: 'パパ' }) };
+    const services = shared.createHouseholdServices(membership);
+    expect(services.shared?.membership).toBe(membership);
+    expect(services.shared?.session).toBe(shared.session);
+    expect(services.shared?.household).toBe(shared.household);
+    expect(await services.checklistService.takeSkippedDataReport()).toBeNull();
+    // ローカルのリストは読むだけ（空）
+    expect(await shared.household.localChecklistCount()).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });

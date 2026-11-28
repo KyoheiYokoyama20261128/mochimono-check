@@ -825,6 +825,8 @@ src/
 │   ├── household/LocalUploadStateStore.ts # interface
 │   ├── household/errors.ts
 │   └── SharedSessionController.ts (+test)
+├── compositionShared.ts                 # 共有モードの組み立て（createAppRuntime が動的 import）
+├── vite-env.d.ts                        # ImportMetaEnv（VITE_SUPABASE_*）
 ├── infrastructure/
 │   ├── supabase/
 │   │   ├── config.ts (+test)            # readSupabaseConfig
@@ -833,8 +835,9 @@ src/
 │   │   ├── SupabaseRowMapper.ts (+test)
 │   │   ├── checklistDiff.ts (+test)
 │   │   ├── errors.ts (+test)            # RemoteCallError と変換
+│   │   ├── request.ts / realtime.ts     # 呼び出しの共通処理・postgres_changes の購読（9.9 実装で決めた細部）
 │   │   ├── ChecklistRemoteApi.ts        # interface（リポジトリが使う通信部分）
-│   │   ├── SupabaseChecklistRemoteApi.ts
+│   │   ├── SupabaseChecklistRemoteApi.ts (+test)
 │   │   ├── SupabaseChecklistRepository.ts (+test)
 │   │   ├── SupabaseAuthGateway.ts (+test)
 │   │   └── SupabaseHouseholdGateway.ts (+test)
@@ -844,11 +847,13 @@ src/
 │   └── TextShareGateway.ts              # 招待コードのコピー・共有
 ├── testing/
 │   ├── FakeChecklistRemoteApi.ts
+│   ├── FakeSupabaseClient.ts            # rpc / channel / removeChannel の偽物
 │   ├── FakeAuthGateway.ts
 │   └── FakeHouseholdGateway.ts
 └── ui/
     ├── shared/                          # 共有モードの入口（ルーターの外）
     │   ├── SharedAppGate.tsx
+    │   ├── GatePlaceholders.tsx         # ステップ6の仮の画面（ステップ7・9で置き換える）
     │   ├── LoginEmailPage.tsx           # A1
     │   ├── LoginCodePage.tsx            # A2
     │   ├── HouseholdChoicePage.tsx      # H1
@@ -861,7 +866,7 @@ src/
     ├── components/ConnectionBanner.tsx
     ├── components/DisplayNameSheet.tsx  # D4
     ├── format/formatCheckCaption.ts (+test)
-    └── hooks/useMemberNames.ts / useConnectionStatus.ts
+    └── hooks/useMemberNames.ts / useConnectionStatus.ts / useSharedSessionState.ts
 ```
 
 変更する既存ファイル: `Item.ts` `Checklist.ts`（+テスト）、`validation.ts`、`ChecklistDto.ts` `ChecklistMapper.ts` `migrations.ts`（+テスト）、`ChecklistService.ts`（+テスト）、`composition.ts`（+テスト）、`main.tsx` `App.tsx`、`ItemRow.tsx` `ChecklistPage.tsx` `ListIndexPage.tsx` `AppSettingsPage.tsx`、`errorMessage.ts`（+テスト）、`.github/workflows/deploy.yml`、`.gitignore`（`.env*.local` を追加）、`package.json`（`@supabase/supabase-js` 2系を追加）。
@@ -1791,12 +1796,12 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
 - `SupabaseAuthGateway`:
   - `INITIAL_SESSION` は通知しない。supabase-js は通信できずにトークンを更新できなかったときも `INITIAL_SESSION`（session = null）を出し、ログアウトと見分けられないため。起動時の状態は `restoreSession()` で決める。
   - `restoreSession()`: `getSession()` のエラーが通信の失敗（`AuthRetryableFetchError` のステータス 0）なら `OfflineError('read')` を投げる（E1 から再試行できる。セッションは端末に残っている）。それ以外のエラー（更新の拒否など）は `signedOut`。
+  - `restoreSession()` の待ち時間は 8 秒まで（`restoreTimeoutMs`）。期限切れのトークンをサーバーに届かず更新できないとき、supabase-js は約30秒再試行してから失敗するので、それを待たずに `OfflineError('read')` にして E1 を出す。後で更新できれば `TOKEN_REFRESHED`（`signedIn`）の通知で `SharedSessionController` が所属の確認に進む。
   - `sendCode` / `verifyCode` の通信の失敗は `OfflineError('write')`（文言は「オフラインのため保存できませんでした」になるので、ログイン画面では必要なら画面側で言い換える）。429 または `code` に `rate_limit` を含むもの（`over_email_send_rate_limit` / `over_request_rate_limit`）は `OtpRateLimitError`。`verifyCode` の `otp_expired`・400・403 は `InvalidOtpCodeError`。それ以外は `RemoteServiceError`。
   - `signOut()` は supabase-js の `signOut({ scope: 'local' })` が通信の前に端末のセッションを消すので、エラーは無視する。
 - `SupabaseHouseholdGateway`:
   - RPC の業務エラーは `toAppError` で変換する（`invalid_display_name` は `ValidationError('表示名は1〜10文字で入力してください', 'displayName')`）。戻り値の形が違えば `RemoteServiceError`。`listMembers` の読めない行は読み飛ばして警告する。
   - `importChecklists` の行の `household_id` には、最後に分かった自分の世帯 ID（`getMyMembership` / `createHousehold` / `joinHousehold` の結果。無ければ `get_my_membership` を呼ぶ）を入れる。サーバーは自分の世帯で上書きするが、`jsonb_populate_recordset` が uuid として読める値でないと失敗するため。
-  - `restoreSession()` の待ち時間は 8 秒まで（`restoreTimeoutMs`）。期限切れのトークンをサーバーに届かず更新できないとき、supabase-js は約30秒再試行してから失敗するので、それを待たずに `OfflineError('read')` にして E1 を出す。後で更新できれば `TOKEN_REFRESHED`（`signedIn`）の通知で `SharedSessionController` が所属の確認に進む。
   - `subscribeMembers` のチャンネルは `household-members:<householdId>`（リストの `household:<householdId>` とは別）。つながり直したときもリスナーを呼ぶ（切れている間の変更を読み直す）。
 - `TextShareGateway` は `copy` / `share` に加えて `canShare()`（「LINE などで送る」ボタンを出すか）を持つ。`share` は利用者が閉じたら `'cancelled'`。
 - `LocalUploadStateStorage.save({ status: 'none' })` は `{"status":"none"}` を書く（`removeItem` を使わず、第1段階と同じ `getItem` / `setItem` だけの保存先で動くように）。保存できなくても（容量制限など）投げずに警告だけにする（取り込み自体は成功しているため）。
@@ -1808,7 +1813,7 @@ export type AppRuntime =
   | { mode: 'local'; services: Services }
   | { mode: 'shared'; shared: SharedRuntime };
 
-export interface SharedRuntime {
+export interface SharedRuntime {   // 実装は src/compositionShared.ts（下の「実装で決めた細部」）
   session: SharedSessionController;
   auth: AuthService;
   household: HouseholdService;
@@ -1821,7 +1826,7 @@ export interface SharedRuntime {
 export interface CreateAppRuntimeOptions extends CreateServicesOptions {
   supabase: SupabaseConfig | null;      // main.tsx で readSupabaseConfig(import.meta.env) を渡す
 }
-export function createAppRuntime(options: CreateAppRuntimeOptions): AppRuntime;
+export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppRuntime>; // 共有モードは動的 import
 ```
 
 - `supabase` が `null` → `{ mode: 'local', services: createServices(options) }`。**第1段階と完全に同じ**（`createServices` は変えない。テスト・開発はこちら）。
@@ -1833,6 +1838,14 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): AppRuntime;
 - `main.tsx`: `const runtime = createAppRuntime({ supabase: readSupabaseConfig(import.meta.env) })` → `<App runtime={runtime} />`。`App` は `local` なら今のまま、`shared` なら `<SharedAppGate shared={runtime.shared}>` の中で `ServiceProvider` と `RouterProvider` を描画する。
 - 開発で共有モードを試すときは `.env.local` に2つの変数を書く（`.gitignore` に `.env*.local` を追加）。書かなければローカルモード。
 - `composition.test.ts` に追加: `supabase: null` ならローカルモード、設定があれば共有モード（偽の URL で作るだけ。通信はしない）。`readSupabaseConfig` のテスト: 両方あり・両方なし・空文字・片方だけ（エラー）。
+
+#### 実装で決めた細部（9.16 ステップ6）
+- **`createAppRuntime` は非同期**（`Promise<AppRuntime>`）。共有モードの組み立ては `src/compositionShared.ts` の `createSharedRuntime(options)` に分け、`createAppRuntime` から動的 `import()` で読む。supabase-js（約240kB）を別のチャンクにして、ローカルモードでは読み込まない（ビルドの「500kB を超えるチャンク」の警告も出ない）。`main.tsx` は `createAppRuntime(...).then(...)` で描画し、共有モードなら `runtime.shared.session.start()` を1回だけ呼ぶ（StrictMode の二重実行を避けるため React の外で呼ぶ）。
+- `Services.shared` の型は `SharedServices`（`membership` / `household` / `auth` / `session` / `connection` / `share`）。`membership` はサービスを作ったときの値なので、表示名の最新は `session` の状態（`updateMembership` 後）か `household.listMembers()` で読む。
+- `CreateAppRuntimeOptions` には差し替え用（テスト）に `lifecycle` / `connection` / `share` / `uploadState` も足した。既定はブラウザの実装。
+- `App` は `runtime` を受け取り、`local` なら今までどおり、`shared` なら `SharedAppGate`（`src/ui/shared/SharedAppGate.tsx`）を描画する。ゲートは `useSharedSessionState(session)`（`useSyncExternalStore`）で状態を読み、状態ごとの画面を `GateScreens`（`Starting` / `SignedOut` / `NeedsHousehold` / `StartupError`）から出す。ステップ6では仮の画面（`GatePlaceholders.tsx`）で、ステップ7・9 で本物に差し替える。`ready` では所属（世帯 ID・メンバー ID）ごとに1回だけ `createHouseholdServices` を呼び（`key` で作り直す）、`ServiceProvider` と `RouterProvider` を描画する。`error` の間は `connection` が `online` になったら自動で `retry()` する。
+- 型 `ImportMetaEnv` に2つの変数を `src/vite-env.d.ts` で宣言する。
+- `vite.config.ts` でも、本番ビルド（`vite build`）のときに2つの変数の片方だけが設定されていればエラーにする（CI の確認と同じ。手元のビルドでも気づけるように）。
 
 ### 9.11 第1段階のデータの引き継ぎ
 

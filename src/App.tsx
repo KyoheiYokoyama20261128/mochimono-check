@@ -1,5 +1,5 @@
 import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
-import type { Services } from './composition';
+import type { AppRuntime, Services } from './composition';
 import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
@@ -7,6 +7,7 @@ import { ChecklistSettingsPage } from './ui/pages/ChecklistSettingsPage';
 import { ListIndexPage } from './ui/pages/ListIndexPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
 import { ServiceProvider } from './ui/ServiceContext';
+import { SharedAppGate } from './ui/shared/SharedAppGate';
 
 function RootLayout() {
   return (
@@ -33,10 +34,16 @@ const router = createHashRouter([
   },
 ]);
 
-export function App({ services }: { services: Services }) {
+function MainApp({ services }: { services: Services }) {
   return (
     <ServiceProvider services={services}>
       <RouterProvider router={router} />
     </ServiceProvider>
   );
+}
+
+/** ローカルモードは第1段階のまま。共有モードはゲート（ログイン・世帯の準備）を通ってからアプリ本体を出す */
+export function App({ runtime }: { runtime: AppRuntime }) {
+  if (runtime.mode === 'local') return <MainApp services={runtime.services} />;
+  return <SharedAppGate shared={runtime.shared}>{(services) => <MainApp services={services} />}</SharedAppGate>;
 }

@@ -26,7 +26,19 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # 共有モード（第2段階）: リポジトリの Variables に両方あれば共有モード、どちらもなければローカルモードでビルドする（design.md 9.15）
+      - name: Check Supabase variables
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$URL$KEY" ] && { [ -z "$URL" ] || [ -z "$KEY" ]; }; then
+            echo "::error::VITE_SUPABASE_URL と VITE_SUPABASE_ANON_KEY は両方設定してください"; exit 1
+          fi
       - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
