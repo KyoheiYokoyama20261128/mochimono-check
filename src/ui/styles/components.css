@@ -397,6 +397,7 @@
 }
 
 .form-error {
+  overflow-wrap: anywhere;
   color: var(--color-danger);
   font-size: 15px;
   font-weight: 600;
@@ -409,6 +410,7 @@
 }
 
 .notice {
+  overflow-wrap: anywhere;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-small);
   background: var(--color-accent-soft);
@@ -456,6 +458,10 @@
 }
 
 .modal--sheet .modal__body {
+  /* キーボード表示中など画面が低いときはシートの中をスクロールする */
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: 640px;
   margin: 0 auto;
   border-radius: var(--radius) var(--radius) 0 0;
