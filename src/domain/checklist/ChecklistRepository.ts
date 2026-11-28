@@ -1,5 +1,10 @@
 import type { Checklist, ChecklistId } from './Checklist';
 
+/**
+ * リストの保存先（第1段階: LocalStorage、第2段階: Supabase）。
+ * 共有モードの実装は、通信できなければ OfflineError、サーバーの想定外のエラーなら RemoteServiceError を投げうる
+ * （どちらも application/errors.ts。ドメインは import しない）。
+ */
 export interface ChecklistRepository {
   /** すべてのリストを取得（並び順は作成日時の昇順） */
   findAll(): Promise<Checklist[]>;

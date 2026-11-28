@@ -8,6 +8,7 @@ import { ChecklistNotFoundError } from '../domain/checklist/errors';
 import type { ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
+import { NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
 import { SerialExecutor } from './SerialExecutor';
 
 /**
@@ -15,17 +16,20 @@ import { SerialExecutor } from './SerialExecutor';
  * 存在しないリスト ID を指定したときは ChecklistNotFoundError。
  * ドメインのエラー（ValidationError / ItemNotFoundError）と、リポジトリの NewerDataVersionError
  * （保存データがアプリより新しい形式）はそのまま投げる。
+ * 共有モードのリポジトリは OfflineError / RemoteServiceError（application/errors.ts）も投げうる。
  */
 export class ChecklistService {
   /**
    * @param serial 変更系の操作を1つずつ順番に実行する（取得〜保存の間に別の操作が割り込んで上書きしないように）。
    *   BackupService と同じインスタンスを渡すと、復元とも順番が保証される
+   * @param members チェック・リセットした人として記録する操作者（design.md 5.4）。ローカルモードは NO_CURRENT_MEMBER（記録しない）
    */
   constructor(
     private readonly repo: ChecklistRepository,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
     private readonly serial: SerialExecutor = new SerialExecutor(),
+    private readonly members: CurrentMemberProvider = NO_CURRENT_MEMBER,
   ) {}
 
   listAll(): Promise<Checklist[]> {
@@ -69,11 +73,11 @@ export class ChecklistService {
   }
 
   toggleItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.toggleItem(itemId, now));
+    return this.modify(id, (c, now) => c.toggleItem(itemId, now, this.members.currentMemberId()));
   }
 
   reset(id: ChecklistId): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.reset(now));
+    return this.modify(id, (c, now) => c.reset(now, this.members.currentMemberId()));
   }
 
   /** リポジトリの変更通知を中継する。戻り値は購読解除関数 */

@@ -1,3 +1,4 @@
+import type { LocalUploadState, LocalUploadStateStore } from '../application/household/LocalUploadStateStore';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
 
@@ -22,5 +23,18 @@ export class SequentialIdGenerator implements IdGenerator {
   generate(): string {
     this.n += 1;
     return `${this.prefix}-${this.n}`;
+  }
+}
+
+/** テスト用: メモリに持つ LocalUploadStateStore */
+export class InMemoryLocalUploadStateStore implements LocalUploadStateStore {
+  readonly saved: LocalUploadState[] = [];
+  constructor(private state: LocalUploadState = { status: 'none' }) {}
+  load(): LocalUploadState {
+    return this.state;
+  }
+  save(state: LocalUploadState): void {
+    this.state = state;
+    this.saved.push(state);
   }
 }

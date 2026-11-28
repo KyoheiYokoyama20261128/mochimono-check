@@ -4,6 +4,8 @@ import { ChecklistNotFoundError, ItemNotFoundError, ValidationError } from '../d
 import { InMemoryChecklistRepository } from '../infrastructure/repository/InMemoryChecklistRepository';
 import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { ChecklistService } from './ChecklistService';
+import { FixedCurrentMemberProvider, NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
+import { SerialExecutor } from './SerialExecutor';
 
 const T0 = new Date('2026-11-28T07:00:00.000Z');
 
@@ -152,5 +154,58 @@ describe('ChecklistService', () => {
     const next = service.addItem(id, '帽子', 1);
     await expect(failing).rejects.toBeInstanceOf(ItemNotFoundError);
     expect((await next).items).toHaveLength(1);
+  });
+});
+
+describe('ChecklistService: 誰がチェック／リセットしたか（9.8）', () => {
+  async function setup(members?: CurrentMemberProvider) {
+    const repo = new InMemoryChecklistRepository();
+    const clock = new FixedClock(T0);
+    const service =
+      members === undefined
+        ? new ChecklistService(repo, clock, new SequentialIdGenerator())
+        : new ChecklistService(repo, clock, new SequentialIdGenerator(), new SerialExecutor(), members);
+    const { id } = await service.createChecklist('保育園');
+    const c = await service.addItem(id, '着替え', 3);
+    clock.advanceMinutes(1);
+    return { repo, clock, service, id, itemId: c.items[0]!.id };
+  }
+
+  it('固定のメンバーで checkedBy / lastResetBy が入り、保存される', async () => {
+    const { repo, clock, service, id, itemId } = await setup(new FixedCurrentMemberProvider('m-papa'));
+    let c = await service.toggleItem(id, itemId);
+    expect(c.checkOf(itemId)).toEqual({ at: clock.now(), by: 'm-papa' });
+    clock.advanceMinutes(1);
+    c = await service.reset(id);
+    expect(c.lastReset()).toEqual({ at: clock.now(), by: 'm-papa' });
+    const stored = await repo.findById(id);
+    expect(stored?.lastResetBy).toBe('m-papa');
+    expect(stored?.getItem(itemId).checkedBy).toBe('m-papa');
+  });
+
+  it('既定（NO_CURRENT_MEMBER）では null（第1段階と同じ）', async () => {
+    const { service, id, itemId } = await setup();
+    const c = await service.reset(id).then(() => service.toggleItem(id, itemId));
+    expect(c.getItem(itemId).checkedBy).toBeNull();
+    expect(c.lastResetBy).toBeNull();
+    expect(NO_CURRENT_MEMBER.currentMemberId()).toBeNull();
+  });
+
+  it('操作のたびに今の操作者を問い合わせる', async () => {
+    let current: string | null = 'm-papa';
+    const { service, id, itemId } = await setup({ currentMemberId: () => current });
+    await service.toggleItem(id, itemId);
+    await service.toggleItem(id, itemId);
+    current = 'm-mama';
+    const c = await service.toggleItem(id, itemId);
+    expect(c.getItem(itemId).checkedBy).toBe('m-mama');
+  });
+
+  it('外すと checkedBy は null に戻る', async () => {
+    const { service, id, itemId } = await setup(new FixedCurrentMemberProvider('m-papa'));
+    await service.toggleItem(id, itemId);
+    const c = await service.toggleItem(id, itemId);
+    expect(c.isItemChecked(itemId)).toBe(false);
+    expect(c.getItem(itemId).checkedBy).toBeNull();
   });
 });

@@ -1382,6 +1382,7 @@ export class Member {
 ```
 
 - `validation.ts` の `normalizeName(name, label, maxLength = NAME_MAX_LENGTH, field = 'name')` に引数を足し、`normalizeDisplayName` から使う（文言「表示名を入力してください」「表示名は10文字以内にしてください」）。
+- `validation.ts` に `validateMemberIdOrNull(id, field)`（`null` か空でない文字列）を足し、`Item` / `Checklist` の `restore`・`check`・`reset` の `by` の検証に使う。`ItemSnapshot.checkedBy` / `ChecklistSnapshot.lastResetBy` は省略できない（`null` を明示する）。
 
 #### `src/domain/household/InviteCode.ts`（新規）
 
@@ -1404,6 +1405,8 @@ export const OTP_CODE_LENGTH = 6;
 /** NFKC で全角数字→半角、空白・ハイフン除去。6桁の数字でなければ ValidationError（field: 'code'、「6桁の数字を入力してください」） */
 export function parseOtpCode(input: string): string;
 ```
+
+- `parseInviteCode` / `parseOtpCode` の「ハイフン」は `-` のほか、日本語入力で入りやすい `‐` `–` `—` `−` `ー` なども除く。
 
 #### `Item` の変更
 
@@ -1633,6 +1636,14 @@ export class SharedSessionController {
 
 - 認証状態が `signedOut` になったら（ログアウト・トークン更新失敗）、どの状態からでも `signedOut` にする。
 - テスト（`FakeAuthGateway` / `FakeHouseholdGateway`）: 未ログイン → `signedOut`、ログイン済み・所属なし → `needsHousehold`、所属あり → `ready`、所属の取得がオフライン → `error` → `retry` で `ready`、作成で `justCreated: true`、ログアウトで `signedOut`。
+
+#### 実装で決めた細部（9.16 ステップ3）
+- `UserFacingError` のコンストラクタは `(message, options?)`。`RemoteServiceError` と各サブクラス（`InvalidOtpCodeError` など）は文言が固定なので `(options?: { cause })` だけを受ける。`BackupIdConflictError` の文言は 9.4 の「このバックアップは別の世帯で使われているため復元できませんでした」。
+- `AuthService.start()` は `restoreSession()` の失敗をそのまま投げ、状態は `unknown` のまま（呼び直せる）。`SharedSessionController` はこれも `error` にし、`retry()` で `auth.start()` からやり直す（所属の取得の失敗なら `getMyMembership()` だけやり直す）。
+- `AuthService.start()` の読み込み中にゲートウェイの通知が来ていたら、`restoreSession()` の結果より通知を優先する（古い結果で上書きしない）。`verifyCode()` の成功後に通知が来ていなければ `restoreSession()` で読み直す。同じ状態の通知（トークン更新）は購読者に知らせない。
+- `SharedSessionController` は同じユーザーの `signedIn`（トークン更新）では所属を読み直さない。非同期の結果は世代番号で古いものを捨てる（読み込み中にログアウトしたら `signedOut` のまま）。`createHousehold` / `joinHousehold` は `needsHousehold` 以外で呼ぶと（プログラムの誤りとして）`Error` を投げ、通信しない。失敗したら状態は変えずにエラーを投げる。
+- `HouseholdService.uploadLocalChecklists()` はローカルが0件なら RPC を呼ばずに `done` を記録して `{ imported: 0, skipped: 0 }` を返す。ローカルを読めない（`NewerDataVersionError` など）ときはそのエラーを投げ、何も記録しない。
+- テスト用の `LocalUploadStateStore` は `src/testing/fakes.ts` の `InMemoryLocalUploadStateStore`。
 
 ### 9.9 インフラ層
 
