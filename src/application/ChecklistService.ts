@@ -1,5 +1,9 @@
 import { Checklist, type ChecklistId } from '../domain/checklist/Checklist';
-import type { ChecklistChangeEvent, ChecklistRepository } from '../domain/checklist/ChecklistRepository';
+import type {
+  ChecklistChangeEvent,
+  ChecklistRepository,
+  SkippedDataReport,
+} from '../domain/checklist/ChecklistRepository';
 import { ChecklistNotFoundError } from '../domain/checklist/errors';
 import type { ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
@@ -9,7 +13,8 @@ import { SerialExecutor } from './SerialExecutor';
 /**
  * UI から呼ぶユースケース。「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りだけを行い、業務ルールは書かない。
  * 存在しないリスト ID を指定したときは ChecklistNotFoundError。
- * ドメインのエラー（ValidationError / ItemNotFoundError）はそのまま投げる。
+ * ドメインのエラー（ValidationError / ItemNotFoundError）と、リポジトリの NewerDataVersionError
+ * （保存データがアプリより新しい形式）はそのまま投げる。
  */
 export class ChecklistService {
   /**
@@ -74,6 +79,11 @@ export class ChecklistService {
   /** リポジトリの変更通知を中継する。戻り値は購読解除関数 */
   subscribe(listener: (event: ChecklistChangeEvent) => void): () => void {
     return this.repo.subscribe(listener);
+  }
+
+  /** 読み込み時に壊れたデータを読み飛ばしていたら、その報告を1回だけ返す（一覧画面で知らせる） */
+  takeSkippedDataReport(): Promise<SkippedDataReport | null> {
+    return this.repo.takeSkippedDataReport();
   }
 
   private modify(id: ChecklistId, operation: (checklist: Checklist, now: Date) => Checklist): Promise<Checklist> {

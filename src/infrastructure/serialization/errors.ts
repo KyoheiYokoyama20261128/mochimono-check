@@ -12,3 +12,10 @@ export class UnsupportedSchemaVersionError extends CorruptDataError {
     super(`対応していないデータ形式です（schemaVersion: ${String(schemaVersion)}）`);
   }
 }
+
+/** schemaVersion がアプリの対応より新しい（新しいバージョンのアプリで保存されたデータ）。壊れたデータとは区別する */
+export class NewerSchemaVersionError extends UnsupportedSchemaVersionError {
+  constructor(override readonly schemaVersion: number) {
+    super(schemaVersion);
+  }
+}

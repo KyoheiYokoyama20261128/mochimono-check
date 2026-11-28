@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
+import { NewerDataVersionError, type SkippedDataReport } from '../../domain/checklist/ChecklistRepository';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { CreateChecklistSheet } from '../components/CreateChecklistSheet';
 import { CheckCircleIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../components/icons';
@@ -11,14 +12,27 @@ import { errorMessage } from '../format/errorMessage';
 import { useChecklists } from '../hooks/useChecklists';
 import { useNow } from '../hooks/useNow';
 import { FORWARD, type NavState } from '../navigation';
+import { useServices } from '../ServiceContext';
 
 /** S1 リスト一覧 */
 export function ListIndexPage() {
+  const { checklistService } = useServices();
   const state = useChecklists();
   const now = useNow();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const restoredCount = (useLocation().state as NavState | null)?.restoredCount;
+  const [skipped, setSkipped] = useState<SkippedDataReport | null>(null);
+  const loaded = state.status === 'ready';
+
+  // 読み込みで壊れたデータを読み飛ばしていたら一度だけ知らせる（design.md 5.2）
+  useEffect(() => {
+    if (!loaded) return;
+    // 報告は1回しか取れないので、StrictMode の再実行で null が返っても前の結果を消さない
+    void checklistService.takeSkippedDataReport().then((report) => {
+      if (report) setSkipped(report);
+    });
+  }, [loaded, checklistService]);
 
   const created = (checklist: Checklist) => {
     setCreating(false);
@@ -42,10 +56,20 @@ export function ListIndexPage() {
             バックアップから{restoredCount}件のリストを復元しました
           </p>
         )}
+        {skipped && (
+          <p className="notice notice--warning" role="status">
+            {skipped.backedUp ? '読み込めないデータがありました（バックアップ済み）' : '読み込めないデータがありました'}
+          </p>
+        )}
         {state.status === 'loading' && <div aria-busy="true" />}
         {state.status === 'error' && (
           <StatusMessage>
             <p>{errorMessage(state.error)}</p>
+            {state.error instanceof NewerDataVersionError && (
+              <button type="button" className="button button--primary" onClick={() => window.location.reload()}>
+                再読み込み
+              </button>
+            )}
           </StatusMessage>
         )}
         {state.status === 'ready' &&

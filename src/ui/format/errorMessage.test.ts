@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BackupImportError } from '../../application/BackupService';
+import { NewerDataVersionError } from '../../domain/checklist/ChecklistRepository';
 import { ChecklistNotFoundError, ValidationError } from '../../domain/checklist/errors';
 import { errorMessage, UNEXPECTED_ERROR_MESSAGE, validationErrorOf } from './errorMessage';
 
@@ -11,6 +12,10 @@ describe('errorMessage', () => {
 
   it('バックアップの読み込みエラーは message をそのまま使う', () => {
     expect(errorMessage(new BackupImportError())).toMatch(/^バックアップファイルを読み込めませんでした/);
+  });
+
+  it('新しいバージョンのデータのエラーは再読み込みを促す文言', () => {
+    expect(errorMessage(new NewerDataVersionError(2))).toBe('新しいバージョンのデータです。アプリを再読み込みしてください');
   });
 
   it('想定外のエラーは共通の文言（英語の内部メッセージは出さない）', () => {

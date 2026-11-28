@@ -417,6 +417,10 @@
   font-weight: 600;
 }
 
+.notice--warning {
+  background: var(--color-warning-soft);
+}
+
 /* ---- モーダル（ダイアログ・シート） ---- */
 .modal {
   padding: 0;

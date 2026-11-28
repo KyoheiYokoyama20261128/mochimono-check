@@ -1,7 +1,13 @@
 import type { Checklist, ChecklistId } from '../../domain/checklist/Checklist';
-import type { ChecklistChangeEvent, ChecklistRepository } from '../../domain/checklist/ChecklistRepository';
+import {
+  NewerDataVersionError,
+  type ChecklistChangeEvent,
+  type ChecklistRepository,
+  type SkippedDataReport,
+} from '../../domain/checklist/ChecklistRepository';
 import type { Clock } from '../../domain/shared/Clock';
 import { ChecklistMapper } from '../serialization/ChecklistMapper';
+import { NewerSchemaVersionError } from '../serialization/errors';
 import { SystemClock } from '../SystemClock';
 
 /** 全リストを1つの JSON として保存するキー（design.md 5.2） */
@@ -38,12 +44,19 @@ function byCreatedAt(a: Checklist, b: Checklist): number {
  * 第1段階のリポジトリ。キー `mochimono-check:v1` に全リストを1つの JSON で保存する（書き込みが原子的）。
  * 読み込み時に移行を適用し、壊れたリストは読み飛ばして console.warn。壊れた生データは
  * `mochimono-check:corrupted:<timestamp>` に退避し、本体は読めたリストだけで書き直す（警告の繰り返しを防ぐ）。
+ * 読み飛ばしたことは takeSkippedDataReport() で1回だけ報告する。
+ * schemaVersion がアプリより新しいときは壊れたデータとは扱わず、何も書き換えずに
+ * すべての操作を NewerDataVersionError にする（design.md 5.2）。
  */
 export class LocalStorageChecklistRepository implements ChecklistRepository {
   private readonly listeners = new Set<(event: ChecklistChangeEvent) => void>();
   private readonly clock: Clock;
   private readonly logger: Pick<Console, 'warn'>;
   private readonly eventSource: StorageEventSource | undefined;
+  /** まだ UI に渡していない読み飛ばしの報告 */
+  private pendingReport: SkippedDataReport | null = null;
+  /** 報告は1回の起動（インスタンス）につき1回まで（退避できず毎回読み飛ばす場合に繰り返さない） */
+  private reported = false;
 
   constructor(
     private readonly storage: StorageLike,
@@ -80,9 +93,17 @@ export class LocalStorageChecklistRepository implements ChecklistRepository {
   }
 
   async replaceAll(checklists: Checklist[]): Promise<void> {
+    // 新しい形式のデータを上書きしないよう、先に読んで確かめる（NewerDataVersionError なら書かない）
+    this.load();
     // 1キーへの1回の書き込みなので、失敗（容量超過など）しても元のデータが残る
     this.write(checklists);
     this.emit({ type: 'replacedAll' });
+  }
+
+  async takeSkippedDataReport(): Promise<SkippedDataReport | null> {
+    const report = this.pendingReport;
+    this.pendingReport = null;
+    return report;
   }
 
   subscribe(listener: (event: ChecklistChangeEvent) => void): () => void {
@@ -117,6 +138,8 @@ export class LocalStorageChecklistRepository implements ChecklistRepository {
     try {
       entries = ChecklistMapper.rawChecklistsFromRoot(JSON.parse(raw));
     } catch (e) {
+      // 新しいアプリで保存されたデータ。壊れてはいないので退避も書き直しもしない
+      if (e instanceof NewerSchemaVersionError) throw new NewerDataVersionError(e.schemaVersion, { cause: e });
       this.handleCorruption(raw, [], [e]);
       return [];
     }
@@ -148,14 +171,22 @@ export class LocalStorageChecklistRepository implements ChecklistRepository {
     } catch (e) {
       // 退避できないときは本体を書き換えない（データを失わないように）
       this.logger.warn(`${message}。元のデータを退避できなかったため、保存データはそのままにします`, errors, e);
+      this.report({ backedUp: false });
       return;
     }
+    this.report({ backedUp: true });
     this.logger.warn(`${message}。元のデータは ${backupKey} に退避しました`, errors);
     try {
       this.write(valid);
     } catch (e) {
       this.logger.warn('[mochimono-check] 保存データを書き直せませんでした', e);
     }
+  }
+
+  private report(report: SkippedDataReport): void {
+    if (this.reported) return;
+    this.reported = true;
+    this.pendingReport = report;
   }
 
   private nextCorruptedKey(): string {

@@ -140,6 +140,12 @@ describe('ChecklistService', () => {
     expect((await service.get(id))?.isReady()).toBe(true);
   });
 
+  it('takeSkippedDataReport はリポジトリの報告を中継する', async () => {
+    expect(await service.takeSkippedDataReport()).toBeNull();
+    vi.spyOn(repo, 'takeSkippedDataReport').mockResolvedValueOnce({ backedUp: true });
+    expect(await service.takeSkippedDataReport()).toEqual({ backedUp: true });
+  });
+
   it('失敗した操作の後も次の操作は実行される', async () => {
     const { id } = await service.createChecklist('保育園');
     const failing = service.toggleItem(id, 'nope');

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Checklist } from '../../domain/checklist/Checklist';
-import type { ChecklistChangeEvent } from '../../domain/checklist/ChecklistRepository';
+import { NewerDataVersionError, type ChecklistChangeEvent } from '../../domain/checklist/ChecklistRepository';
 import { FixedClock } from '../../testing/fakes';
 import {
   CORRUPTED_KEY_PREFIX,
@@ -204,7 +204,8 @@ describe('LocalStorageChecklistRepository', () => {
     it.each([
       ['JSON でない', '{broken'],
       ['root が配列', '[]'],
-      ['未対応のバージョン', '{"schemaVersion": 99, "checklists": []}'],
+      ['schemaVersion が不正', '{"schemaVersion": 1.5, "checklists": []}'],
+      ['schemaVersion がない', '{"checklists": []}'],
       ['checklists が配列でない', '{"schemaVersion": 1, "checklists": {}}'],
     ])('root が壊れている（%s）ときは空として扱い、退避する', async (_label, raw) => {
       storage.setItem(STORAGE_KEY, raw);
@@ -229,11 +230,85 @@ describe('LocalStorageChecklistRepository', () => {
       expect(logger.warn).toHaveBeenCalled();
     });
 
+    it('読み飛ばしたことを takeSkippedDataReport で1回だけ報告する（退避済み）', async () => {
+      await seedValidAndCorrupt();
+      const r = newRepo();
+      expect(await r.takeSkippedDataReport()).toBeNull();
+      await r.findAll();
+      expect(await r.takeSkippedDataReport()).toEqual({ backedUp: true });
+      expect(await r.takeSkippedDataReport()).toBeNull();
+      await r.findAll();
+      expect(await r.takeSkippedDataReport()).toBeNull();
+    });
+
+    it('root ごと壊れていたときも報告する', async () => {
+      storage.setItem(STORAGE_KEY, '{broken');
+      const r = newRepo();
+      expect(await r.findById('x')).toBeNull();
+      expect(await r.takeSkippedDataReport()).toEqual({ backedUp: true });
+    });
+
+    it('退避できなかったときは backedUp: false で、繰り返し読み飛ばしても報告は1回だけ', async () => {
+      await seedValidAndCorrupt();
+      storage.failWrites = true;
+      const r = newRepo();
+      await r.findAll();
+      await r.findAll();
+      expect(await r.takeSkippedDataReport()).toEqual({ backedUp: false });
+      await r.findAll();
+      expect(await r.takeSkippedDataReport()).toBeNull();
+    });
+
+    it('壊れたデータがなければ報告しない', async () => {
+      await repo.save(list('c1', '保育園', 0));
+      const r = newRepo();
+      await r.findAll();
+      expect(await r.takeSkippedDataReport()).toBeNull();
+    });
+
     it('壊れたデータがあっても保存はできる', async () => {
       await seedValidAndCorrupt();
       const r = newRepo();
       await r.save(list('c3', '公園', 9));
       expect((await newRepo().findAll()).map((c) => c.id)).toEqual(['c1', 'c3']);
+    });
+  });
+
+  describe('アプリより新しい schemaVersion のデータ', () => {
+    const newer = '{"schemaVersion":2,"checklists":[]}';
+
+    it('読み込みは NewerDataVersionError になり、退避も書き直しもしない', async () => {
+      storage.setItem(STORAGE_KEY, newer);
+      const r = newRepo();
+      const error = await r.findAll().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(NewerDataVersionError);
+      expect((error as NewerDataVersionError).schemaVersion).toBe(2);
+      expect((error as Error).message).toBe('新しいバージョンのデータです。アプリを再読み込みしてください');
+      await expect(r.findById('x')).rejects.toBeInstanceOf(NewerDataVersionError);
+      expect(storage.keys()).toEqual([STORAGE_KEY]);
+      expect(storage.getItem(STORAGE_KEY)).toBe(newer);
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(await r.takeSkippedDataReport()).toBeNull();
+    });
+
+    it('save / delete / replaceAll も拒否し、新しいデータを上書きしない', async () => {
+      storage.setItem(STORAGE_KEY, newer);
+      const r = newRepo();
+      const events: ChecklistChangeEvent[] = [];
+      r.subscribe((e) => events.push(e));
+      await expect(r.save(list('c1', '保育園', 0))).rejects.toBeInstanceOf(NewerDataVersionError);
+      await expect(r.delete('c1')).rejects.toBeInstanceOf(NewerDataVersionError);
+      await expect(r.replaceAll([list('c2', '旅行', 0)])).rejects.toBeInstanceOf(NewerDataVersionError);
+      expect(storage.getItem(STORAGE_KEY)).toBe(newer);
+      expect(storage.keys()).toEqual([STORAGE_KEY]);
+      expect(events).toEqual([]);
+    });
+
+    it('リストの中身が今の形式で読めなくても、新しい形式なら壊れたデータとは扱わない', async () => {
+      const raw = JSON.stringify({ schemaVersion: 3, checklists: [{ id: 'c1', unknownField: true }] });
+      storage.setItem(STORAGE_KEY, raw);
+      await expect(newRepo().findAll()).rejects.toBeInstanceOf(NewerDataVersionError);
+      expect(storage.getItem(STORAGE_KEY)).toBe(raw);
     });
   });
 });

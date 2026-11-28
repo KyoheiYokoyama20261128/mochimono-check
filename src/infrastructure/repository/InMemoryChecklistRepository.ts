@@ -1,5 +1,9 @@
 import type { Checklist, ChecklistId } from '../../domain/checklist/Checklist';
-import type { ChecklistChangeEvent, ChecklistRepository } from '../../domain/checklist/ChecklistRepository';
+import type {
+  ChecklistChangeEvent,
+  ChecklistRepository,
+  SkippedDataReport,
+} from '../../domain/checklist/ChecklistRepository';
 
 function byCreatedAt(a: Checklist, b: Checklist): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -42,6 +46,10 @@ export class InMemoryChecklistRepository implements ChecklistRepository {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  async takeSkippedDataReport(): Promise<SkippedDataReport | null> {
+    return null;
   }
 
   private emit(event: ChecklistChangeEvent): void {

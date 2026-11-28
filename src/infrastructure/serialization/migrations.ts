@@ -1,4 +1,4 @@
-import { CorruptDataError, UnsupportedSchemaVersionError } from './errors';
+import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
 
 /** 現在の保存形式のバージョン。形式を変えたら上げて、MIGRATIONS に移行処理を足す */
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -22,6 +22,7 @@ function isRecord(value: unknown): value is RawRoot {
  * 保存データ（JSON.parse 済み）を現在のバージョンの形に移行する。
  * 中身（各リスト）の検証はしない。それは ChecklistMapper の役割。
  * root がオブジェクトでない・schemaVersion が不正／未対応なら例外。
+ * schemaVersion が currentVersion より新しい整数なら NewerSchemaVersionError（壊れたデータとは区別する）。
  */
 export function migrate(
   raw: unknown,
@@ -31,6 +32,9 @@ export function migrate(
   if (!isRecord(raw)) throw new CorruptDataError('データの形式が不正です');
   let root: RawRoot = raw;
   const initial = root.schemaVersion;
+  if (typeof initial === 'number' && Number.isInteger(initial) && initial > currentVersion) {
+    throw new NewerSchemaVersionError(initial);
+  }
   if (typeof initial !== 'number' || !Number.isInteger(initial) || initial < 1 || initial > currentVersion) {
     throw new UnsupportedSchemaVersionError(initial);
   }
