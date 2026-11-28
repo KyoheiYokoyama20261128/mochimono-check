@@ -1,0 +1,126 @@
+import { useCallback, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import type { Checklist } from '../../domain/checklist/Checklist';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
+import { ItemRow } from '../components/ItemRow';
+import { LastCheckedLabel } from '../components/LastCheckedLabel';
+import { PageHeader } from '../components/PageHeader';
+import { Progress } from '../components/Progress';
+import { ReadyBanner } from '../components/ReadyBanner';
+import { errorMessage } from '../format/errorMessage';
+import { useChecklist } from '../hooks/useChecklist';
+import { useNow } from '../hooks/useNow';
+import { FORWARD } from '../navigation';
+import { useServices } from '../ServiceContext';
+import { ChecklistLoadFallback } from './ChecklistLoadFallback';
+
+/** S2 チェック画面（使う画面）。消し込み・準備OK・最終チェック日時・リセット */
+export function ChecklistPage() {
+  const { id = '' } = useParams();
+  const state = useChecklist(id);
+  if (state.status !== 'ready' || state.data === null) return <ChecklistLoadFallback state={state} />;
+  return <ChecklistView checklist={state.data} />;
+}
+
+function ChecklistView({ checklist }: { checklist: Checklist }) {
+  const { checklistService } = useServices();
+  const now = useNow();
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const id = checklist.id;
+
+  // 保存後の再描画は subscribe の通知で行う（ここでは再取得しない）
+  const toggle = useCallback(
+    (itemId: string) => {
+      checklistService.toggleItem(id, itemId).then(
+        () => setError(null),
+        (e: unknown) => setError(errorMessage(e)),
+      );
+    },
+    [checklistService, id],
+  );
+
+  const reset = async () => {
+    await checklistService.reset(id);
+    setConfirmingReset(false);
+    setError(null);
+  };
+
+  const total = checklist.items.length;
+  const checkedCount = checklist.checkedCount();
+  const ready = checklist.isReady();
+
+  return (
+    <div className="page page--with-bar">
+      <PageHeader
+        title={checklist.name}
+        back={{ parent: '/', label: '一覧' }}
+        action={
+          <Link to={`/lists/${id}/settings`} state={FORWARD} className="header-button header-button--icon" aria-label="リストの設定">
+            <GearIcon />
+          </Link>
+        }
+      />
+      <main className="page__content">
+        {ready && <ReadyBanner />}
+        <section className="check-summary" aria-label="チェックの状況">
+          <Progress checked={checkedCount} total={total} />
+          <LastCheckedLabel at={checklist.lastCheckedAt()} now={now} />
+        </section>
+
+        {error && (
+          <p className="form-error form-error--block" role="alert">
+            {error}
+          </p>
+        )}
+
+        {total === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__title">持ち物がまだありません</p>
+            <p>「編集」から持ち物を追加しましょう</p>
+          </div>
+        ) : (
+          <ul className="check-list" aria-label="持ち物">
+            {checklist.items.map((item) => (
+              <ItemRow
+                key={item.id}
+                itemId={item.id}
+                label={item.label}
+                checked={checklist.isItemChecked(item.id)}
+                onToggle={toggle}
+              />
+            ))}
+          </ul>
+        )}
+      </main>
+
+      <BottomActionBar>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => setConfirmingReset(true)}
+          disabled={checkedCount === 0}
+        >
+          <ResetIcon />
+          リセット
+        </button>
+        <Link to={`/lists/${id}/edit`} state={FORWARD} className="button button--primary">
+          <PencilIcon />
+          編集
+        </Link>
+      </BottomActionBar>
+
+      <ConfirmDialog
+        open={confirmingReset}
+        title="チェックをすべて外しますか？"
+        message={`「${checklist.name}」の${checkedCount}個のチェックが外れます。`}
+        confirmLabel="リセット"
+        danger
+        onConfirm={reset}
+        onCancel={() => setConfirmingReset(false)}
+      />
+    </div>
+  );
+}

@@ -1,3 +1,34 @@
-export function App() {
-  return <h1>持ち物チェック</h1>;
+import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
+import type { Services } from './composition';
+import { ChecklistPage } from './ui/pages/ChecklistPage';
+import { NotFoundPage } from './ui/pages/NotFoundPage';
+import { ServiceProvider } from './ui/ServiceContext';
+
+function RootLayout() {
+  return (
+    <>
+      <Outlet />
+      <ScrollRestoration />
+    </>
+  );
+}
+
+// GitHub Pages のサブパスで 404 にならないよう HashRouter（#/lists/:id など）
+const router = createHashRouter([
+  {
+    element: <RootLayout />,
+    errorElement: <NotFoundPage />,
+    children: [
+      { path: '/lists/:id', element: <ChecklistPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+]);
+
+export function App({ services }: { services: Services }) {
+  return (
+    <ServiceProvider services={services}>
+      <RouterProvider router={router} />
+    </ServiceProvider>
+  );
 }
