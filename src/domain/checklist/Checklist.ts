@@ -197,12 +197,18 @@ export class Checklist {
     return this.replaceItem(item.check(new Date(checkedAtMs), by));
   }
 
-  /** 全チェックを外す（lastResetAt = now、lastResetBy = by）。持ち物は書き換えない */
+  /**
+   * 全チェックを外す（lastResetBy = by）。持ち物は書き換えない。
+   * lastResetAt = max(now, 全持ち物の checkedAt)。相手の端末の時計が進んでいた・時計を戻す前のチェックなど、
+   * checkedAt が now より未来の持ち物も必ず未チェックになるようにする（6.1）。updatedAt は now
+   */
   reset(now: Date, by: MemberId | null = null): Checklist {
-    return this.copy(
-      { lastResetAtMs: toTime(now, 'now'), lastResetBy: validateMemberIdOrNull(by, 'by') },
-      now,
-    );
+    let lastResetAtMs = toTime(now, 'now');
+    for (const item of this.items) {
+      const checkedAt = item.checkedAt;
+      if (checkedAt !== null && checkedAt.getTime() > lastResetAtMs) lastResetAtMs = checkedAt.getTime();
+    }
+    return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by') }, now);
   }
 
   // ---- 問い合わせ ----

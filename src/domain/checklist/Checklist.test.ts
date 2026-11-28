@@ -362,6 +362,43 @@ describe('reset', () => {
   it('空のリストも reset できる', () => {
     expect(empty().reset(at(5)).lastResetAt).toEqual(at(5));
   });
+
+  it('相手の時計が進んでいて checkedAt が now より未来でも、reset で全件未チェックになる', () => {
+    // 相手の端末（時計が10分進んでいる）が at(30) としてチェックし、自分が at(20) にリセットする
+    const snapshot = withItems().toSnapshot();
+    const items = snapshot.items.map((i) => (i.id === 'a' ? { ...i, checkedAt: at(30), checkedBy: 'm2' } : i));
+    const c = Checklist.restore({ ...snapshot, items }).toggleItem('b', at(19), 'm1').reset(at(20), 'm1');
+    expect(c.isItemChecked('a')).toBe(false);
+    expect(c.isItemChecked('b')).toBe(false);
+    expect(c.checkedCount()).toBe(0);
+    expect(c.lastCheckedAt()).toBeNull();
+    // リセット時刻は最大の checkedAt に繰り上がる。updatedAt は now のまま
+    expect(c.lastResetAt).toEqual(at(30));
+    expect(c.lastReset()).toEqual({ at: at(30), by: 'm1' });
+    expect(c.updatedAt).toEqual(at(20));
+    // 持ち物は書き換えない
+    expect(c.getItem('a').checkedAt).toEqual(at(30));
+    // リセット後にチェックすると lastResetAt + 1ms で付く
+    const again = c.toggleItem('a', at(21));
+    expect(again.isItemChecked('a')).toBe(true);
+    expect(again.getItem('a').checkedAt).toEqual(new Date(at(30).getTime() + 1));
+  });
+
+  it('時計を戻す前のチェック（繰り上げたチェックを含む）も reset で外れる', () => {
+    // at(30) にリセット → 時計が at(10) に戻った端末でチェック（at(30)+1ms に繰り上げ）→ 同じ端末で at(11) にリセット
+    const checked = withItems().reset(at(30)).toggleItem('a', at(10)).toggleItem('b', at(10));
+    expect(checked.checkedCount()).toBe(2);
+    const c = checked.reset(at(11));
+    expect(c.checkedCount()).toBe(0);
+    expect(c.isReady()).toBe(false);
+    expect(c.lastResetAt).toEqual(new Date(at(30).getTime() + 1));
+    expect(c.updatedAt).toEqual(at(11));
+  });
+
+  it('checkedAt がすべて now 以前なら lastResetAt = now', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20));
+    expect(c.lastResetAt).toEqual(at(20));
+  });
 });
 
 describe('checkedCount / isReady', () => {
@@ -497,7 +534,7 @@ describe('誰がチェック／リセットしたか（9.6）', () => {
   });
 
   it('返した記録の Date を書き換えてもリストは変わらない', () => {
-    const c = withItems().toggleItem('a', at(10), 'm1').reset(at(5));
+    const c = withItems().reset(at(5), 'm2').toggleItem('a', at(10), 'm1');
     c.lastChecked()?.at.setFullYear(2000);
     c.checkOf('a')?.at.setFullYear(2000);
     c.lastReset()?.at.setFullYear(2000);
