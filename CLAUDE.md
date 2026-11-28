@@ -23,31 +23,34 @@
 ## アーキテクチャ（レイヤー）
 依存の向き: `ui → application → domain ← infrastructure`
 
-- `src/domain/` ドメイン層。`Checklist`（集約ルート）、`Item`、`ResetPolicy`、`LocalDate` など
-  - 業務ルール（消し込み、リセット判定、準備OK判定、バリデーション）は**必ずここに書く**
+- `src/domain/` ドメイン層。`Checklist`（集約ルート）、`Item`、`LocalDate` など
+  - 業務ルール（消し込み、リセット、準備OK判定、最終チェック日時、バリデーション）は**必ずここに書く**
   - React・localStorage・Supabase・`window` などに依存しない純粋な TypeScript
   - `new Date()` を直接呼ばない。現在時刻は `now: Date` を引数で受け取る
   - イミュータブル：操作メソッドは新しいインスタンスを返す
   - `ChecklistRepository` インターフェースもここに置く
-- `src/application/` アプリケーション層。`ChecklistService` が「取得 → ドメイン操作 → 保存」の段取りだけを行う。業務ルールは書かない
+- `src/application/` アプリケーション層。`ChecklistService`・`BackupService` が「取得 → ドメイン操作 → 保存」の段取りだけを行う。業務ルールは書かない
 - `src/infrastructure/` リポジトリ実装（LocalStorage / InMemory / 将来 Supabase）、DTO・Mapper、`SystemClock` など
-- `src/ui/` React コンポーネント。**ビジネスロジックを持たせない**。`ChecklistService` を呼び、ドメインの問い合わせメソッド（`isItemChecked`, `isReady` 等）で表示を決める
+- `src/ui/` React コンポーネント。**ビジネスロジックを持たせない**。サービスを呼び、ドメインの問い合わせメソッド（`isItemChecked`, `isReady`, `lastCheckedAt` 等）で表示を決める
 - `src/composition.ts` で依存を組み立てる。リポジトリ実装の差し替えはここだけで行う
 
 ## 重要な設計ルール
-- 「チェック済み」は保存しない。`Item.checkedAt` と `Checklist.lastResetAt`・`resetPolicy`・現在時刻から導出する（design.md 6章）
-- 毎日リセットの区切りは端末ローカルの 0:00
+- **日付による自動リセットはしない**。最終チェック日時を表示し、利用者がリセットボタンを押したときだけチェックを外す
+- 「チェック済み」は保存しない。`Item.checkedAt > Checklist.lastResetAt` で導出する（design.md 6章）。リセットは `lastResetAt` を更新するだけで、全持ち物は書き換えない
+- 数量付きの持ち物（着替え×3 等）も1タップで全部チェック
+- 「今日／昨日」の判定は端末ローカルのタイムゾーン
 - ID は `crypto.randomUUID()`、日時は UTC の ISO 8601 文字列で保存
 - リスト・持ち物ともに `createdAt` / `updatedAt` を持つ（共有時の競合判定用）
 - 並び順は数値 `sortOrder`
-- 保存形式を変えるときは `schemaVersion` を上げ、`migrations.ts` に移行処理を追加する
+- 保存形式を変えるときは `schemaVersion` を上げ、`migrations.ts` に移行処理を追加する（バックアップファイルも同じ形式・同じ移行処理）
+- バックアップの読み込みは、1件でも不正なら何も変更しない
 - リポジトリのメソッドは非同期（Promise）。UI は保存後に自分で再取得せず、`subscribe` の通知で更新する
 
 ## テスト方針
 - ドメイン層のロジックには**必ずテストを書く**（新しいルール・メソッドを追加したら同時にテストも追加）
-- 日付またぎは `now` を変えてテストする（タイマーのモックより引数での時刻注入を優先）
+- 時刻が絡むテストは `now` を引数で注入して書く（タイマーのモックより優先）
 - アプリケーション層は `InMemoryChecklistRepository` と固定の Clock / IdGenerator でテスト
-- Mapper・LocalStorage 実装は往復変換（保存→読み込みで同じになる）と壊れたデータの扱いをテスト
+- Mapper・LocalStorage 実装・バックアップは往復変換（保存→読み込みで同じになる）と壊れたデータの扱いをテスト
 - テストファイルは対象と同じディレクトリに `*.test.ts`
 
 ## UI 方針

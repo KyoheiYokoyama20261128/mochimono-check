@@ -1,6 +1,7 @@
 # 持ち物チェックリスト 設計書
 
 - 作成日: 2026-11-28
+- 更新: 2026-11-28 確認事項 Q1・Q2・Q7 の回答を反映（自動の毎日リセットを廃止し手動リセット＋最終チェック日時表示に変更、数量は1タップで全部、バックアップ機能を追加）
 - 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
 
 ---
@@ -16,6 +17,11 @@
 - 技術: TypeScript + Vite + React、テストは Vitest
 - 片手操作前提（親指で届く範囲に主要操作を置く）
 
+### リセットの考え方（Q1 回答より）
+日付で自動的にチェックを外すことはしない。画面に**最終チェック日時**（例「昨日 21:30」）を表示し、利用者がそれとチェック状況を見て判断し、**リセットボタンを押したときだけ**チェックが外れる。
+
+> 当初要件の「リセット方式をリストごとに選ぶ（毎日／手動）」は、この回答により「手動のみ＋最終チェック日時の表示」に置き換えた。前夜に翌日の準備をしても0時で消えない、という利点がある。
+
 ### レイヤー構成（全体像）
 
 ```
@@ -25,17 +31,17 @@
 └───────────────┬─────────────────────────┘
                 │ 呼び出し
 ┌───────────────▼─────────────────────────┐
-│ アプリケーション層 (ChecklistService)    │  ユースケース単位の手続き
-│   リポジトリから取得 → ドメイン操作 → 保存 │  （取得・保存の段取りのみ）
+│ アプリケーション層                        │  ユースケース単位の手続き
+│   ChecklistService / BackupService       │  （取得→ドメイン操作→保存の段取りのみ）
 └───────┬───────────────────────┬─────────┘
         │ 使う                   │ 使う（インターフェース経由）
 ┌───────▼─────────┐   ┌─────────▼─────────────────────┐
 │ ドメイン層       │   │ ChecklistRepository (interface) │ ← ドメイン層に定義
 │ Checklist, Item │   └─────────▲─────────────────────┘
-│ ResetPolicy,    │             │ implements
-│ Clock ...       │   ┌─────────┴─────────────────────┐
-│ 業務ルールはここ │   │ インフラ層                     │
-└─────────────────┘   │  LocalStorageChecklistRepository│ 第1段階
+│ LocalDate ...   │             │ implements
+│ 業務ルールはここ │   ┌─────────┴─────────────────────┐
+└─────────────────┘   │ インフラ層                     │
+                      │  LocalStorageChecklistRepository│ 第1段階
                       │  SupabaseChecklistRepository    │ 第2段階
                       └─────────────────────────────────┘
 ```
@@ -74,8 +80,6 @@ mochimono-check/
     │   │   ├── Checklist.test.ts
     │   │   ├── Item.ts
     │   │   ├── Item.test.ts
-    │   │   ├── ResetPolicy.ts
-    │   │   ├── ResetPolicy.test.ts
     │   │   ├── ChecklistRepository.ts   # リポジトリのインターフェース
     │   │   └── errors.ts                # DomainError など
     │   └── shared/
@@ -86,7 +90,9 @@ mochimono-check/
     │
     ├── application/              # アプリケーション層（ユースケース）
     │   ├── ChecklistService.ts
-    │   └── ChecklistService.test.ts     # InMemoryRepository を使ったテスト
+    │   ├── ChecklistService.test.ts     # InMemoryRepository を使ったテスト
+    │   ├── BackupService.ts             # バックアップの書き出し・読み込み
+    │   └── BackupService.test.ts
     │
     ├── infrastructure/           # インフラ層（外部I/O）
     │   ├── repository/
@@ -96,9 +102,11 @@ mochimono-check/
     │   │   └── (第2段階) SupabaseChecklistRepository.ts
     │   ├── serialization/
     │   │   ├── ChecklistDto.ts          # 保存形式の型（スキーマ v1）
-    │   │   ├── ChecklistMapper.ts       # DTO ⇔ ドメインの変換
+    │   │   ├── ChecklistMapper.ts       # DTO ⇔ ドメインの変換（localStorage とバックアップで共用）
     │   │   ├── ChecklistMapper.test.ts
     │   │   └── migrations.ts            # schemaVersion の移行
+    │   ├── backup/
+    │   │   └── BackupFileGateway.ts     # ファイル保存（共有シート/ダウンロード）・ファイル選択
     │   ├── SystemClock.ts
     │   └── UuidGenerator.ts             # crypto.randomUUID()
     │
@@ -107,19 +115,23 @@ mochimono-check/
         │   ├── ListIndexPage.tsx        # リスト一覧
         │   ├── ChecklistPage.tsx        # チェック画面
         │   ├── ChecklistEditPage.tsx    # 持ち物の編集
-        │   └── ChecklistSettingsPage.tsx# リスト設定（名前・リセット方式・削除）
+        │   ├── ChecklistSettingsPage.tsx# リスト設定（名前・削除）
+        │   └── AppSettingsPage.tsx      # アプリ設定（バックアップ）
         ├── components/
         │   ├── ItemRow.tsx
         │   ├── ReadyBanner.tsx          # 「準備OK」表示
+        │   ├── LastCheckedLabel.tsx     # 「最終チェック：昨日 21:30」表示
         │   ├── BottomActionBar.tsx      # 画面下部の主要ボタン群
         │   ├── ItemEditorSheet.tsx      # 持ち物の追加・編集シート
         │   ├── ConfirmDialog.tsx
         │   └── QuantityStepper.tsx
+        ├── format/
+        │   └── formatRelativeDateTime.ts# 「今日 7:30」「昨日 21:10」「11/25 8:00」の整形（表示専用）
         ├── hooks/
         │   ├── useChecklists.ts         # 一覧の購読
         │   ├── useChecklist.ts          # 1リストの購読
-        │   └── useNow.ts                # 日付変化・アプリ復帰を検知して再描画
-        ├── ServiceContext.tsx           # ChecklistService を Context で配布
+        │   └── useNow.ts                # 日付変化・アプリ復帰を検知して「今日/昨日」表示を更新
+        ├── ServiceContext.tsx           # サービスを Context で配布
         └── styles/
 ```
 
@@ -134,43 +146,44 @@ mochimono-check/
 
 - **イミュータブル**：`Checklist` の操作メソッドは自身を変更せず、新しい `Checklist` を返す。React の状態更新（参照比較）と相性がよく、テストもしやすい。
 - **集約**：`Checklist` を集約ルートとし、`Item` は必ず `Checklist` 経由で操作する（並び順や「準備OK」判定はリスト全体の整合性が必要なため）。
-- **時刻は引数で渡す**：`now: Date` をメソッド引数で受け取る。ドメイン層は `new Date()` を直接呼ばない（テストで日付をまたぐケースを再現するため）。
-- **「チェック済み」は保存値ではなく導出値**：Item は「いつチェックしたか（`checkedAt`）」だけを持ち、「今チェック済みか」はリセット方式と現在時刻から計算する（詳細は 6章）。
+- **時刻は引数で渡す**：`now: Date` をメソッド引数で受け取る。ドメイン層は `new Date()` を直接呼ばない。
+- **「チェック済み」は保存値ではなく導出値**：Item は「いつチェックしたか（`checkedAt`）」だけを持ち、「今チェック済みか」はリストの最終リセット時刻（`lastResetAt`）との比較で決める（詳細は 6章）。
 
 ### 2.2 クラス一覧
 
 #### `Checklist`（集約ルート）
 
-責務: 1つの持ち物リスト。持ち物の追加・編集・削除・並べ替え、消し込み、リセット、「準備OK」判定の業務ルールを持つ。
+責務: 1つの持ち物リスト。持ち物の追加・編集・削除・並べ替え、消し込み、リセット、「準備OK」判定、最終チェック日時の算出の業務ルールを持つ。
 
 | プロパティ | 型 | 説明 |
 |---|---|---|
 | `id` | `ChecklistId`（string） | UUID |
 | `name` | `string` | リスト名（1〜30文字、前後空白除去） |
-| `resetPolicy` | `ResetPolicy` | `daily` / `manual` |
 | `items` | `readonly Item[]` | 並び順どおりの配列 |
-| `lastResetAt` | `Date \| null` | 最後に手動リセットした時刻 |
+| `lastResetAt` | `Date \| null` | 最後にリセットした時刻 |
 | `createdAt` | `Date` | 作成日時 |
-| `updatedAt` | `Date` | リスト自体（名前・方式・リセット・並び順）の更新日時 |
+| `updatedAt` | `Date` | リスト自体（名前・リセット・並び順）の更新日時 |
 
 | メソッド | 説明 |
 |---|---|
-| `static create(params: { id, name, resetPolicy, now }): Checklist` | 新規作成。名前をバリデーション |
+| `static create(params: { id, name, now }): Checklist` | 新規作成。名前をバリデーション |
 | `static restore(snapshot): Checklist` | 保存データからの復元（バリデーションのみ、時刻は更新しない） |
 | `rename(name, now): Checklist` | 名前変更 |
-| `changeResetPolicy(policy, now): Checklist` | リセット方式の変更 |
 | `addItem(params: { id, name, quantity }, now): Checklist` | 末尾に持ち物を追加 |
 | `updateItem(itemId, changes: { name?, quantity? }, now): Checklist` | 持ち物の名前・数量を変更 |
 | `removeItem(itemId, now): Checklist` | 持ち物を削除 |
 | `moveItem(itemId, toIndex, now): Checklist` | 並べ替え（指定位置へ移動） |
 | `toggleItem(itemId, now): Checklist` | 消し込み／解除の切り替え |
-| `isItemChecked(itemId, now): boolean` | 現在チェック済みか（6章のルール） |
-| `checkedCount(now): number` | チェック済みの数 |
-| `isReady(now): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
+| `isItemChecked(itemId): boolean` | 現在チェック済みか（6章のルール） |
+| `checkedCount(): number` | チェック済みの数 |
+| `isReady(): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
+| `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
 | `reset(now): Checklist` | 全チェックを外す（`lastResetAt = now`） |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
+
+> 自動リセットを廃止したため、判定系メソッド（`isItemChecked` / `isReady` 等）は `now` を必要としない。
 
 #### `Item`（エンティティ）
 
@@ -193,19 +206,12 @@ mochimono-check/
 | `check(now): Item` / `uncheck(now): Item` | `checkedAt` を設定／`null` に |
 | `get label(): string` | 「着替え ×3」のような表示文字列（数量1なら名前のみ） |
 
-※ 「今チェック済みか」の判定は Item 単体では決められない（リストのリセット方式・リセット時刻が必要）ため、`Checklist` 側の責務とする。
-
-#### `ResetPolicy`（値オブジェクト）
-
-```ts
-export type ResetPolicy = 'daily' | 'manual';
-```
-
-判定ロジック（6章）は `ResetPolicy.ts` 内の純粋関数 `isCheckStillValid(policy, checkedAt, lastResetAt, now)` として実装し、`Checklist` から呼ぶ。将来「毎週」「朝3時区切り」などを追加するときはここを拡張する（その時点で判別共用体 `{ kind: 'daily', boundaryHour: 3 }` などに変える）。
+- 数量のある持ち物（着替え×3 など）も**1タップで全部チェック済み**とする（Q2 回答）。
+- 「今チェック済みか」は Item 単体では決められない（リストの `lastResetAt` が必要）ため、`Checklist` 側の責務とする。
 
 #### `LocalDate`（値オブジェクト）
 
-責務: 端末のタイムゾーンでの「年月日」。`LocalDate.fromDate(date)`、`equals`、`isBefore`、`startOf(date): Date`（その日の0:00）を持つ。日付比較を文字列比較やミリ秒計算でバラバラに書かないための部品。
+責務: 端末のタイムゾーンでの「年月日」。`LocalDate.fromDate(date)`、`equals`、`daysBetween` を持つ。最終チェック日時を「今日／昨日／日付」で表示する際の判定に使う（表示文字列の整形自体は UI 層の `formatRelativeDateTime`）。
 
 #### `Clock` / `IdGenerator`（インターフェース）
 
@@ -216,9 +222,11 @@ export interface IdGenerator { generate(): string }
 
 アプリケーション層が使う。本番は `SystemClock` / `UuidGenerator`、テストでは固定値の実装を渡す。
 
-### 2.3 アプリケーション層：`ChecklistService`
+### 2.3 アプリケーション層
 
-UI からはこのクラスだけを呼ぶ。中身は「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りのみで、業務ルールは書かない。
+#### `ChecklistService`
+
+UI からはこのクラスを呼ぶ。中身は「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りのみで、業務ルールは書かない。
 
 ```ts
 export class ChecklistService {
@@ -230,9 +238,8 @@ export class ChecklistService {
 
   listAll(): Promise<Checklist[]>;
   get(id: ChecklistId): Promise<Checklist | null>;
-  createChecklist(name: string, resetPolicy: ResetPolicy): Promise<Checklist>;
+  createChecklist(name: string): Promise<Checklist>;
   renameChecklist(id: ChecklistId, name: string): Promise<Checklist>;
-  changeResetPolicy(id: ChecklistId, policy: ResetPolicy): Promise<Checklist>;
   deleteChecklist(id: ChecklistId): Promise<void>;
   addItem(id: ChecklistId, name: string, quantity: number): Promise<Checklist>;
   updateItem(id: ChecklistId, itemId: ItemId, changes: { name?: string; quantity?: number }): Promise<Checklist>;
@@ -243,6 +250,27 @@ export class ChecklistService {
   subscribe(listener: () => void): () => void; // リポジトリの変更通知を中継
 }
 ```
+
+#### `BackupService`（Q7 回答で追加）
+
+```ts
+export class BackupService {
+  constructor(private readonly repo: ChecklistRepository, private readonly clock: Clock) {}
+
+  /** 全リストを保存形式（5章）と同じJSON文字列にする */
+  exportAll(): Promise<{ fileName: string; json: string }>;
+
+  /** JSON文字列を検証し、全リストを置き換える。検証に失敗したら何も変更せずエラー */
+  importReplacingAll(json: string): Promise<{ checklistCount: number }>;
+}
+```
+
+- ファイル名: `mochimono-check-backup-YYYYMMDD-HHmm.json`
+- JSON の形式は localStorage の保存形式（5.2）と同一とし、`ChecklistMapper` と `migrations` を共用する。古いバージョンのバックアップも読み込める。
+- ファイルの保存・選択というブラウザ依存部分は `infrastructure/backup/BackupFileGateway.ts` に分離する。
+  - 書き出し: iOS では Web Share API（`navigator.share({ files })`）で共有シートを出し、「ファイルに保存」や AirDrop・LINE 等で送れるようにする。使えない環境では `<a download>` でダウンロード。
+  - 読み込み: `<input type="file" accept="application/json">`。
+- バックアップは、Safari 本体 ⇔ ホーム画面版の引っ越し、機種変更、そして**第2段階で Supabase へ移行するときの取り込み元**としても使える。
 
 > 判断: 要件では「ドメイン / リポジトリ / UI」の3層だが、UI がリポジトリとドメインを直接組み合わせると「取得→操作→保存」の手続きがコンポーネントに散らばる。それを避けるため薄いアプリケーション層を1枚挟む（8章参照）。
 
@@ -268,6 +296,9 @@ export interface ChecklistRepository {
   /** 削除。存在しなくてもエラーにしない */
   delete(id: ChecklistId): Promise<void>;
 
+  /** 全リストを置き換える（バックアップの読み込み用）。途中で失敗したら元の状態を保つ */
+  replaceAll(checklists: Checklist[]): Promise<void>;
+
   /**
    * 変更通知の購読。戻り値は購読解除関数。
    * 第1段階: 同じ端末の別タブ（storage イベント）と自分自身の save/delete で通知
@@ -278,7 +309,8 @@ export interface ChecklistRepository {
 
 export type ChecklistChangeEvent =
   | { type: 'saved'; id: ChecklistId }
-  | { type: 'deleted'; id: ChecklistId };
+  | { type: 'deleted'; id: ChecklistId }
+  | { type: 'replacedAll' };
 ```
 
 ### 設計上のポイント
@@ -286,9 +318,9 @@ export type ChecklistChangeEvent =
 - **集約単位で保存**（`save(checklist)`）。第1段階はリスト全体を JSON で書き込むだけ。第2段階の Supabase 実装では、内部で `updatedAt` を比較して変更のあった行（リスト行・持ち物行）だけを upsert する。インターフェースは変えない。
 - **`subscribe` を第1段階から用意**しておく。UI は「保存したら自分で再取得」ではなく「通知を受けたら再取得」で作る。これで共有時に相手の消し込みが自然に反映される。
 - 実装:
-  - `LocalStorageChecklistRepository`: キー `mochimono-check:v1` に全リストを1つの JSON として保存（5章）。読み込み時にマイグレーションを適用。
-  - `InMemoryChecklistRepository`: テスト・Storybook等用。Map で保持。
-  - `SupabaseChecklistRepository`（第2段階）: テーブル `checklists` / `items`、Row Level Security で「同じ世帯のユーザーのみ」読み書き可能にする。
+  - `LocalStorageChecklistRepository`: キー `mochimono-check:v1` に全リストを1つの JSON として保存（5章）。読み込み時にマイグレーションを適用。`replaceAll` は1キーへの1回の書き込みなので原子的。
+  - `InMemoryChecklistRepository`: テスト用。Map で保持。
+  - `SupabaseChecklistRepository`（第2段階）: テーブル `checklists` / `items`、Row Level Security で「同じ世帯のユーザーのみ」読み書き可能にする。`replaceAll` は世帯内データの置き換え（初回移行用）。
 
 ---
 
@@ -298,13 +330,14 @@ export type ChecklistChangeEvent =
 
 | # | 画面 | URL（ハッシュ） | 主な内容 |
 |---|---|---|---|
-| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ）。画面下部に「＋ リストを作成」 |
-| S2 | チェック画面 | `#/lists/:id` | 持ち物の行（行全体がタップ領域）。上部に進捗、全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
+| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
+| S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
 | S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集・削除・並べ替え。下部に「＋ 持ち物を追加」 |
-| S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リセット方式（毎日／手動）、リストの削除 |
-| D1 | リスト作成シート | （S1上のシート） | 名前、リセット方式を入力 |
+| S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの削除 |
+| S5 | アプリ設定 | `#/settings` | バックアップを書き出す／バックアップから復元する |
+| D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
 | D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）を入力 |
-| D3 | 確認ダイアログ | （各画面上） | 削除・リセットの確認 |
+| D3 | 確認ダイアログ | （各画面上） | 削除・リセット・復元の確認 |
 
 ### 4.2 画面遷移
 
@@ -312,30 +345,44 @@ export type ChecklistChangeEvent =
           ┌──────────────── 戻る ────────────────┐
           ▼                                       │
    [S1 リスト一覧] ──カードをタップ──▶ [S2 チェック画面] ──「編集」──▶ [S3 持ち物編集]
-      │    ▲                              │   ▲                             │
-      │    │                              │   └──────── 完了/戻る ───────────┘
-  「＋作成」 │作成完了→S2へ              「⚙」
-      ▼    │                              ▼
-   (D1 作成シート)                   [S4 リスト設定] ──削除確定──▶ [S1]
+    │  │    ▲                             │   ▲                             │
+    │ 「＋作成」│作成完了→S3へ            「⚙」  └──────── 完了/戻る ───────────┘
+    │  ▼    │                             ▼
+    │ (D1 作成シート)                 [S4 リスト設定] ──削除確定──▶ [S1]
+   「⚙」
+    ▼
+   [S5 アプリ設定] ──復元確定──▶ [S1]
 ```
 
 - 新規作成後は、そのリストの S3（持ち物編集）へ遷移する（空のリストでチェック画面を見せても意味がないため）。
 - S2 は「使う」画面、S3/S4 は「整える」画面として分ける。チェック中の誤操作（うっかり削除・並べ替え）を防ぐため。
 
-### 4.3 UI方針（片手操作）
+### 4.3 最終チェック日時の表示
+- 表示値は `Checklist.lastCheckedAt()`（チェック済みの持ち物のうち最も新しいチェック時刻）。
+- 表示形式（`formatRelativeDateTime`）:
+  - 今日 → 「今日 7:30」
+  - 昨日 → 「昨日 21:10」
+  - それ以前 → 「11/25 8:00」（年が違えば「2025/11/25」）
+  - チェックなし → 「まだチェックしていません」
+- 今日以外のチェックが残っているときは、表示を少し目立たせ（例: 注意色＋アイコン）、リセットを判断しやすくする。ただし**自動では外さない**。
+- アプリを開いたまま日付が変わったり、ホーム画面から復帰したときに「今日→昨日」の表示が変わるよう、`useNow` で `now` を更新して再描画する。
+
+### 4.4 UI方針（片手操作）
 - タップ領域は最小 48×48pt、持ち物の行は高さ 56pt 以上、行全体をタップ対象にする。
 - 主要ボタン（作成・追加・リセット・編集）は**画面下部の固定バー**に置く。`env(safe-area-inset-bottom)` を考慮。
+- リセットは確認ダイアログを出す（誤タップで全部外れるのを防ぐ）。
 - 戻るボタンは左上に置くが、iOS の端スワイプでも戻れるよう履歴（ハッシュ）を正しく積む。
 - チェック済みの行は取り消し線＋薄い色＋チェックアイコン。色だけに頼らない。
 - 「準備OK」は画面上部に大きく表示し、軽いアニメーション（`prefers-reduced-motion` に配慮）。
 - 並べ替えは第1段階では編集画面の「↑」「↓」ボタン、またはドラッグハンドル（確認したい点 Q5）。
 - ルーティングは GitHub Pages で 404 を避けるため **HashRouter**（`react-router` の `createHashRouter`）を使う。
 
-### 4.4 PWA
+### 4.5 PWA
 - `vite-plugin-pwa` で manifest と Service Worker（オフラインキャッシュ）を生成。
 - `display: standalone`、`start_url` / `scope` は `/mochimono-check/`。
 - iOS 用に `apple-touch-icon`（180×180）、`apple-mobile-web-app-capable` 等の meta を `index.html` に記述。
 - 起動時に `navigator.storage.persist()` を呼んで、データ削除されにくくする（効果は環境依存）。
+- **注意**: iPhone ではホーム画面に追加したアプリの localStorage は Safari 本体とは別領域。Safari で作ったデータを引き継ぐにはバックアップの書き出し→読み込みを使う。
 
 ---
 
@@ -345,24 +392,24 @@ export type ChecklistChangeEvent =
 - **ID は UUID（v4, `crypto.randomUUID()`）**：連番だと2台の端末で同時に作成したとき衝突する。UUID なら端末側で採番しても衝突しない。Supabase の `uuid` 型にもそのまま入る。
 - **日時は ISO 8601 の UTC 文字列**（例 `"2026-11-28T07:30:00.000Z"`）。端末やサーバーのタイムゾーンに依存しない。
 - **`createdAt` / `updatedAt` をリストと持ち物の両方に持つ**：第2段階で「どちらの変更が新しいか」を行単位で判断できる（最終更新優先）。
-- **チェック状態は持ち物ごとの `checkedAt`、リセットはリストの `lastResetAt`**：リセット時に全持ち物を書き換えないため、夫婦の片方がリセットし、もう片方が同時に消し込んでも、競合が起きにくい（6章）。
+- **チェック状態は持ち物ごとの `checkedAt`、リセットはリストの `lastResetAt`**：リセット時に全持ち物を書き換えないため、夫婦の片方がリセットし、もう片方が同時に消し込んでも競合が起きにくい（6章）。`checkedAt` は最終チェック日時の表示にもそのまま使える。
 - **並び順は `sortOrder: number`**：配列の位置ではなく数値で持つ。サーバーでは行ごとに保存するため配列順が使えない。
-- **`schemaVersion`** を持ち、形式変更時は `migrations.ts` で移行する。
+- **`schemaVersion`** を持ち、形式変更時は `migrations.ts` で移行する。バックアップファイルも同じ形式・同じ移行処理を使う。
 
-### 5.2 localStorage（第1段階）
+### 5.2 localStorage（第1段階）／バックアップファイル
 
-キー: `mochimono-check:v1`
-値（JSON）:
+localStorage のキー: `mochimono-check:v1`
+値（JSON）。バックアップファイルは同じ内容に `exportedAt` を加えたもの:
 
 ```json
 {
   "schemaVersion": 1,
+  "exportedAt": "2026-11-28T12:00:00.000Z",
   "checklists": [
     {
       "id": "6f1c2a8e-3b4d-4c5e-9f00-1a2b3c4d5e6f",
       "name": "保育園",
-      "resetPolicy": "daily",
-      "lastResetAt": null,
+      "lastResetAt": "2026-11-28T06:50:00.000Z",
       "createdAt": "2026-11-28T07:00:00.000Z",
       "updatedAt": "2026-11-28T07:05:00.000Z",
       "items": [
@@ -371,9 +418,9 @@ export type ChecklistChangeEvent =
           "name": "着替え",
           "quantity": 3,
           "sortOrder": 1000,
-          "checkedAt": "2026-11-28T22:10:00.000Z",
+          "checkedAt": "2026-11-28T12:10:00.000Z",
           "createdAt": "2026-11-28T07:01:00.000Z",
-          "updatedAt": "2026-11-28T22:10:00.000Z"
+          "updatedAt": "2026-11-28T12:10:00.000Z"
         },
         {
           "id": "4a7d...",
@@ -395,12 +442,12 @@ TypeScript の型（`ChecklistDto.ts`）:
 ```ts
 export interface StorageRootV1 {
   schemaVersion: 1;
+  exportedAt?: string; // バックアップファイルのみ
   checklists: ChecklistDtoV1[];
 }
 export interface ChecklistDtoV1 {
   id: string;
   name: string;
-  resetPolicy: 'daily' | 'manual';
   lastResetAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -417,7 +464,8 @@ export interface ItemDtoV1 {
 }
 ```
 
-- 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避する。
+- localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避する。
+- バックアップ読み込み時は**1件でも不正なら全体を拒否**し、何も変更しない（中途半端な復元を避ける）。
 - `sortOrder` は 1000 刻みで採番し、移動時は前後の中間値を入れる。間隔が詰まったら（差が 1 未満）リスト内で振り直す。
 
 ### 5.3 Supabase（第2段階・参考）
@@ -425,77 +473,67 @@ export interface ItemDtoV1 {
 ```
 households       (id uuid pk, created_at)
 household_members(household_id fk, user_id fk → auth.users, pk(household_id, user_id))
-checklists       (id uuid pk, household_id fk, name text, reset_policy text,
-                  last_reset_at timestamptz null, created_at, updated_at, deleted_at null)
+checklists       (id uuid pk, household_id fk, name text,
+                  last_reset_at timestamptz null, last_reset_by uuid null,
+                  created_at, updated_at, deleted_at null)
 items            (id uuid pk, checklist_id fk, name text, quantity int, sort_order double precision,
-                  checked_at timestamptz null, created_at, updated_at, deleted_at null)
+                  checked_at timestamptz null, checked_by uuid null,
+                  created_at, updated_at, deleted_at null)
 ```
 
-- 第1段階のJSONとフィールドが1対1対応するので、ローカルデータのアップロード（移行）も Mapper だけで済む。
+- 第1段階のJSONとフィールドが1対1対応するので、バックアップファイルからのアップロード（移行）も Mapper だけで済む。
+- 夫婦でチェック状況を確認できるよう、第2段階では `checked_by`（誰がチェックしたか）・`last_reset_by` を追加し、「最終チェック：今日 7:30（パパ）」のように表示する想定（Q13）。
 - `deleted_at`（論理削除）は、オフライン中の削除を相手端末に伝えるために第2段階で追加を検討（Q8）。第1段階では物理削除。
 
 ---
 
-## 6. 「毎日リセット」の判定方法
+## 6. チェック状態とリセットの判定方法
 
 ### 6.1 方式：「チェック済み」を時刻から導出する
 
-チェック状態を `true/false` で保存して「日付が変わったら全部 false に書き換える」方式は採らない。代わりに次のルールで**表示のたびに計算する**。
+チェック状態を `true/false` で保存せず、次のルールで**表示のたびに計算する**。
 
 ```
-isChecked(item, now) =
+isChecked(item) =
       item.checkedAt != null
-  AND (lastResetAt == null OR item.checkedAt > lastResetAt)          … 手動リセット後のチェックか
-  AND (policy == 'manual' OR LocalDate(item.checkedAt) == LocalDate(now))  … daily なら「今日」のチェックか
+  AND (lastResetAt == null OR item.checkedAt > lastResetAt)
 ```
 
 ```ts
-// domain/checklist/ResetPolicy.ts
-export function isCheckStillValid(
-  policy: ResetPolicy,
-  checkedAt: Date | null,
-  lastResetAt: Date | null,
-  now: Date,
-): boolean {
+// domain/checklist/Checklist.ts 内（private）
+function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean {
   if (checkedAt === null) return false;
   if (lastResetAt !== null && checkedAt.getTime() <= lastResetAt.getTime()) return false;
-  if (policy === 'daily') {
-    return LocalDate.fromDate(checkedAt).equals(LocalDate.fromDate(now));
-  }
   return true;
 }
 ```
 
-- **毎日**: 昨日以前にチェックした持ち物は、日付が変わった瞬間から自動的に「未チェック」に見える。データの書き換えは不要。
-- **手動**: リセットボタンで `lastResetAt = now` を入れるだけ。それ以前の `checkedAt` は全部無効になる。
-- **毎日のリストでもリセットボタンは使える**（同じ日のうちにやり直したい場合）。
-- `toggleItem(itemId, now)`: `isChecked` が true なら `uncheck`（`checkedAt = null`）、false なら `check`（`checkedAt = now`）。昨日のチェックが残っている持ち物をタップすると、今日のチェックになる。
+- **リセット**: リセットボタンで `lastResetAt = now` を入れるだけ。それ以前の `checkedAt` は全部無効になる。
+- **日付による自動リセットはしない**（Q1 回答）。利用者は最終チェック日時（4.3）を見て、必要ならリセットボタンを押す。
+- `toggleItem(itemId, now)`: `isChecked` が true なら `uncheck`（`checkedAt = null`）、false なら `check`（`checkedAt = now`）。
+- `lastCheckedAt()`: `isChecked` が true の持ち物の `checkedAt` の最大値。リセット直後は `null`（「まだチェックしていません」）。
 
 ### 6.2 この方式を選んだ理由
-1. **起動タイミングに依存しない**：アプリを開いたとき・開きっぱなしで0時を越えたとき・数日ぶりに開いたとき、どれも同じ式で正しく判定できる。「最後にリセットした日」を記録して起動時に書き換える方式だと、書き換え漏れや二重実行のバグが起きやすい。
-2. **共有時に競合しにくい**：日付変更で誰もデータを書き換えないので、2台の端末が同時に「リセット処理」を走らせる問題が起きない。手動リセットも `lastResetAt` 1項目の更新で済む。
-3. **テストしやすい**：純粋関数なので `now` を変えるだけで日付またぎを検証できる。
+1. **共有時に競合しにくい**：リセットは `lastResetAt` 1項目の更新で済み、全持ち物を書き換えない。片方がリセットした直後にもう片方がチェックしても、そのチェックは `checkedAt > lastResetAt` なので正しく残る。
+2. **最終チェック日時がそのまま得られる**：`checkedAt` を持っているので追加の記録が要らない。
+3. **将来の拡張が容易**：自動リセット（毎日・区切り時刻指定など）を後から足したくなったら、`isCheckValid` に「今日のチェックか」の条件を足すだけで済み、データ形式は変わらない。
 
-### 6.3 「日付」の基準
-- **端末のローカルタイムゾーンの 0:00** を日付の区切りとする（`Date#getFullYear/getMonth/getDate` で比較）。
-- `checkedAt` は UTC で保存し、比較のときにローカル日付へ変換する。日本で使う限り JST 0:00 が境界になる。
-- 夜（前日）に翌日の準備をする使い方では、0時を過ぎると消える点に注意（Q1：区切り時刻を 3:00 などにするか）。
+### 6.3 「今日／昨日」の判定
+- 最終チェック日時の表示（4.3）で使う。**端末のローカルタイムゾーン**の日付で比較する（`LocalDate`）。
+- `checkedAt` は UTC で保存し、比較・表示のときにローカル日時へ変換する。
 
-### 6.4 画面の再評価タイミング
-導出値なので「いつ再描画するか」だけ UI 側で面倒を見る（`useNow` フック）。
-- `visibilitychange`（ホーム画面から復帰したとき）で `now` を更新
-- 画面表示中は、次のローカル0:00に `setTimeout` を仕掛けて `now` を更新
-- これらは表示更新のきっかけを作るだけで、判定ロジックは持たない。
-
-### 6.5 テストすべきケース（抜粋）
-- daily: 今日 8:00 にチェック → 今日 23:59 はチェック済み、翌日 0:00 は未チェック
-- daily: 23:59 にチェック → 翌 0:00 で未チェック
-- daily: 数日ぶりに開いても未チェック
-- manual: 何日経ってもチェック済み、`reset` 後は未チェック
+### 6.4 テストすべきケース（抜粋）
+- 未チェック → toggle でチェック済み、もう一度 toggle で未チェック
+- 何日経ってもチェック済みのまま（自動では外れない）
+- `reset` 後は全件未チェック、`lastCheckedAt()` は `null`
 - reset 後に再チェック → チェック済み（`checkedAt > lastResetAt`）
 - reset と同時刻のチェックは無効（境界は `<=`）
-- 方式を manual → daily に変えると、昨日以前のチェックは未チェックに見える
-- `isReady`: 0件なら false、全件チェックで true、1件でも未チェックなら false
+- `lastCheckedAt()`: 複数チェック済みなら最新の時刻、チェックを外した持ち物は対象外
+- `isReady`: 0件なら false、全件チェックで true、1件でも未チェックなら false、持ち物を追加すると false に戻る
+- 数量3の持ち物も1タップでチェック済み
+- `LocalDate`: 23:59 と翌 0:00 は別の日、`daysBetween` が正しい
+- `formatRelativeDateTime`: 今日／昨日／それ以前／年違い（UI層だが表示ロジックとしてテストする）
+- `BackupService`: 書き出し→読み込みで同じ内容に戻る、不正なJSON・不正な項目で何も変更されない、旧バージョンが移行される
 - タイムゾーン: テストは `TZ=Asia/Tokyo` で実行（`vitest` の設定で固定）
 
 ---
@@ -508,19 +546,19 @@ export function isCheckStillValid(
 |---|---|---|
 | 1 | **プロジェクト雛形**：Vite + React + TS、Vitest、ESLint/Prettier、`base` 設定 | `npm run dev` で空画面、`npm test` が通る |
 | 2 | **GitHub Pages デプロイ**：Actions で test → build → deploy | 公開URLで空画面が見える（早めに公開経路を確認しておく） |
-| 3 | **ドメイン: LocalDate / ResetPolicy** と判定関数＋テスト | 6.5 の判定ケースが全部通る |
-| 4 | **ドメイン: Item / Checklist**（作成・追加・編集・削除・並べ替え・トグル・リセット・isReady）＋テスト | ドメインのテストが全部通る（UIなし） |
-| 5 | **リポジトリ: インターフェース + InMemory 実装**、**ChecklistService**＋テスト | サービス経由で一連の操作がテストで確認できる |
-| 6 | **UI: チェック画面 S2**（InMemory＋固定のサンプルデータ） | スマホでタップして消し込み・準備OK表示ができる |
-| 7 | **永続化: DTO/Mapper/LocalStorage 実装**＋テスト、composition で差し替え | リロードしてもチェックが残る |
-| 8 | **UI: リスト一覧 S1 + 作成シート D1** | 複数リストを作って行き来できる |
-| 9 | **UI: 持ち物編集 S3 + D2**（追加・編集・削除・並べ替え） | 自分で保育園リストを作れる |
-| 10 | **UI: リスト設定 S4**（名前変更・リセット方式・削除）＋リセットボタン | 第1段階の機能要件をすべて満たす |
-| 11 | **日付またぎの再描画（useNow）** | 0時またぎ・アプリ復帰で表示が更新される |
+| 3 | **ドメイン: LocalDate / Item / Checklist**（作成・追加・編集・削除・並べ替え・トグル・リセット・isReady・lastCheckedAt）＋テスト | ドメインのテストが全部通る（UIなし） |
+| 4 | **リポジトリ: インターフェース + InMemory 実装**、**ChecklistService**＋テスト | サービス経由で一連の操作がテストで確認できる |
+| 5 | **UI: チェック画面 S2**（InMemory＋固定のサンプルデータ）＋最終チェック日時表示＋リセット | スマホでタップして消し込み・準備OK表示・リセットができる |
+| 6 | **永続化: DTO/Mapper/LocalStorage 実装**＋テスト、composition で差し替え | リロードしてもチェックが残る |
+| 7 | **UI: リスト一覧 S1 + 作成シート D1** | 複数リストを作って行き来できる |
+| 8 | **UI: 持ち物編集 S3 + D2**（追加・編集・削除・並べ替え） | 自分で保育園リストを作れる |
+| 9 | **UI: リスト設定 S4**（名前変更・削除） | 第1段階のリスト・持ち物の機能要件をすべて満たす |
+| 10 | **日付またぎの再描画（useNow）** | 0時またぎ・アプリ復帰で「今日→昨日」表示が更新される |
+| 11 | **バックアップ: BackupService＋テスト、アプリ設定 S5** | 書き出したファイルから復元できる（iPhone の共有シートで保存できる） |
 | 12 | **PWA 対応**（manifest、アイコン、Service Worker、iOS meta） | iPhone でホーム画面に追加し、オフラインでも起動できる |
 | 13 | **仕上げ**：タップ領域・safe-area・アクセシビリティ・空状態の表示 | 実機で片手操作の確認 |
 
-ステップ 6 で早めに「タップで消し込める」体験を作り、実機で触り心地を確認してから編集系を作る。
+ステップ 5 で早めに「タップで消し込める」体験を作り、実機で触り心地を確認してから編集系を作る。
 
 ---
 
@@ -530,10 +568,12 @@ export function isCheckStillValid(
 
 | 判断 | 理由 | 代替案 |
 |---|---|---|
-| チェック状態を `checkedAt` から導出する | 起動タイミング非依存・共有時に競合しにくい・テスト容易（6.2） | 起動時に日付を見て全件 `checked=false` に書き換える |
-| 手動リセットは `lastResetAt` を記録するだけ | 書き込みが1か所で済み、相手のチェック操作と衝突しにくい | 全持ち物の `checkedAt` を null にする |
+| 日付による自動リセットを廃止し、最終チェック日時を表示して手動リセット | Q1 回答。前夜に準備しても0時で消えない。利用者が状況を見て判断できる | リストごとに毎日／手動を選ぶ（当初要件） |
+| チェック状態を `checkedAt` と `lastResetAt` から導出する | 共有時に競合しにくい・最終チェック日時が自然に得られる・自動リセットを後から足せる（6.2） | `checked: boolean` を保存し、リセットで全件書き換える |
+| 数量付きの持ち物も1タップで全部チェック | Q2 回答。操作が単純 | 1個ずつ数える（0/3→1/3…） |
+| バックアップは保存形式と同じJSONで、読み込みは全置き換え | 形式・移行処理を共用できる。結果が予測しやすい | IDごとに `updatedAt` で新しい方を残すマージ |
 | ドメインはイミュータブル | React の再描画判定と相性がよい。意図しない共有変更を防ぐ | ミュータブルなクラス＋明示的な通知 |
-| 薄いアプリケーション層（ChecklistService）を追加 | 「取得→操作→保存」を UI から追い出す。UIの責務を表示に限定 | UI のカスタムフックで直接リポジトリを使う |
+| 薄いアプリケーション層（ChecklistService / BackupService）を追加 | 「取得→操作→保存」を UI から追い出す。UIの責務を表示に限定 | UI のカスタムフックで直接リポジトリを使う |
 | リポジトリは最初から非同期・購読付き | Supabase 差し替え時に上位層を変更しない | 第1段階は同期APIにして後で変える |
 | ID は UUID、日時は UTC ISO 文字列 | 複数端末での採番衝突回避、タイムゾーン非依存 | 連番、ローカル時刻 |
 | 並び順は数値 `sortOrder`（中間値挿入） | サーバーでは行単位保存になる。移動時に1行の更新で済む | 配列順のみ／毎回全件振り直し |
@@ -545,15 +585,20 @@ export function isCheckStillValid(
 
 ### 8.2 迷った点・確認したい点
 
-- **Q1. 毎日リセットの区切り時刻**：0:00 でよいか。前夜に翌日の準備をする場合、0時を過ぎると消えてしまう。「朝3時区切り」や「区切り時刻をリストごとに設定」にするか。（設計上は `ResetPolicy` を拡張すれば対応可能）
-- **Q2. 数量の消し込み単位**：「着替え×3」は1タップで全部チェックでよいか。1枚ずつ数えたい（0/3 → 1/3 …）要望はあるか。第1段階は1タップで全部、を想定。
+#### 回答済み
+- **Q1. 毎日リセットの区切り時刻** → 自動リセットはせず、**最終チェック日時を画面に表示**し、それとチェック状況を見て**リセットボタンで手動リセット**する。
+- **Q2. 数量の消し込み単位** → 「着替え×3」も**1タップで全部チェック**。
+- **Q7. バックアップ機能** → **第1段階で入れる**（JSONの書き出し／読み込み）。最終的には夫婦でチェック状況を確認したい（第2段階の共有）。
+
+#### 未回答
 - **Q3. チェック済みの持ち物の並び**：チェックしたら下に移動させるか、位置はそのままか。片手操作では位置固定の方が誤タップしにくいと考え、位置固定を想定。
 - **Q4. 削除の取り消し**：持ち物・リスト削除時は確認ダイアログでよいか、「元に戻す」トーストの方がよいか。第1段階は確認ダイアログを想定。
 - **Q5. 並べ替えの操作方法**：ドラッグ＆ドロップ（`@dnd-kit` 等を導入、iOSでの長押し・スクロールとの干渉に注意）か、↑↓ボタン（実装が簡単、確実）か。第1段階は ↑↓ ボタンで始め、使い勝手を見て判断したい。
-- **Q6. リセットの確認**：リセットボタンに確認ダイアログを出すか（誤タップで全部外れると困る）。出す想定。
-- **Q7. iPhone のデータ保存について**：ホーム画面に追加したアプリの localStorage は Safari 本体とは**別領域**になる。Safari で作ったリストはホーム画面版に引き継がれない。また端末の空き容量やOSの判断で消える可能性はゼロではない。第1段階でも JSON の書き出し／読み込み（バックアップ）機能を入れるか。
+- **Q6. リセットの確認**：リセットボタンに確認ダイアログを出す想定でよいか（誤タップで全部外れるのを防ぐ）。
 - **Q8. 共有時のオフライン対応**：第2段階で「電波のない場所で消し込み → 後で同期」まで必要か。必要なら論理削除（`deleted_at`）や送信待ちキューが必要で、設計が一段重くなる。オンライン前提でよければ Supabase を正としてシンプルにできる。
 - **Q9. 共有の単位と認証**：共有は「世帯（household）単位で全リスト共有」か「リストごとに共有相手を選ぶ」か。ログイン方法（メールのマジックリンク、Apple ID など）の希望。
 - **Q10. 同時編集の競合ルール**：同じ持ち物を2人がほぼ同時にタップした場合は「後勝ち」でよいか（想定：後勝ち）。
 - **Q11. テンプレート・複製**：「旅行」リストを旅行ごとに複製したい、などの要望は将来ありそうか（第1段階の範囲外だが、あれば `Checklist.duplicate()` を想定しておく）。
-- **Q12. タイムゾーン**：旅行で海外に行った場合も端末のタイムゾーンで「今日」を判定する想定でよいか。共有相手と別のタイムゾーンにいるケースは考慮しない想定。
+- **Q12. タイムゾーン**：「今日／昨日」の表示は端末のタイムゾーンで判定する想定でよいか。
+- **Q13. 誰がチェックしたかの表示（第2段階）**：夫婦で確認する際、「最終チェック：今日 7:30（パパ）」のように**誰がチェック／リセットしたか**も表示したいか。持ち物ごとのチェック時刻・チェックした人も見たいか（第1段階は不要、データ形式に後から `checkedBy` を追加できる設計にしてある）。
+- **Q14. バックアップ復元の方式**：復元は「全部置き換え」（現在のデータは消える）を想定。既存データと合わせる「マージ」が必要か。
