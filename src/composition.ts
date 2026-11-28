@@ -15,6 +15,8 @@ import { UuidGenerator } from './infrastructure/UuidGenerator';
 export interface Services {
   checklistService: ChecklistService;
   backupService: BackupService;
+  /** UI が「今日／昨日」の表示に使う現在時刻（テスト・開発で固定できるように） */
+  clock: Clock;
 }
 
 export interface CreateServicesOptions {
@@ -42,5 +44,6 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   return {
     checklistService: new ChecklistService(repository, clock, ids),
     backupService: new BackupService(repository, clock, new JsonChecklistSerializer()),
+    clock,
   };
 }
