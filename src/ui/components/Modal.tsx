@@ -21,7 +21,11 @@ export function Modal({ open, onClose, variant, labelledBy, closeOnBackdrop = tr
   useEffect(() => {
     const dialog = ref.current;
     if (dialog === null) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // 最初に入力してほしい欄（data-autofocus）にフォーカス
+      dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
