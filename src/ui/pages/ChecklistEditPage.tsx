@@ -1,0 +1,139 @@
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import type { Checklist } from '../../domain/checklist/Checklist';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon } from '../components/icons';
+import { ItemEditorSheet, type ItemEditorTarget } from '../components/ItemEditorSheet';
+import { PageHeader } from '../components/PageHeader';
+import { errorMessage } from '../format/errorMessage';
+import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
+import { useGoBack } from '../navigation';
+import { useServices } from '../ServiceContext';
+import { ChecklistLoadFallback } from './ChecklistLoadFallback';
+
+/** S3 持ち物の編集（整える画面）。追加・名前/数量の変更・削除・並べ替え */
+export function ChecklistEditPage() {
+  const { id = '' } = useParams();
+  const state = useChecklist(id);
+  const leaving = useLeaveWhenListGone(id, state);
+  if (leaving) return <div className="page" aria-busy="true" />;
+  if (state.status !== 'ready' || state.data === null) return <ChecklistLoadFallback state={state} />;
+  return <EditView checklist={state.data} />;
+}
+
+function EditView({ checklist }: { checklist: Checklist }) {
+  const { checklistService } = useServices();
+  const id = checklist.id;
+  const done = useGoBack(`/lists/${id}`);
+  const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (target: ItemEditorTarget, values: { name: string; quantity: number }) => {
+    if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity);
+    else await checklistService.updateItem(id, target.itemId, values);
+  };
+
+  const move = (itemId: string, toIndex: number) => {
+    checklistService.moveItem(id, itemId, toIndex).then(
+      () => setError(null),
+      (e: unknown) => setError(errorMessage(e)),
+    );
+  };
+
+  const deleting = deletingItemId === null ? null : checklist.items.find((i) => i.id === deletingItemId);
+  const remove = async () => {
+    if (deletingItemId !== null) await checklistService.removeItem(id, deletingItemId);
+    setDeletingItemId(null);
+  };
+
+  const last = checklist.items.length - 1;
+
+  return (
+    <div className="page page--with-bar">
+      <PageHeader
+        title="持ち物の編集"
+        back={{ parent: `/lists/${id}`, label: '完了' }}
+      />
+      <main className="page__content">
+        <p className="page__lead">{checklist.name}</p>
+        {error && (
+          <p className="form-error form-error--block" role="alert">
+            {error}
+          </p>
+        )}
+        {checklist.items.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-state__title">持ち物がまだありません</p>
+            <p>下の「持ち物を追加」から、持っていくものを登録しましょう</p>
+          </div>
+        ) : (
+          <ul className="edit-list" aria-label="持ち物">
+            {checklist.items.map((item, index) => (
+              <li key={item.id} className="edit-row">
+                <button
+                  type="button"
+                  className="edit-row__main"
+                  onClick={() => setEditor({ kind: 'edit', itemId: item.id, name: item.name, quantity: item.quantity })}
+                  aria-label={`「${item.label}」を編集`}
+                >
+                  <span className="edit-row__label">{item.label}</span>
+                  <PencilIcon className="edit-row__pencil" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => move(item.id, index - 1)}
+                  disabled={index === 0}
+                  aria-label={`「${item.label}」を上へ`}
+                >
+                  <ArrowUpIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => move(item.id, index + 1)}
+                  disabled={index === last}
+                  aria-label={`「${item.label}」を下へ`}
+                >
+                  <ArrowDownIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+
+      <BottomActionBar>
+        <button type="button" className="button button--secondary bottom-bar__narrow" onClick={done}>
+          完了
+        </button>
+        <button type="button" className="button button--primary" onClick={() => setEditor({ kind: 'add' })}>
+          <PlusIcon />
+          持ち物を追加
+        </button>
+      </BottomActionBar>
+
+      <ItemEditorSheet
+        target={editor}
+        onClose={() => setEditor(null)}
+        onSubmit={submit}
+        onRequestDelete={(itemId) => {
+          setEditor(null);
+          setDeletingItemId(itemId);
+        }}
+      />
+      <ConfirmDialog
+        open={deleting != null}
+        title="持ち物を削除しますか？"
+        message={deleting ? `「${deleting.label}」を削除します。元に戻せません。` : undefined}
+        confirmLabel="削除"
+        danger
+        onConfirm={remove}
+        onCancel={() => setDeletingItemId(null)}
+      />
+    </div>
+  );
+}

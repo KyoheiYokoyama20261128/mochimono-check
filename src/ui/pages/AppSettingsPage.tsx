@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PageHeader } from '../components/PageHeader';
+import { errorMessage } from '../format/errorMessage';
+import type { NavState } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+type Notice = { kind: 'ok' | 'error'; text: string } | null;
+
+/** S5 アプリ設定（バックアップの書き出し・復元） */
+export function AppSettingsPage() {
+  const { backupService, backupFiles } = useServices();
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState<Notice>(null);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
+
+  const exportBackup = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { fileName, json } = await backupService.exportAll();
+      const result = await backupFiles.save(fileName, json);
+      if (result === 'shared') setNotice({ kind: 'ok', text: `「${fileName}」を書き出しました` });
+      if (result === 'downloaded') setNotice({ kind: 'ok', text: `「${fileName}」をダウンロードしました` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: errorMessage(e) });
+    }
+    setBusy(false);
+  };
+
+  const pickBackup = () => {
+    setNotice(null);
+    // ファイル選択はクリック処理の中で同期的に開く
+    backupFiles.pick().then(
+      (file) => {
+        if (file) setPending(file);
+      },
+      () => setNotice({ kind: 'error', text: 'ファイルを読み込めませんでした' }),
+    );
+  };
+
+  const restore = async () => {
+    if (pending === null) return;
+    const { checklistCount } = await backupService.importReplacingAll(pending.text);
+    setPending(null);
+    // 復元後は一覧へ（4.2）。件数は一覧画面で知らせる
+    void navigate('/', { replace: true, state: { restoredCount: checklistCount } satisfies NavState });
+  };
+
+  return (
+    <div className="page">
+      <PageHeader title="アプリの設定" back={{ parent: '/', label: '一覧' }} />
+      <main className="page__content">
+        {notice && (
+          <p className={notice.kind === 'ok' ? 'notice' : 'form-error form-error--block'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
+            {notice.text}
+          </p>
+        )}
+
+        <section className="card" aria-labelledby="export-title">
+          <h2 id="export-title" className="card__title">
+            バックアップを書き出す
+          </h2>
+          <p className="card__text">
+            すべてのリストを1つのファイルに保存します。iPhone では共有メニューから「“ファイル”に保存」を選べます。
+          </p>
+          <button type="button" className="button button--primary" onClick={() => void exportBackup()} disabled={busy}>
+            書き出す
+          </button>
+        </section>
+
+        <section className="card" aria-labelledby="import-title">
+          <h2 id="import-title" className="card__title">
+            バックアップから復元する
+          </h2>
+          <p className="card__text">書き出したファイルを選ぶと、今のデータをすべて置き換えます。</p>
+          <button type="button" className="button button--secondary" onClick={pickBackup} disabled={busy}>
+            ファイルを選んで復元
+          </button>
+        </section>
+
+        <section className="card" aria-labelledby="about-title">
+          <h2 id="about-title" className="card__title">
+            データの保存について
+          </h2>
+          <p className="card__text">
+            データはこの端末のブラウザの中だけに保存されます。iPhone では、ホーム画面に追加したアプリと Safari
+            とでデータが別々です。引っ越しや機種変更のときは、バックアップを書き出して読み込んでください。
+          </p>
+        </section>
+      </main>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title="バックアップから復元しますか？"
+        message={pending ? `今のデータは消えます。「${pending.name}」の内容にすべて置き換えます。` : undefined}
+        confirmLabel="復元する"
+        danger
+        onConfirm={restore}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  );
+}

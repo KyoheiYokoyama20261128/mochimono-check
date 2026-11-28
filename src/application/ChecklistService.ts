@@ -1,0 +1,99 @@
+import { Checklist, type ChecklistId } from '../domain/checklist/Checklist';
+import type {
+  ChecklistChangeEvent,
+  ChecklistRepository,
+  SkippedDataReport,
+} from '../domain/checklist/ChecklistRepository';
+import { ChecklistNotFoundError } from '../domain/checklist/errors';
+import type { ItemId } from '../domain/checklist/Item';
+import type { Clock } from '../domain/shared/Clock';
+import type { IdGenerator } from '../domain/shared/IdGenerator';
+import { SerialExecutor } from './SerialExecutor';
+
+/**
+ * UI から呼ぶユースケース。「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りだけを行い、業務ルールは書かない。
+ * 存在しないリスト ID を指定したときは ChecklistNotFoundError。
+ * ドメインのエラー（ValidationError / ItemNotFoundError）と、リポジトリの NewerDataVersionError
+ * （保存データがアプリより新しい形式）はそのまま投げる。
+ */
+export class ChecklistService {
+  /**
+   * @param serial 変更系の操作を1つずつ順番に実行する（取得〜保存の間に別の操作が割り込んで上書きしないように）。
+   *   BackupService と同じインスタンスを渡すと、復元とも順番が保証される
+   */
+  constructor(
+    private readonly repo: ChecklistRepository,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+    private readonly serial: SerialExecutor = new SerialExecutor(),
+  ) {}
+
+  listAll(): Promise<Checklist[]> {
+    return this.repo.findAll();
+  }
+
+  get(id: ChecklistId): Promise<Checklist | null> {
+    return this.repo.findById(id);
+  }
+
+  createChecklist(name: string): Promise<Checklist> {
+    return this.serial.run(async () => {
+      const checklist = Checklist.create({ id: this.ids.generate(), name, now: this.clock.now() });
+      await this.repo.save(checklist);
+      return checklist;
+    });
+  }
+
+  renameChecklist(id: ChecklistId, name: string): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.rename(name, now));
+  }
+
+  deleteChecklist(id: ChecklistId): Promise<void> {
+    return this.serial.run(() => this.repo.delete(id));
+  }
+
+  addItem(id: ChecklistId, name: string, quantity: number): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity }, now));
+  }
+
+  updateItem(id: ChecklistId, itemId: ItemId, changes: { name?: string; quantity?: number }): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.updateItem(itemId, changes, now));
+  }
+
+  removeItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.removeItem(itemId, now));
+  }
+
+  moveItem(id: ChecklistId, itemId: ItemId, toIndex: number): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.moveItem(itemId, toIndex, now));
+  }
+
+  toggleItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.toggleItem(itemId, now));
+  }
+
+  reset(id: ChecklistId): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.reset(now));
+  }
+
+  /** リポジトリの変更通知を中継する。戻り値は購読解除関数 */
+  subscribe(listener: (event: ChecklistChangeEvent) => void): () => void {
+    return this.repo.subscribe(listener);
+  }
+
+  /** 読み込み時に壊れたデータを読み飛ばしていたら、その報告を1回だけ返す（一覧画面で知らせる） */
+  takeSkippedDataReport(): Promise<SkippedDataReport | null> {
+    return this.repo.takeSkippedDataReport();
+  }
+
+  private modify(id: ChecklistId, operation: (checklist: Checklist, now: Date) => Checklist): Promise<Checklist> {
+    return this.serial.run(async () => {
+      const current = await this.repo.findById(id);
+      if (current === null) throw new ChecklistNotFoundError(id);
+      const next = operation(current, this.clock.now());
+      // 変更がなかった（同じインスタンスが返った）ときは保存しない
+      if (next !== current) await this.repo.save(next);
+      return next;
+    });
+  }
+}

@@ -1,0 +1,268 @@
+import { DomainError, ItemNotFoundError, ValidationError } from './errors';
+import { Item, type ItemId, type ItemSnapshot } from './Item';
+import { normalizeName, toTime, toTimeOrNull, validateId } from './validation';
+
+export type ChecklistId = string;
+
+/** 永続化用のプレーンな値（Date はコピー、items は並び順どおり） */
+export interface ChecklistSnapshot {
+  id: ChecklistId;
+  name: string;
+  lastResetAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  items: ItemSnapshot[];
+}
+
+/** sortOrder の採番間隔（5.2） */
+export const SORT_ORDER_STEP = 1000;
+
+const CHECKLIST_NAME_LABEL = 'リスト名';
+
+/**
+ * チェック済みかの判定（6.1）。
+ * checkedAt が lastResetAt より後のときだけ有効。同時刻（<=）は無効。日付による自動リセットはしない。
+ */
+function isCheckValid(checkedAtMs: number | null, lastResetAtMs: number | null): boolean {
+  if (checkedAtMs === null) return false;
+  if (lastResetAtMs !== null && checkedAtMs <= lastResetAtMs) return false;
+  return true;
+}
+
+function sortItems(items: readonly Item[]): Item[] {
+  // Array.prototype.sort は安定ソート
+  return [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+/**
+ * 持ち物リスト（集約ルート）。イミュータブルで、操作メソッドは新しい Checklist を返す。
+ * 現在時刻は `now` 引数で受け取る。
+ */
+export class Checklist {
+  /** 並び順どおりの持ち物 */
+  readonly items: readonly Item[];
+
+  private constructor(
+    readonly id: ChecklistId,
+    readonly name: string,
+    items: readonly Item[],
+    private readonly lastResetAtMs: number | null,
+    private readonly createdAtMs: number,
+    private readonly updatedAtMs: number,
+  ) {
+    this.items = Object.freeze([...items]);
+    Object.freeze(this);
+  }
+
+  /** 新規作成。名前をバリデーション */
+  static create(params: { id: ChecklistId; name: string; now: Date }): Checklist {
+    const t = toTime(params.now, 'now');
+    return new Checklist(
+      validateId(params.id),
+      normalizeName(params.name, CHECKLIST_NAME_LABEL),
+      [],
+      null,
+      t,
+      t,
+    );
+  }
+
+  /** 保存データからの復元（バリデーションのみ、時刻は更新しない）。持ち物は sortOrder 順に並べる */
+  static restore(snapshot: ChecklistSnapshot): Checklist {
+    if (!Array.isArray(snapshot.items)) throw new ValidationError('持ち物の形式が不正です', 'items');
+    const items = snapshot.items.map((s) => Item.restore(s));
+    const ids = new Set(items.map((i) => i.id));
+    if (ids.size !== items.length) throw new ValidationError('持ち物の ID が重複しています', 'items');
+    return new Checklist(
+      validateId(snapshot.id),
+      normalizeName(snapshot.name, CHECKLIST_NAME_LABEL),
+      sortItems(items),
+      toTimeOrNull(snapshot.lastResetAt, 'lastResetAt'),
+      toTime(snapshot.createdAt, 'createdAt'),
+      toTime(snapshot.updatedAt, 'updatedAt'),
+    );
+  }
+
+  /** 最後にリセットした時刻 */
+  get lastResetAt(): Date | null {
+    return this.lastResetAtMs === null ? null : new Date(this.lastResetAtMs);
+  }
+
+  get createdAt(): Date {
+    return new Date(this.createdAtMs);
+  }
+
+  /** リスト自体（名前・リセット・持ち物の追加/削除・並び順）の更新日時 */
+  get updatedAt(): Date {
+    return new Date(this.updatedAtMs);
+  }
+
+  // ---- 変更系 ----
+
+  /** 名前変更。同じ名前なら自身を返す */
+  rename(name: string, now: Date): Checklist {
+    const normalized = normalizeName(name, CHECKLIST_NAME_LABEL);
+    if (normalized === this.name) return this;
+    return this.copy({ name: normalized }, now);
+  }
+
+  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000） */
+  addItem(params: { id: ItemId; name: string; quantity?: number }, now: Date): Checklist {
+    if (this.items.some((i) => i.id === params.id)) {
+      throw new DomainError(`持ち物の ID が重複しています（${params.id}）`);
+    }
+    const last = this.items[this.items.length - 1];
+    const sortOrder = last === undefined ? SORT_ORDER_STEP : last.sortOrder + SORT_ORDER_STEP;
+    const item = Item.create({ ...params, sortOrder }, now);
+    return this.copy({ items: [...this.items, item] }, now);
+  }
+
+  /** 持ち物の名前・数量を変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新） */
+  updateItem(itemId: ItemId, changes: { name?: string; quantity?: number }, now: Date): Checklist {
+    const current = this.getItem(itemId);
+    let next = current;
+    if (changes.name !== undefined) next = next.withName(changes.name, now);
+    if (changes.quantity !== undefined) next = next.withQuantity(changes.quantity, now);
+    if (next === current) return this;
+    return this.replaceItem(next);
+  }
+
+  /** 持ち物を削除 */
+  removeItem(itemId: ItemId, now: Date): Checklist {
+    this.getItem(itemId);
+    return this.copy({ items: this.items.filter((i) => i.id !== itemId) }, now);
+  }
+
+  /**
+   * 並べ替え（指定位置へ移動）。toIndex は範囲外なら先頭／末尾に丸める。
+   * 移動した持ち物に前後の中間の sortOrder を入れ、前後の差が 1 未満なら全体を 1000 刻みで振り直す。
+   */
+  moveItem(itemId: ItemId, toIndex: number, now: Date): Checklist {
+    if (!Number.isInteger(toIndex)) throw new ValidationError('移動先の位置が不正です', 'toIndex');
+    const fromIndex = this.indexOf(itemId);
+    const target = Math.min(Math.max(toIndex, 0), this.items.length - 1);
+    if (target === fromIndex) return this;
+
+    const moving = this.items[fromIndex] as Item;
+    const rest = this.items.filter((i) => i.id !== itemId);
+    const prev = rest[target - 1];
+    const next = rest[target];
+
+    let items: Item[];
+    if (prev !== undefined && next !== undefined && next.sortOrder - prev.sortOrder < 1) {
+      const ordered = [...rest.slice(0, target), moving, ...rest.slice(target)];
+      items = ordered.map((item, i) => item.withSortOrder((i + 1) * SORT_ORDER_STEP, now));
+    } else {
+      let sortOrder: number;
+      if (prev !== undefined && next !== undefined) sortOrder = (prev.sortOrder + next.sortOrder) / 2;
+      else if (prev !== undefined) sortOrder = prev.sortOrder + SORT_ORDER_STEP;
+      else if (next !== undefined) sortOrder = next.sortOrder - SORT_ORDER_STEP;
+      else sortOrder = SORT_ORDER_STEP;
+      const moved = moving.withSortOrder(sortOrder, now);
+      items = [...rest.slice(0, target), moved, ...rest.slice(target)];
+    }
+    return this.copy({ items }, now);
+  }
+
+  /**
+   * 消し込み／解除の切り替え。数量付きでも1回で全部チェック済みになる。
+   * チェック時刻は max(now, lastResetAt + 1ms)。端末の時計が遅れて now <= lastResetAt でも
+   * タップしたらチェック済みになるようにする（6.1）
+   */
+  toggleItem(itemId: ItemId, now: Date): Checklist {
+    const item = this.getItem(itemId);
+    if (this.isItemChecked(itemId)) return this.replaceItem(item.uncheck(now));
+    const nowMs = toTime(now, 'now');
+    const checkedAtMs = this.lastResetAtMs !== null && nowMs <= this.lastResetAtMs ? this.lastResetAtMs + 1 : nowMs;
+    return this.replaceItem(item.check(new Date(checkedAtMs)));
+  }
+
+  /** 全チェックを外す（lastResetAt = now）。持ち物は書き換えない */
+  reset(now: Date): Checklist {
+    return this.copy({ lastResetAtMs: toTime(now, 'now') }, now);
+  }
+
+  // ---- 問い合わせ ----
+
+  /** 指定の持ち物。なければ ItemNotFoundError */
+  getItem(itemId: ItemId): Item {
+    return this.items[this.indexOf(itemId)] as Item;
+  }
+
+  /** 現在チェック済みか（6.1 のルール） */
+  isItemChecked(itemId: ItemId): boolean {
+    return this.isChecked(this.getItem(itemId));
+  }
+
+  /** チェック済みの数 */
+  checkedCount(): number {
+    return this.items.filter((i) => this.isChecked(i)).length;
+  }
+
+  /** 全部消し込み済みか（持ち物0件のときは false） */
+  isReady(): boolean {
+    return this.items.length > 0 && this.items.every((i) => this.isChecked(i));
+  }
+
+  /** 最終チェック日時。チェック済みの持ち物の checkedAt の最大値。1件もなければ null */
+  lastCheckedAt(): Date | null {
+    let max: number | null = null;
+    for (const item of this.items) {
+      if (!this.isChecked(item)) continue;
+      const t = (item.checkedAt as Date).getTime();
+      if (max === null || t > max) max = t;
+    }
+    return max === null ? null : new Date(max);
+  }
+
+  /** 永続化用のプレーンオブジェクト */
+  toSnapshot(): ChecklistSnapshot {
+    return {
+      id: this.id,
+      name: this.name,
+      lastResetAt: this.lastResetAt,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      items: this.items.map((i) => i.toSnapshot()),
+    };
+  }
+
+  // ---- private ----
+
+  private isChecked(item: Item): boolean {
+    const checkedAt = item.checkedAt;
+    return isCheckValid(checkedAt === null ? null : checkedAt.getTime(), this.lastResetAtMs);
+  }
+
+  private indexOf(itemId: ItemId): number {
+    const index = this.items.findIndex((i) => i.id === itemId);
+    if (index < 0) throw new ItemNotFoundError(itemId);
+    return index;
+  }
+
+  /** 持ち物1件の差し替え（持ち物だけの変更なのでリストの updatedAt は変えない） */
+  private replaceItem(item: Item): Checklist {
+    return new Checklist(
+      this.id,
+      this.name,
+      this.items.map((i) => (i.id === item.id ? item : i)),
+      this.lastResetAtMs,
+      this.createdAtMs,
+      this.updatedAtMs,
+    );
+  }
+
+  private copy(
+    changes: Partial<{ name: string; items: readonly Item[]; lastResetAtMs: number | null }>,
+    now: Date,
+  ): Checklist {
+    return new Checklist(
+      this.id,
+      changes.name ?? this.name,
+      changes.items ?? this.items,
+      changes.lastResetAtMs !== undefined ? changes.lastResetAtMs : this.lastResetAtMs,
+      this.createdAtMs,
+      toTime(now, 'now'),
+    );
+  }
+}

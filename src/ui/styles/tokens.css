@@ -1,0 +1,69 @@
+/* 色・寸法の定義。ダークモードは prefers-color-scheme で切り替える */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: #f4f6f4;
+  --color-surface: #ffffff;
+  --color-surface-pressed: #e9efeb;
+  --color-text: #1b211e;
+  --color-text-muted: #5e6a64;
+  --color-border: #d6ddd9;
+  --color-accent: #2f7d5b;
+  --color-accent-strong: #256649;
+  --color-accent-soft: #e2f1e9;
+  --color-on-accent: #ffffff;
+  --color-header: #2f7d5b;
+  --color-on-header: #ffffff;
+  --color-checked-text: #7d8883;
+  --color-danger: #c4382f;
+  --color-danger-soft: #fdecea;
+  --color-warning: #9a5b00;
+  --color-warning-soft: #fff3dc;
+  --color-backdrop: rgb(0 0 0 / 0.45);
+  --shadow-bar: 0 -1px 0 var(--color-border), 0 -6px 16px rgb(0 0 0 / 0.06);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
+
+  --tap-min: 48px;
+  --row-min: 60px;
+  --radius: 14px;
+  --radius-small: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --bar-height: 80px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --font: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Segoe UI', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #121614;
+    --color-surface: #1c2320;
+    --color-surface-pressed: #26302b;
+    --color-text: #e8eeea;
+    --color-text-muted: #a3b0a9;
+    --color-border: #313b36;
+    --color-accent: #4fb589;
+    --color-accent-strong: #6cc79f;
+    --color-accent-soft: #1f3a2e;
+    --color-on-accent: #0b1a13;
+    --color-header: #1d4d38;
+    --color-on-header: #f2f7f4;
+    --color-checked-text: #7c8983;
+    --color-danger: #f07167;
+    --color-danger-soft: #3a1f1d;
+    --color-warning: #f2b552;
+    --color-warning-soft: #3a2c12;
+    --color-backdrop: rgb(0 0 0 / 0.6);
+    --shadow-bar: 0 -1px 0 var(--color-border);
+    --shadow-card: none;
+  }
+}

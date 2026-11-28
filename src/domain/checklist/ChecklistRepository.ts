@@ -1,0 +1,56 @@
+import type { Checklist, ChecklistId } from './Checklist';
+
+export interface ChecklistRepository {
+  /** すべてのリストを取得（並び順は作成日時の昇順） */
+  findAll(): Promise<Checklist[]>;
+
+  /** 1件取得。存在しなければ null */
+  findById(id: ChecklistId): Promise<Checklist | null>;
+
+  /** 新規・更新どちらもこれで保存（upsert）。持ち物も含めて集約単位で保存する */
+  save(checklist: Checklist): Promise<void>;
+
+  /** 削除。存在しなくてもエラーにしない */
+  delete(id: ChecklistId): Promise<void>;
+
+  /** 全リストを置き換える（バックアップの読み込み用）。途中で失敗したら元の状態を保つ */
+  replaceAll(checklists: Checklist[]): Promise<void>;
+
+  /**
+   * 変更通知の購読。戻り値は購読解除関数。
+   * 第1段階: 同じ端末の別タブ（storage イベント）と自分自身の save/delete で通知
+   * 第2段階: Supabase Realtime でパートナー端末の変更も通知
+   */
+  subscribe(listener: (event: ChecklistChangeEvent) => void): () => void;
+
+  /**
+   * 読み込み時に壊れたデータを読み飛ばしていたら、その報告を1回だけ返す（以後は null）。
+   * 第2段階の Supabase 実装では常に null でよい。
+   */
+  takeSkippedDataReport(): Promise<SkippedDataReport | null>;
+}
+
+export type ChecklistChangeEvent =
+  | { type: 'saved'; id: ChecklistId }
+  | { type: 'deleted'; id: ChecklistId }
+  | { type: 'replacedAll' };
+
+/** 壊れていて読み飛ばしたデータがあった（design.md 5.2） */
+export interface SkippedDataReport {
+  /** 元のデータを退避（バックアップ）できたか */
+  backedUp: boolean;
+}
+
+/**
+ * 保存データがこのアプリより新しい形式（新しいバージョンのアプリで保存された）。
+ * 新しいデータを上書きしないよう、リポジトリの読み書きはすべてこのエラーになる（design.md 5.2）。
+ */
+export class NewerDataVersionError extends Error {
+  constructor(
+    readonly schemaVersion: number,
+    options?: { cause?: unknown },
+  ) {
+    super('新しいバージョンのデータです。アプリを再読み込みしてください', options);
+    this.name = 'NewerDataVersionError';
+  }
+}
