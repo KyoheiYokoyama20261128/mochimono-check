@@ -10,6 +10,18 @@ permissions:
   contents: read
 
 jobs:
+  # GitHub は60日間動きのない公開リポジトリの定期実行を止めるため、自分自身を有効にし直して数え直させる
+  stay-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
+
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 5
