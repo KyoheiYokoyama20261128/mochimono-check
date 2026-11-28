@@ -3,6 +3,7 @@ import { ChecklistService } from './application/ChecklistService';
 import type { ChecklistRepository } from './domain/checklist/ChecklistRepository';
 import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
+import { BrowserBackupFileGateway, type BackupFileGateway } from './infrastructure/backup/BackupFileGateway';
 import {
   LocalStorageChecklistRepository,
   type StorageEventSource,
@@ -17,6 +18,8 @@ export interface Services {
   backupService: BackupService;
   /** UI が「今日／昨日」の表示に使う現在時刻（テスト・開発で固定できるように） */
   clock: Clock;
+  /** バックアップファイルの保存・選択（ブラウザ依存） */
+  backupFiles: BackupFileGateway;
 }
 
 export interface CreateServicesOptions {
@@ -26,6 +29,7 @@ export interface CreateServicesOptions {
   eventSource?: StorageEventSource;
   clock?: Clock;
   ids?: IdGenerator;
+  backupFiles?: BackupFileGateway;
 }
 
 /**
@@ -45,5 +49,6 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     checklistService: new ChecklistService(repository, clock, ids),
     backupService: new BackupService(repository, clock, new JsonChecklistSerializer()),
     clock,
+    backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
   };
 }

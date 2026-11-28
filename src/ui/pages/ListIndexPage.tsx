@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { CreateChecklistSheet } from '../components/CreateChecklistSheet';
@@ -18,6 +18,7 @@ export function ListIndexPage() {
   const now = useNow();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const restoredCount = (useLocation().state as NavState | null)?.restoredCount;
 
   const created = (checklist: Checklist) => {
     setCreating(false);
@@ -36,6 +37,11 @@ export function ListIndexPage() {
         }
       />
       <main className="page__content">
+        {restoredCount !== undefined && (
+          <p className="notice" role="status">
+            バックアップから{restoredCount}件のリストを復元しました
+          </p>
+        )}
         {state.status === 'loading' && <div aria-busy="true" />}
         {state.status === 'error' && (
           <StatusMessage>

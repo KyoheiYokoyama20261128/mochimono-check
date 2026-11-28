@@ -9,6 +9,8 @@ export interface NavState {
    * 置き換えた親画面の下には元の画面があるので、親画面からは履歴を戻れる。
    */
   replaceWithParent?: boolean;
+  /** バックアップから復元したリストの件数（一覧画面で知らせる） */
+  restoredCount?: number;
 }
 export const FORWARD: NavState = { canGoBack: true };
 
