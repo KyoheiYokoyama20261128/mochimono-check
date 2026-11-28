@@ -12,6 +12,7 @@
 - 更新: 2026-11-28 確認事項 Q15 の回答を反映（第2段階のログインはメールの6桁コード方式、世帯への招待も招待コード入力にする。5.6）
 - 更新: 2026-11-28 第2段階の詳細設計（9章）を追加。テーブル・RLS・RPC・Realtime、ドメインの `checkedBy` / `lastResetBy`、保存形式 v2、認証・世帯のサービス、モード切り替え、画面、テスト、実装の順番。Supabase の設定手順を `docs/supabase-setup.md` に分離。1章・3章・4.1・5.3・7章・8章を合わせて更新
 - 更新: 2026-11-28 リセット時刻を「now と全持ち物の checkedAt の最大値」に変更。相手の端末の時計が進んでいる・時計を戻した後のチェックがリセットで外れない問題への対処（6.1・9.6、8.1）
+- 更新: 2026-11-28 レビュー指摘への対応（9.3・9.4・9.5・9.9・9.11・8.1）。リスト・持ち物の書き込みを RPC だけにし（直接の INSERT / UPDATE を禁止、書き込み RPC を `SECURITY DEFINER` にして世帯を関数内で確かめる）、`checked_by` / `last_reset_by` は呼び出した本人のときだけ受け付ける。空白だけの名前を DB でも拒否。招待コードの試行回数の確認をユーザーごとに直列化。新規登録を止めたときのログインのエラー表示。「共有に移す」の記録をアカウントごとに分ける。Realtime の DELETE 通知の扱いを明記。マイグレーション `20261128000500_review_fixes.sql` を追加
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -705,6 +706,13 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | チェック状態を `checkedAt` と `lastResetAt` から導出する | 共有時に競合しにくい・最終チェック日時が自然に得られる・自動リセットを後から足せる（6.2） | `checked: boolean` を保存し、リセットで全件書き換える |
 | チェック時刻は `max(now, lastResetAt + 1ミリ秒)` | 端末間・端末の時計のずれで `now <= lastResetAt` になっても、タップしたらチェックが付くようにする（6.1） | `checkedAt = now` のまま（時計がずれるとタップしても何も起きない） |
 | リセット時刻は `max(now, 全持ち物の checkedAt)` | 相手の端末の時計が進んでいた・時計を戻す前のチェックが `now` より未来でも、リセットボタンで必ず全部外れるようにする（6.1） | `lastResetAt = now` のまま（未来のチェックがリセット後も残る） |
+| リスト・持ち物の書き込みは RPC だけ。書き込み RPC は `SECURITY DEFINER` で世帯を関数内で確かめる | 直接の INSERT / UPDATE や RPC で、同じ世帯の別のメンバーを `checked_by` / `last_reset_by` に入れられた（レビュー指摘）。直接の書き込みを禁止すると INVOKER の RPC も書けなくなるため DEFINER にした（9.4） | INVOKER のまま、トリガーで「誰が」を確かめる |
+| `checked_by` / `last_reset_by` は時刻が変わったときだけ、本人の ID なら受け付ける。変わらなければ保存済みの値を残す | 他人になりすました記録を残せないようにする。相手のチェックが付いた行の名前変更などで相手の記録を消さない（9.4） | 送られた値を世帯のメンバーなら何でも受け付ける（当初） |
+| 空白だけの名前を DB の CHECK 制約でも拒否 | ドメインが拒否する値が DB に入ると、そのリストがどの端末でも読めなくなる（9.3） | クライアントで読むときに直す |
+| Realtime の DELETE 通知が RLS で絞られないことは受け入れる | 届くのは UUID と時刻だけ。新規登録を止めればログインできるのは夫婦だけ（9.5、supabase-setup.md） | DELETE を購読しない（相手の削除が届かない）、replica identity を変える（効果がない） |
+| 2人が初めてログインしたら Supabase で新規登録を止める | 公開の anon key があれば誰でもアカウントを作り、コードのメールを送らせられる（特に自分の Gmail を SMTP にしている場合、迷惑メールの踏み台・Gmail の停止の恐れ）。止めた後に未登録のアドレスでコードを送ると「このメールアドレスは登録されていません」と出す | CAPTCHA（任意で併用できる）、招待制のサインアップを自作 |
+| 「共有に移す」の記録はアカウントごと | 同じ端末で別のアカウントが世帯を作ったときにも案内を出す（9.9・9.11） | 端末で1つ（当初） |
+| `join_household` の試行回数の確認はユーザーごとのアドバイザリーロックで直列化 | 同時に呼ぶと「数える→記録する」の間をすり抜けられた（9.4） | 試行の表に一意制約を付ける |
 | 数量付きの持ち物も1タップで全部チェック | Q2 回答。操作が単純 | 1個ずつ数える（0/3→1/3…） |
 | バックアップは保存形式と同じJSONで、読み込みは全置き換え | Q14 回答（シンプルな方）。形式・移行処理を共用でき、結果が予測しやすい | IDごとに `updatedAt` で新しい方を残すマージ |
 | 誰がチェック／リセットしたかは第2段階で記録・表示 | Q13 回答。第1段階は利用者が1人なので不要。操作者は `now` と同様に引数で注入する（5.4） | 第1段階から端末名などを記録する |
@@ -728,7 +736,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 共有モードは環境変数（`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`）があるときだけ（9.10） | テスト・開発・未設定のビルドは第1段階のまま動く。第2段階を少しずつ main に入れられる | 設定画面で切り替える、ブランチを分ける |
 | 保存は前回読んだ内容との差分を RPC `save_checklist` で1トランザクション（9.4, 9.9） | 行単位の後勝ちを守る（相手が同時にチェックした別の持ち物を古い値で上書きしない）。リスト行と持ち物が中途半端に保存されない | 集約全体を毎回 upsert（相手の変更を消す）、行ごとに別々の API 呼び出し |
 | 相手が削除したリストへの保存はエラー（復活させない）、削除した持ち物へのチェックは復活を許す | リストが持ち物1つだけで復活するのは不自然。持ち物は最後の操作が勝つ（後勝ち）で十分 | どちらも復活／どちらもエラー |
-| データの書き込み RPC は `SECURITY INVOKER`、世帯管理だけ `SECURITY DEFINER` | RLS を常に効かせ、手書きの権限チェックを最小にする。招待の検証・メンバー追加だけは RLS を越える必要がある | 全部 DEFINER で関数内で権限チェック |
+| （当初・変更済み）データの書き込み RPC は `SECURITY INVOKER`、世帯管理だけ `SECURITY DEFINER` | RLS を常に効かせ、手書きの権限チェックを最小にする。→ 直接の INSERT / UPDATE を禁止するため、書き込み RPC も DEFINER に変更（下の「書き込みは RPC だけ」の行） | 全部 DEFINER で関数内で権限チェック |
 | `items` にも `household_id`、整合は複合外部キーで保証 | RLS と Realtime のフィルタを結合なしで書ける | RLS で checklists と結合 |
 | `checked_by` / `last_reset_by` は `household_members.id` への複合外部キー（消えたら null） | 他の世帯のメンバーを指せない。メンバーを消しても記録は「不明」として残る | `auth.users.id` を直接持つ |
 | Realtime は「どのリストが変わったか」だけ使って取り直す | payload の形式差や RLS 下の DELETE の制約に左右されない。UI の作り（通知→再取得）を変えない | payload を直接キャッシュに反映 |
@@ -783,7 +791,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 この章で新たに決めたこと（理由は 8.1）:
 1. **モードは環境変数で決まる**。`VITE_SUPABASE_URL` と `VITE_SUPABASE_ANON_KEY` がビルド時に両方あれば「共有モード」、どちらもなければ今までどおりの「ローカルモード」（9.10）
 2. **保存は差分だけを RPC `save_checklist` で1トランザクションにまとめて送る**。前回読み込んだ内容と比べて変わった行だけを書くので、相手が同時に触った別の持ち物を古い値で上書きしない（9.4）
-3. **持ち物の書き込み・全置き換え・取り込みの RPC は `SECURITY INVOKER`**（RLS がそのまま効く）。RLS を越える必要がある世帯管理（作成・招待・参加）だけ `SECURITY DEFINER`（9.4）
+3. **リスト・持ち物の書き込みは RPC だけ**（`checklists` / `items` への直接の INSERT / UPDATE は権限を外す。読み込みとリストの削除は Data API から直接、RLS の下で）。書き込み RPC（`save_checklist`・全置き換え・取り込み）と世帯管理（作成・招待・参加）は `SECURITY DEFINER` で、世帯は関数の中で呼び出した人の世帯に固定する（9.4。当初は書き込み RPC を `SECURITY INVOKER` にして RLS に任せていたが、レビュー指摘への対応で変更）
 4. **`items` にも `household_id` を持たせる**。RLS と Realtime のフィルタを結合なしで書くため。複合外部キーで「持ち物の世帯 = リストの世帯」を保証する（9.3）
 5. **Realtime の通知は「どのリストが変わったか」だけに使い、内容は取り直す**（9.5）
 6. 招待コードは紛らわしい文字を除いた31種の英数字6文字（表示は `K7Q-4MZ`）。発行すると同じ世帯の未使用コードは無効になる（最新の1つだけ有効）。参加の失敗は1時間に10回まで（9.4）
@@ -898,6 +906,7 @@ src/dev/fakeSharedRuntime.ts             # 開発専用の偽物の共有モー�
 - **業務ルールの二重チェック**: 名前の長さ・数量の範囲などは CHECK 制約にも書く（ドメインで検証済みだが、壊れたデータを入れない最後の砦）。文字数は Postgres の `char_length`（コードポイント数）で、JS 側の `[...s].length` と一致する。
 - **`MemberId` は `household_members.id`**（`auth.users.id` ではない）。`checked_by` / `last_reset_by` は「同じ世帯のメンバー」への複合外部キーにし、メンバー行が消えたら `null`（「不明」扱いで日時のみ表示）にする（`on delete set null (列)` は Postgres 15 以上。Supabase は対応済み）。
 - 1人のユーザーが属せる世帯は1つ（`household_members.user_id` が unique）。
+- **空白だけの名前は DB でも拒否する**（`20261128000500_review_fixes.sql`）。`checklists.name` / `items.name` / `household_members.display_name` に「JavaScript の `String.prototype.trim()` が除く空白（全角空白・ノーブレークスペースなどを含む）以外の文字を1つ以上含む」CHECK 制約を足す。ドメインは前後の空白を除いて空ならエラーにするので、DB に空白だけの名前があるとそのリストはどの端末でも読めなくなる（読み飛ばされる）ため。制約を足す前に、既存の空白だけの名前は「（名前なし）」に直す。`private.normalize_display_name` も同じ空白の集合で前後を除くように直す。
 
 #### `supabase/migrations/20261128000100_households.sql`
 
@@ -1055,7 +1064,8 @@ revoke all on table public.checklists, public.items from anon, authenticated;
 grant select, insert, update, delete on table public.checklists, public.items to authenticated;
 ```
 
-- 読み込み（`select`）とリストの削除（`delete`）は Data API から直接、RLS の下で行う。作成・更新・全置き換え・取り込みは 9.4 の RPC で行う（INVOKER なので同じ RLS が効く）。
+- 読み込み（`select`）とリストの削除（`delete`）は Data API から直接、RLS の下で行う。作成・更新・全置き換え・取り込みは 9.4 の RPC で行う。
+- **`20261128000500_review_fixes.sql` で `checklists` / `items` の `insert` / `update` の権限と、そのポリシー（`*_insert` / `*_update`）を外した**（`select` / `delete` は残す）。直接書けると `checked_by` / `last_reset_by` に同じ世帯の別のメンバーを入れられるため。書き込み RPC はそれに合わせて `SECURITY DEFINER` にし、どの文も呼び出した人の世帯（`household_members.user_id = auth.uid()`）に絞る（9.4）。
 - `(select private.my_household_id())` と括弧で囲むのは、行ごとではなく1回だけ評価させるため（Supabase 推奨の書き方）。
 
 ### 9.4 RPC（関数）と原子性
@@ -1347,6 +1357,21 @@ to authenticated;
 - `replace_all_checklists` で、ID が**他の世帯**のリスト・持ち物と重なると主キー違反（`23505`）で全体が失敗する（同じバックアップを2つの世帯で復元した場合。現実にはほぼ起きない）。クライアントは「このバックアップは別の世帯で使われているため復元できませんでした」と表示する。`import_checklists` は同じ場合に黙って飛ばす（`skipped` に数える）。
 - 招待コードは 31^6 ≒ 8.9億通り。有効期限24時間・最新1つだけ有効・失敗は1時間10回までなので総当たりは現実的でない。`get_byte % 31` のわずかな偏りは問題にしない。
 - 世帯の人数上限は10人（夫婦＋祖父母などを想定した安全弁）。
+
+#### レビュー指摘への対応（`supabase/migrations/20261128000500_review_fixes.sql`）
+上の SQL は当初の版。適用済みのファイルは書き換えず、次の変更を新しいマイグレーションで `create or replace` する。
+- **書き込み RPC を `SECURITY DEFINER` に**（`save_checklist` / `replace_all_checklists` / `import_checklists`）。直接の INSERT / UPDATE を禁止したため（9.3）。RLS は効かなくなるので、世帯は関数の中で確かめる。
+  - `'upsert'` でリスト ID が他の世帯のリストと同じ → `on conflict do update ... where household_id = 自分の世帯` で更新されず、`42501`（`checklist_of_another_household`）で全体が失敗する（以前の RLS 違反と同じエラーコード）。
+  - `'update'` / `'items_only'` は自分の世帯のリストだけを探し、無ければ `checklist_not_found`（以前と同じ）。
+  - 持ち物は対象リスト（自分の世帯と確認済み）の中だけで削除・更新する。他のリストの持ち物 ID は以前どおり黙って飛ばす。
+- **`checked_by` / `last_reset_by` は呼び出した本人のときだけ受け付ける**（`save_checklist`）。
+  - その行の `checked_at`（リストは `last_reset_at`）が保存済みの値から**変わったとき**: 送られた値が自分のメンバー ID ならそれを、そうでなければ `null` を保存する。
+  - **変わらないとき**: 送られた値は無視し、保存済みの値を残す（相手のチェックを含む行の名前だけ変えた、など）。
+  - 新しい行: 自分のメンバー ID なら保存、そうでなければ `null`。
+  - 後勝ちで相手のチェック（`checked_at`）を古い画面の値で書き戻した場合は「誰が」が `null`（不明）になる。まれで、日時は残るので受け入れる。
+  - `replace_all_checklists`（バックアップ復元）と `import_checklists`（第1段階のリストの取り込み）は従来どおり「世帯のメンバーなら残す」。復元はバックアップに記録された「誰が」を戻すのが目的で、全リストを置き換えられる人に対して「誰が」だけを守る意味がないため。
+- **`join_household` の試行回数の確認を直列化**: 数える前に `pg_advisory_xact_lock(hashtext(<auth.uid()>::text))` を取る。同じユーザーが同時に何十回も呼んで「10回まで」をすり抜けないようにする。
+- `private.normalize_display_name` と名前の CHECK 制約（9.3）。
 - ID が**他の世帯**の行と重なったときの `save_checklist`（pgTAP で確認済み。UUID なので現実にはほぼ起きない）:
   - `'upsert'` のリスト ID が他の世帯のリストと同じ → `on conflict do update` が RLS に当たり `42501` で全体が失敗する（他の世帯の行は変わらない）。
   - 持ち物 ID が他のリスト（同じ世帯・他の世帯とも）の持ち物と同じ → `where public.items.checklist_id = excluded.checklist_id` により、その持ち物だけ黙って飛ばす（元の持ち物は移動も変更もされない）。`p_delete_item_ids` に他のリストの持ち物 ID があっても消さない。
@@ -1360,6 +1385,8 @@ alter publication supabase_realtime add table public.checklists, public.items, p
 ```
 
 （ダッシュボードの「Enable Realtime」と同じ。replica identity は既定のまま＝DELETE の通知には主キーだけが入る。）
+
+- **DELETE の通知は RLS で絞られない**（Supabase Realtime の仕様）。ログインしている人なら、他の世帯のリスト・持ち物・メンバーが消えたときの**主キー（UUID）と時刻**を受け取れてしまう。名前などの中身は届かない。受け入れて変更しない（8.1）。`docs/supabase-setup.md` の手順で2人がログインした後に新規登録を止めるので、ログインできるのは夫婦だけになり、実際には他人に漏れない。
 
 #### 購読の内容
 `SupabaseChecklistRemoteApi.subscribe(householdId, handlers)` は、チャンネル `household:<householdId>` に次の `postgres_changes` を登録する。
@@ -1794,14 +1821,14 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
 
 #### ゲートウェイ
 - `SupabaseAuthGateway`（`AuthGateway` の実装）: 依存は `Pick<SupabaseClient['auth'], 'getSession' | 'signInWithOtp' | 'verifyOtp' | 'signOut' | 'onAuthStateChange'>`（テストでは偽物を渡す）。
-  - `sendCode`: `signInWithOtp({ email, options: { shouldCreateUser: true } })`。エラーのステータス 429 / コード `over_email_send_rate_limit` → `OtpRateLimitError`
+  - `sendCode`: `signInWithOtp({ email, options: { shouldCreateUser: true } })`。エラーのステータス 429 / コード `over_email_send_rate_limit` → `OtpRateLimitError`。コード `signup_disabled` / `otp_disabled` / `user_not_found`（Supabase で新規登録を止めていて、まだ登録されていないアドレス）→ `UnregisteredEmailError`（「このメールアドレスは登録されていません。…」）。`shouldCreateUser` は `true` のまま（新規登録できるかは Supabase の設定「Allow new users to sign up」で決める。setup 手順で2人のログイン後に止める）
   - `verifyCode`: `verifyOtp({ email, token, type: 'email' })`。コード `otp_expired` / ステータス 400・403 → `InvalidOtpCodeError`
   - `signOut`: `signOut({ scope: 'local' })`
   - `onAuthStateChange` の `SIGNED_IN` / `TOKEN_REFRESHED` / `USER_UPDATED` → `signedIn`、`SIGNED_OUT` → `signedOut`、`INITIAL_SESSION` は `restoreSession` の結果と同じ
 - `SupabaseHouseholdGateway`（`HouseholdGateway` の実装）: 依存は `Pick<SupabaseClient, 'rpc' | 'channel' | 'removeChannel'>`。RPC の戻り値（スネークケースの JSON）を `Membership` / `Member` / `Invite` に変える。`join_household` の `status` が `invalid_invite` → `InvalidInviteCodeError`、`too_many_attempts` → `TooManyJoinAttemptsError`。`importChecklists` は `SupabaseRowMapper.toChecklistWithItemsRow` で変換して `import_checklists` を呼ぶ。
 - `BrowserLifecycle`（`ResumeEventSource` の実装）: `visibilitychange`（visible）・`pageshow`・`online` を2秒以内は1回にまとめて通知。インターフェース `export interface ResumeEventSource { onResume(listener: () => void): () => void }` も同じファイルに置く（インフラ層の中だけで使う）。
 - `BrowserConnectionStatus`（`ConnectionStatusSource` の実装）: `navigator.onLine` と `online` / `offline` イベント。
-- `LocalUploadStateStorage`（`LocalUploadStateStore` の実装）: キー `mochimono-check:local-upload`、値 `{"status":"done","at":"<ISO>"}`。読めなければ `{ status: 'none' }`。
+- `LocalUploadStateStorage`（`LocalUploadStateStore` の実装）: キー `mochimono-check:local-upload:<ユーザー ID>`（アカウントごと）、値 `{"status":"done","at":"<ISO>"}`。読めなければ `{ status: 'none' }`。`load(userId)` / `save(userId, state)`。当初はキー `mochimono-check:local-upload`（端末で1つ）だったが、同じ端末で別のアカウントが世帯を作ったときに案内が出なかったため、アカウントごとに分けた。古いキーは読まない（案内がもう一度出ることがあるが、移しても同じ ID は飛ばすので害はない）。
 - `TextShareGateway`: `copy(text)`（`navigator.clipboard.writeText`）、`share(text)`（`navigator.share({ text })`、使えなければ `'unsupported'` を返し、UI はコピーだけ出す）。
 
 #### 実装で決めた細部（9.16 ステップ5）
@@ -1870,7 +1897,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 ### 9.11 第1段階のデータの引き継ぎ
 
 - 共有モードに切り替わっても、この端末の localStorage（`mochimono-check:v1`）は**読むだけで書き換えない・消さない**。
-- 世帯を**作った直後**（`justCreated`）に、ローカルにリストがあり `LocalUploadState` が `none` なら M1「この端末のリストを共有に移しますか？」を1回だけ出す。
+- 世帯を**作った直後**（`justCreated`）に、ローカルにリストがあり、ログインしているアカウントの `LocalUploadState` が `none` なら M1「この端末のリストを共有に移しますか？」を1回だけ出す。
   - 「移す」→ `uploadLocalChecklists()`（RPC `import_checklists`）。成功したら `done` を記録して一覧へ。失敗したら何も記録せず、エラーと「もう一度」を出す（ローカルは元のまま）
   - 「移さない」→ `dismissed` を記録して一覧へ
 - 招待で参加した人には自動では出さない。どちらの人も、ローカルにリストが残っていればアプリ設定（S5）の「この端末のリストを共有に移す（n件）」からいつでも移せる（Safari 本体とホーム画面版の両方にデータがある場合など）。同じ ID のリストは飛ばすので、2回押しても重複しない。結果は「3件を共有に移しました」（飛ばした分があれば「（2件はすでに共有済みでした）」を添える）。
@@ -2009,6 +2036,7 @@ npx supabase test db      # supabase/tests の pgTAP を実行
 - `npm test` / `npm run lint` のステップには渡さない（テストはローカルモードと偽物だけで動く）。
 - 値は Secrets ではなく **Variables** に入れる。anon key は公開してよい鍵で、どのみちビルドした JS に入って誰でも見られるため（守りは RLS）。
 - マイグレーションの適用は CI では行わず、利用者が手で行う（SQL Editor に貼る、または `npx supabase db push`）。順番は「マイグレーション適用 → Auth 設定 → Variables 登録 → 再デプロイ」。手順は [`docs/supabase-setup.md`](./supabase-setup.md)。
+- 夫婦2人が一度ずつログインしたら、Supabase の **Allow new users to sign up** をオフにする（[`docs/supabase-setup.md`](./supabase-setup.md) 手順10。8.1）。
 - Service Worker は Supabase への通信をキャッシュしない（`workbox.globPatterns` はビルド成果物だけ。変更不要）。
 
 ### 9.16 実装の順番（第2段階）
