@@ -47,6 +47,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     quantity: requireNumber(raw, 'quantity', path),
     sortOrder: requireNumber(raw, 'sortOrder', path),
     checkedAt: parseDateOrNull(raw, 'checkedAt', path),
+    checkedBy: null,
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -85,6 +86,7 @@ export const ChecklistMapper = {
       id: requireString(raw, 'id', path),
       name: requireString(raw, 'name', path),
       lastResetAt: parseDateOrNull(raw, 'lastResetAt', path),
+      lastResetBy: null,
       createdAt: parseDate(raw, 'createdAt', path),
       updatedAt: parseDate(raw, 'updatedAt', path),
       items: items.map((item, i) => itemFromDto(item, `${path}.items[${i}]`)),
