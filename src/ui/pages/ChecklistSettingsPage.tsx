@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
@@ -14,6 +15,8 @@ import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 export function ChecklistSettingsPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
+  const leaving = useLeaveWhenListGone(id, state);
+  if (leaving) return <div className="page" aria-busy="true" />;
   if (state.status !== 'ready' || state.data === null) return <ChecklistLoadFallback state={state} />;
   return <SettingsView checklist={state.data} />;
 }
@@ -49,6 +52,7 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
 
   const remove = async () => {
     await checklistService.deleteChecklist(id);
+    // 削除の通知で useLeaveWhenListGone も一覧へ移動する。履歴に残ったこのリストの画面へ「戻る」で戻っても一覧に置き換わる
     void navigate('/', { replace: true });
   };
 

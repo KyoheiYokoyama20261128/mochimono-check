@@ -11,6 +11,7 @@ import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { errorMessage } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useNow } from '../hooks/useNow';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -20,6 +21,8 @@ import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 export function ChecklistPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
+  const leaving = useLeaveWhenListGone(id, state);
+  if (leaving) return <div className="page" aria-busy="true" />;
   if (state.status !== 'ready' || state.data === null) return <ChecklistLoadFallback state={state} />;
   return <ChecklistView checklist={state.data} />;
 }
