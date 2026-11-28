@@ -1,5 +1,6 @@
 import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
 import type { Services } from './composition';
+import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
 import { ListIndexPage } from './ui/pages/ListIndexPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
@@ -22,6 +23,7 @@ const router = createHashRouter([
     children: [
       { index: true, element: <ListIndexPage /> },
       { path: '/lists/:id', element: <ChecklistPage /> },
+      { path: '/lists/:id/edit', element: <ChecklistEditPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

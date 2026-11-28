@@ -10,7 +10,7 @@ import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { useChecklists } from '../hooks/useChecklists';
 import { useNow } from '../hooks/useNow';
-import { FORWARD } from '../navigation';
+import { FORWARD, type NavState } from '../navigation';
 
 /** S1 リスト一覧 */
 export function ListIndexPage() {
@@ -22,7 +22,7 @@ export function ListIndexPage() {
   const created = (checklist: Checklist) => {
     setCreating(false);
     // 空のリストのチェック画面を見せても意味がないので、持ち物の編集へ（完了でチェック画面に置き換わる）
-    void navigate(`/lists/${checklist.id}/edit`, { state: { fromCreate: true } });
+    void navigate(`/lists/${checklist.id}/edit`, { state: { replaceWithParent: true } satisfies NavState });
   };
 
   return (

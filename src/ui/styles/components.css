@@ -613,3 +613,80 @@
 .badge svg path {
   stroke: var(--color-accent);
 }
+
+.bottom-bar__inner > .bottom-bar__narrow {
+  flex: 0 0 auto;
+  min-width: 96px;
+}
+
+.page__lead {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+/* ---- 持ち物編集 ---- */
+.edit-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  min-height: var(--row-min);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.edit-row__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  text-align: left;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.edit-row__main:active {
+  background: var(--color-surface-pressed);
+}
+
+.edit-row__label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.edit-row__pencil {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--color-text-muted);
+}
+
+/* ---- 数量ステッパー ---- */
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.stepper__button {
+  width: 56px;
+  height: 52px;
+}
+
+.stepper__value {
+  min-width: 3ch;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
