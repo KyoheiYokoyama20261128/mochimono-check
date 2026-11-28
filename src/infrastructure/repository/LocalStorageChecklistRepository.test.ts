@@ -74,13 +74,64 @@ describe('LocalStorageChecklistRepository', () => {
     expect(loaded?.toSnapshot()).toEqual(c.toSnapshot());
   });
 
-  it('キー mochimono-check:v1 に schemaVersion 1 の JSON で保存する', async () => {
+  it('キー mochimono-check:v1 に schemaVersion 2 の JSON で保存する（キー名の v1 は保存場所の世代、9.7）', async () => {
     await repo.save(list('c1', '保育園', 0));
+    expect(STORAGE_KEY).toBe('mochimono-check:v1');
     expect(storage.keys()).toEqual([STORAGE_KEY]);
     const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
-    expect(root.schemaVersion).toBe(1);
+    expect(root.schemaVersion).toBe(2);
     expect(root.exportedAt).toBeUndefined();
+    expect(root.checklists[0].lastResetBy).toBeNull();
     expect(root.checklists[0].items[0].checkedAt).toBe('2026-11-28T07:02:00.000Z');
+    expect(root.checklists[0].items[0].checkedBy).toBeNull();
+  });
+
+  it('第1段階（schemaVersion 1）のデータを読み込め、次に保存すると v2 で書く', async () => {
+    const v1 = {
+      schemaVersion: 1,
+      checklists: [
+        {
+          id: 'c1',
+          name: '保育園',
+          lastResetAt: '2026-11-28T06:50:00.000Z',
+          createdAt: '2026-11-28T06:00:00.000Z',
+          updatedAt: '2026-11-28T06:50:00.000Z',
+          items: [
+            {
+              id: 'i1',
+              name: '着替え',
+              quantity: 3,
+              sortOrder: 1000,
+              checkedAt: '2026-11-28T07:00:00.000Z',
+              createdAt: '2026-11-28T06:00:00.000Z',
+              updatedAt: '2026-11-28T07:00:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+    storage.setItem(STORAGE_KEY, JSON.stringify(v1));
+    const r = newRepo();
+    const [c] = await r.findAll();
+    expect(c?.isItemChecked('i1')).toBe(true);
+    expect(c?.lastChecked()).toEqual({ at: new Date('2026-11-28T07:00:00.000Z'), by: null });
+    expect(c?.lastReset()).toEqual({ at: new Date('2026-11-28T06:50:00.000Z'), by: null });
+    // 読み込んだだけでは書き換えない（移行はメモリ上だけ）
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).schemaVersion).toBe(1);
+    expect(logger.warn).not.toHaveBeenCalled();
+    await r.save(c!.rename('保育園（月）', at(30)));
+    const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    expect(root.schemaVersion).toBe(2);
+    expect(root.checklists[0].lastResetBy).toBeNull();
+    expect(root.checklists[0].items[0].checkedBy).toBeNull();
+  });
+
+  it('誰がチェック／リセットしたかも往復変換で保たれる', async () => {
+    const c = list('c1', '保育園', 0).reset(at(10), 'm2').toggleItem('c1-i1', at(11), 'm1');
+    await repo.save(c);
+    const loaded = await newRepo().findById('c1');
+    expect(loaded?.toSnapshot()).toEqual(c.toSnapshot());
+    expect(loaded?.checkOf('c1-i1')).toEqual({ at: at(11), by: 'm1' });
   });
 
   it('save は upsert', async () => {
@@ -275,14 +326,14 @@ describe('LocalStorageChecklistRepository', () => {
   });
 
   describe('アプリより新しい schemaVersion のデータ', () => {
-    const newer = '{"schemaVersion":2,"checklists":[]}';
+    const newer = '{"schemaVersion":3,"checklists":[]}';
 
     it('読み込みは NewerDataVersionError になり、退避も書き直しもしない', async () => {
       storage.setItem(STORAGE_KEY, newer);
       const r = newRepo();
       const error = await r.findAll().catch((e: unknown) => e);
       expect(error).toBeInstanceOf(NewerDataVersionError);
-      expect((error as NewerDataVersionError).schemaVersion).toBe(2);
+      expect((error as NewerDataVersionError).schemaVersion).toBe(3);
       expect((error as Error).message).toBe('新しいバージョンのデータです。アプリを再読み込みしてください');
       await expect(r.findById('x')).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(storage.keys()).toEqual([STORAGE_KEY]);
@@ -305,7 +356,7 @@ describe('LocalStorageChecklistRepository', () => {
     });
 
     it('リストの中身が今の形式で読めなくても、新しい形式なら壊れたデータとは扱わない', async () => {
-      const raw = JSON.stringify({ schemaVersion: 3, checklists: [{ id: 'c1', unknownField: true }] });
+      const raw = JSON.stringify({ schemaVersion: 4, checklists: [{ id: 'c1', unknownField: true }] });
       storage.setItem(STORAGE_KEY, raw);
       await expect(newRepo().findAll()).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(storage.getItem(STORAGE_KEY)).toBe(raw);

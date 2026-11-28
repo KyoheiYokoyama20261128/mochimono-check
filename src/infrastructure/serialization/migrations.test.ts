@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
-import { CURRENT_SCHEMA_VERSION, migrate, type Migration } from './migrations';
+import { CURRENT_SCHEMA_VERSION, migrate, MIGRATIONS, type Migration } from './migrations';
 
 describe('migrate', () => {
   it('現在のバージョンはそのまま返す', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(1);
-    const root = { schemaVersion: 1, checklists: [] };
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+    const root = { schemaVersion: 2, checklists: [] };
     expect(migrate(root)).toEqual(root);
   });
 
@@ -15,20 +15,20 @@ describe('migrate', () => {
     expect(() => migrate('x')).toThrow(CorruptDataError);
   });
 
-  it.each([undefined, 0, 2, 1.5, '1'])('schemaVersion %j は UnsupportedSchemaVersionError', (v) => {
+  it.each([undefined, 0, 3, 1.5, '1'])('schemaVersion %j は UnsupportedSchemaVersionError', (v) => {
     expect(() => migrate({ schemaVersion: v, checklists: [] })).toThrow(UnsupportedSchemaVersionError);
   });
 
   it('現在より新しい整数の schemaVersion は NewerSchemaVersionError（壊れたデータと区別する）', () => {
     const error = (() => {
       try {
-        migrate({ schemaVersion: 2, checklists: [] });
+        migrate({ schemaVersion: 3, checklists: [] });
       } catch (e) {
         return e;
       }
     })();
     expect(error).toBeInstanceOf(NewerSchemaVersionError);
-    expect((error as NewerSchemaVersionError).schemaVersion).toBe(2);
+    expect((error as NewerSchemaVersionError).schemaVersion).toBe(3);
     expect(() => migrate({ schemaVersion: 4 }, {}, 3)).toThrow(NewerSchemaVersionError);
   });
 
@@ -55,5 +55,76 @@ describe('migrate', () => {
   it('移行処理が欠けている・バージョンを上げない移行はエラー', () => {
     expect(() => migrate({ schemaVersion: 1 }, { 2: table[2]! }, 3)).toThrow(UnsupportedSchemaVersionError);
     expect(() => migrate({ schemaVersion: 1 }, { 1: (r) => r }, 2)).toThrow(CorruptDataError);
+  });
+});
+
+describe('MIGRATIONS[1]（v1 → v2、9.7）', () => {
+  const v1 = {
+    schemaVersion: 1,
+    exportedAt: '2026-11-28T07:10:00.000Z',
+    checklists: [
+      {
+        id: 'c1',
+        name: '保育園',
+        lastResetAt: '2026-11-28T06:50:00.000Z',
+        createdAt: '2026-11-28T07:00:00.000Z',
+        updatedAt: '2026-11-28T07:05:00.000Z',
+        items: [
+          {
+            id: 'i1',
+            name: '着替え',
+            quantity: 3,
+            sortOrder: 1000,
+            checkedAt: '2026-11-28T07:01:00.000Z',
+            createdAt: '2026-11-28T07:01:00.000Z',
+            updatedAt: '2026-11-28T07:01:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+
+  it('lastResetBy・checkedBy に null を入れ、他はそのまま残す', () => {
+    const migrated = migrate(v1);
+    expect(migrated).toEqual({
+      schemaVersion: 2,
+      exportedAt: v1.exportedAt,
+      checklists: [
+        {
+          ...v1.checklists[0],
+          lastResetBy: null,
+          items: [{ ...v1.checklists[0]!.items[0], checkedBy: null }],
+        },
+      ],
+    });
+  });
+
+  it('元のオブジェクトを書き換えない', () => {
+    const input = structuredClone(v1);
+    migrate(input);
+    expect(input).toEqual(v1);
+  });
+
+  it('壊れたリスト・持ち物はそのまま残す（Mapper で1件ずつ読み飛ばすため）', () => {
+    const raw = {
+      schemaVersion: 1,
+      checklists: [null, 'x', { id: 'c2', items: 'broken' }, { id: 'c3', items: [null, 1, { id: 'i' }] }],
+    };
+    const migrated = MIGRATIONS[1]!(raw);
+    expect(migrated.checklists).toEqual([
+      null,
+      'x',
+      { id: 'c2', lastResetBy: null, items: 'broken' },
+      { id: 'c3', lastResetBy: null, items: [null, 1, { id: 'i', checkedBy: null }] },
+    ]);
+  });
+
+  it('checklists が配列でなければそのまま（Mapper が CorruptDataError にする）', () => {
+    expect(migrate({ schemaVersion: 1, checklists: {} })).toEqual({ schemaVersion: 2, checklists: {} });
+    expect(migrate({ schemaVersion: 1 })).toEqual({ schemaVersion: 2, checklists: undefined });
+  });
+
+  it('リストが0件でも移行できる', () => {
+    expect(migrate({ schemaVersion: 1, checklists: [] })).toEqual({ schemaVersion: 2, checklists: [] });
   });
 });

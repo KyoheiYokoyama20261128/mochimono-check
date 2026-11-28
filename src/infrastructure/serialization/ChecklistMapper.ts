@@ -39,6 +39,11 @@ function parseDateOrNull(obj: Record<string, unknown>, key: string, path: string
   return obj[key] === null ? null : parseDate(obj, key, path);
 }
 
+function requireStringOrNull(obj: Record<string, unknown>, key: string, path: string): string | null {
+  if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
+  return obj[key] === null ? null : requireString(obj, key, path);
+}
+
 function itemFromDto(raw: unknown, path: string): ItemSnapshot {
   if (!isRecord(raw)) throw new CorruptDataError(`${path} がオブジェクトではありません`);
   return {
@@ -47,7 +52,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     quantity: requireNumber(raw, 'quantity', path),
     sortOrder: requireNumber(raw, 'sortOrder', path),
     checkedAt: parseDateOrNull(raw, 'checkedAt', path),
-    checkedBy: null,
+    checkedBy: requireStringOrNull(raw, 'checkedBy', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -61,6 +66,7 @@ export const ChecklistMapper = {
       id: s.id,
       name: s.name,
       lastResetAt: s.lastResetAt?.toISOString() ?? null,
+      lastResetBy: s.lastResetBy,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
       items: s.items.map(
@@ -70,6 +76,7 @@ export const ChecklistMapper = {
           quantity: i.quantity,
           sortOrder: i.sortOrder,
           checkedAt: i.checkedAt?.toISOString() ?? null,
+          checkedBy: i.checkedBy,
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),
@@ -86,7 +93,7 @@ export const ChecklistMapper = {
       id: requireString(raw, 'id', path),
       name: requireString(raw, 'name', path),
       lastResetAt: parseDateOrNull(raw, 'lastResetAt', path),
-      lastResetBy: null,
+      lastResetBy: requireStringOrNull(raw, 'lastResetBy', path),
       createdAt: parseDate(raw, 'createdAt', path),
       updatedAt: parseDate(raw, 'updatedAt', path),
       items: items.map((item, i) => itemFromDto(item, `${path}.items[${i}]`)),

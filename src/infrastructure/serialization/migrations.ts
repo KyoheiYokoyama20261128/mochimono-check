@@ -1,22 +1,41 @@
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
 
 /** 現在の保存形式のバージョン。形式を変えたら上げて、MIGRATIONS に移行処理を足す */
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 type RawRoot = Record<string, unknown>;
 
 /** バージョン n の root を n + 1 に変換する関数 */
 export type Migration = (root: RawRoot) => RawRoot;
 
-/**
- * キーは移行「元」のバージョン。例（第2段階）:
- *   1: (root) => ({ ...root, schemaVersion: 2, checklists: root.checklists.map(...checkedBy: null...) })
- */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
-
 function isRecord(value: unknown): value is RawRoot {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/** キーは移行「元」のバージョン */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  /**
+   * v1 → v2（9.7）: リストに lastResetBy、持ち物に checkedBy を null（記録なし）で足す。
+   * 壊れたリスト・持ち物はそのまま残し、ChecklistMapper の検証で1件ずつ読み飛ばす（5.2 のまま）
+   */
+  1: (root) => ({
+    ...root,
+    schemaVersion: 2,
+    checklists: Array.isArray(root.checklists)
+      ? root.checklists.map((c: unknown) =>
+          isRecord(c)
+            ? {
+                ...c,
+                lastResetBy: null,
+                items: Array.isArray(c.items)
+                  ? c.items.map((i: unknown) => (isRecord(i) ? { ...i, checkedBy: null } : i))
+                  : c.items,
+              }
+            : c,
+        )
+      : root.checklists,
+  }),
+};
 
 /**
  * 保存データ（JSON.parse 済み）を現在のバージョンの形に移行する。
