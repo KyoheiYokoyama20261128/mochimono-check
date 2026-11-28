@@ -4,6 +4,7 @@
 - 更新: 2026-11-28 確認事項 Q1・Q2・Q7 の回答を反映（自動の毎日リセットを廃止し手動リセット＋最終チェック日時表示に変更、数量は1タップで全部、バックアップ機能を追加）
 - 更新: 2026-11-28 確認事項 Q13・Q14 の回答を反映（第2段階で「誰がチェック／リセットしたか」を表示、バックアップ復元は全置き換えで確定）
 - 更新: 2026-11-28 確認事項 Q3〜Q6・Q8〜Q12 の回答を反映（第2段階はオンライン前提・世帯単位で全リスト共有・後勝ち、将来の複製機能を考慮）
+- 更新: 2026-11-28 第1段階の実装に合わせて修正（BackupService の Serializer、持ち物削除の位置、updatedAt の更新範囲）
 - 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
 
 ---
@@ -94,6 +95,7 @@ mochimono-check/
     │   ├── ChecklistService.ts
     │   ├── ChecklistService.test.ts     # InMemoryRepository を使ったテスト
     │   ├── BackupService.ts             # バックアップの書き出し・読み込み
+    │   ├── ChecklistSerializer.ts       # JSON⇔ドメインの変換インターフェース（実装は infrastructure）
     │   └── BackupService.test.ts
     │
     ├── infrastructure/           # インフラ層（外部I/O）
@@ -164,7 +166,7 @@ mochimono-check/
 | `items` | `readonly Item[]` | 並び順どおりの配列 |
 | `lastResetAt` | `Date \| null` | 最後にリセットした時刻 |
 | `createdAt` | `Date` | 作成日時 |
-| `updatedAt` | `Date` | リスト自体（名前・リセット・並び順）の更新日時 |
+| `updatedAt` | `Date` | リスト自体（名前・リセット・並び順・持ち物の追加/削除）の更新日時 |
 
 | メソッド | 説明 |
 |---|---|
@@ -257,7 +259,11 @@ export class ChecklistService {
 
 ```ts
 export class BackupService {
-  constructor(private readonly repo: ChecklistRepository, private readonly clock: Clock) {}
+  constructor(
+    private readonly repo: ChecklistRepository,
+    private readonly clock: Clock,
+    private readonly serializer: ChecklistSerializer, // JSONの解析・移行・検証（実装: infrastructure の JsonChecklistSerializer）
+  ) {}
 
   /** 全リストを保存形式（5章）と同じJSON文字列にする */
   exportAll(): Promise<{ fileName: string; json: string }>;
@@ -269,6 +275,7 @@ export class BackupService {
 
 - ファイル名: `mochimono-check-backup-YYYYMMDD-HHmm.json`
 - JSON の形式は localStorage の保存形式（5.2）と同一とし、`ChecklistMapper` と `migrations` を共用する。古いバージョンのバックアップも読み込める。
+- アプリケーション層はインフラ層を import できないため、JSON の解析・移行・検証は `ChecklistSerializer` インターフェース越しに行う（実装は `ChecklistMapper` と `migrations` を使う `JsonChecklistSerializer`）。
 - ファイルの保存・選択というブラウザ依存部分は `infrastructure/backup/BackupFileGateway.ts` に分離する。
   - 書き出し: iOS では Web Share API（`navigator.share({ files })`）で共有シートを出し、「ファイルに保存」や AirDrop・LINE 等で送れるようにする。使えない環境では `<a download>` でダウンロード。
   - 読み込み: `<input type="file" accept="application/json">`。
@@ -334,7 +341,7 @@ export type ChecklistChangeEvent =
 |---|---|---|---|
 | S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
 | S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
-| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集・削除・並べ替え。下部に「＋ 持ち物を追加」 |
+| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集・並べ替え。削除は編集シート内の「この持ち物を削除」から。下部に「完了」「＋ 持ち物を追加」 |
 | S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの削除 |
 | S5 | アプリ設定 | `#/settings` | バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
