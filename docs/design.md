@@ -1796,9 +1796,10 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
 - `SupabaseHouseholdGateway`:
   - RPC の業務エラーは `toAppError` で変換する（`invalid_display_name` は `ValidationError('表示名は1〜10文字で入力してください', 'displayName')`）。戻り値の形が違えば `RemoteServiceError`。`listMembers` の読めない行は読み飛ばして警告する。
   - `importChecklists` の行の `household_id` には、最後に分かった自分の世帯 ID（`getMyMembership` / `createHousehold` / `joinHousehold` の結果。無ければ `get_my_membership` を呼ぶ）を入れる。サーバーは自分の世帯で上書きするが、`jsonb_populate_recordset` が uuid として読める値でないと失敗するため。
+  - `restoreSession()` の待ち時間は 8 秒まで（`restoreTimeoutMs`）。期限切れのトークンをサーバーに届かず更新できないとき、supabase-js は約30秒再試行してから失敗するので、それを待たずに `OfflineError('read')` にして E1 を出す。後で更新できれば `TOKEN_REFRESHED`（`signedIn`）の通知で `SharedSessionController` が所属の確認に進む。
   - `subscribeMembers` のチャンネルは `household-members:<householdId>`（リストの `household:<householdId>` とは別）。つながり直したときもリスナーを呼ぶ（切れている間の変更を読み直す）。
 - `TextShareGateway` は `copy` / `share` に加えて `canShare()`（「LINE などで送る」ボタンを出すか）を持つ。`share` は利用者が閉じたら `'cancelled'`。
-- `LocalUploadStateStorage.save({ status: 'none' })` はキーを消す。保存できなくても（容量制限など）投げずに警告だけにする（取り込み自体は成功しているため）。
+- `LocalUploadStateStorage.save({ status: 'none' })` は `{"status":"none"}` を書く（`removeItem` を使わず、第1段階と同じ `getItem` / `setItem` だけの保存先で動くように）。保存できなくても（容量制限など）投げずに警告だけにする（取り込み自体は成功しているため）。
 
 ### 9.10 モードの切り替えと組み立て（`composition.ts`）
 

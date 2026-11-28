@@ -11,9 +11,6 @@ class MemoryStorage {
     if (this.failWrites) throw new Error('QuotaExceededError');
     this.data.set(key, value);
   }
-  removeItem(key: string) {
-    this.data.delete(key);
-  }
 }
 
 const silent = { warn: () => {} };

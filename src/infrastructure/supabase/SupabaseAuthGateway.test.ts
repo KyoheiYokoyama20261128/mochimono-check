@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AuthState } from '../../application/auth/AuthGateway';
 import { InvalidOtpCodeError, OtpRateLimitError } from '../../application/auth/errors';
 import { AuthService } from '../../application/auth/AuthService';
@@ -69,6 +69,22 @@ describe('SupabaseAuthGateway', () => {
     const { fake, gateway } = setup();
     fake.getSessionError = authError('AuthRetryableFetchError', 0);
     await expect(gateway.restoreSession()).rejects.toBeInstanceOf(OfflineError);
+  });
+
+  it('restoreSession: サーバーに届かず更新が終わらなければ、待ち時間の上限で OfflineError', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = new FakeSupabaseAuth();
+      fake.getSession = () => new Promise(() => {});
+      const gateway = new SupabaseAuthGateway(fake as unknown as SupabaseAuthClient, { restoreTimeoutMs: 8000 });
+      const result = gateway.restoreSession().catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(8000);
+      const error = await result;
+      expect(error).toBeInstanceOf(OfflineError);
+      expect((error as OfflineError).operation).toBe('read');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('restoreSession: 更新を拒否されたら signedOut', async () => {

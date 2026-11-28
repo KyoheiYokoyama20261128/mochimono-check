@@ -3,7 +3,7 @@ import type { LocalUploadState, LocalUploadStateStore } from '../application/hou
 /** 「この端末のリストを共有に移す」の案内の状態を保存するキー（design.md 9.9） */
 export const LOCAL_UPLOAD_STATE_KEY = 'mochimono-check:local-upload';
 
-export type UploadStateStorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type UploadStateStorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** localStorage に {"status":"done","at":"<ISO>"} の形で保存する。読めなければ { status: 'none' } */
 export class LocalUploadStateStorage implements LocalUploadStateStore {
@@ -31,8 +31,8 @@ export class LocalUploadStateStorage implements LocalUploadStateStore {
   save(state: LocalUploadState): void {
     // 保存できなくても（プライベートブラウズの容量制限など）操作自体は成功しているので、警告だけにする
     try {
-      if (state.status === 'none') this.storage.removeItem(LOCAL_UPLOAD_STATE_KEY);
-      else this.storage.setItem(LOCAL_UPLOAD_STATE_KEY, JSON.stringify({ status: state.status, at: state.at.toISOString() }));
+      const value = state.status === 'none' ? { status: 'none' } : { status: state.status, at: state.at.toISOString() };
+      this.storage.setItem(LOCAL_UPLOAD_STATE_KEY, JSON.stringify(value));
     } catch (e) {
       this.logger.warn('[mochimono-check] 共有に移した記録を保存できませんでした', e);
     }

@@ -20,14 +20,37 @@ function stateOf(session: Session | null): AuthState {
  * session = null で届き、ログアウトと見分けられないため。restoreSession はそれを OfflineError にする）。
  */
 export class SupabaseAuthGateway implements AuthGateway {
-  constructor(private readonly auth: SupabaseAuthClient) {}
+  private readonly restoreTimeoutMs: number;
+
+  constructor(
+    private readonly auth: SupabaseAuthClient,
+    options: {
+      /**
+       * restoreSession の待ち時間の上限。期限切れのトークンを更新できない（サーバーに届かない）とき、
+       * supabase-js は約30秒再試行するので、それより早く OfflineError にして E1 を出す。既定 8000ms
+       */
+      restoreTimeoutMs?: number;
+    } = {},
+  ) {
+    this.restoreTimeoutMs = options.restoreTimeoutMs ?? 8000;
+  }
 
   async restoreSession(): Promise<AuthState> {
     let result: Awaited<ReturnType<SupabaseAuthClient['getSession']>>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      result = await this.auth.getSession();
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new OfflineError('read', { cause: new Error('restoreSession timed out') })),
+          this.restoreTimeoutMs,
+        );
+      });
+      // 時間切れの後で更新できたら、onAuthStateChange の TOKEN_REFRESHED（signedIn）で状態が進む
+      result = await Promise.race([this.auth.getSession(), timeout]);
     } catch (e) {
       throw toAuthAppError(e, 'restoreSession');
+    } finally {
+      clearTimeout(timer);
     }
     const { data, error } = result;
     if (error !== null) {
