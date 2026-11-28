@@ -21,7 +21,15 @@ export function ListIndexPage() {
   const now = useNow();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
-  const restoredCount = (useLocation().state as NavState | null)?.restoredCount;
+  const location = useLocation();
+  const navState = location.state as NavState | null;
+  // 復元件数は履歴の state で受け取り、画面の state に移してから履歴からは消す
+  // （戻る・再読み込みで「復元しました」がまた出ないように）
+  const [restoredCount] = useState(() => navState?.restoredCount);
+  useEffect(() => {
+    if (navState?.restoredCount === undefined) return;
+    void navigate(location.pathname, { replace: true, state: { ...navState, restoredCount: undefined } satisfies NavState });
+  }, [navState, location.pathname, navigate]);
   const [skipped, setSkipped] = useState<SkippedDataReport | null>(null);
   const loaded = state.status === 'ready';
 
