@@ -690,3 +690,29 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---- 設定画面のカード ---- */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.card__title {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.card__text {
+  font-size: 15px;
+  color: var(--color-text-muted);
+}
+
+.danger-zone .card__title {
+  color: var(--color-danger);
+}
