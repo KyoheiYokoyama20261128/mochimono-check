@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
+import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
@@ -24,6 +25,7 @@ export function ChecklistSettingsPage() {
 function SettingsView({ checklist }: { checklist: Checklist }) {
   const { checklistService } = useServices();
   const navigate = useNavigate();
+  const leaveIfGone = useLeaveOnListNotFound();
   const id = checklist.id;
   const [name, setName] = useState(checklist.name);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -43,6 +45,7 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
       setName(renamed.name);
       setSaved(true);
     } catch (err) {
+      if (leaveIfGone(err)) return;
       const invalid = validationErrorOf(err);
       if (invalid) setNameError(invalid.message);
       else setError(errorMessage(err));

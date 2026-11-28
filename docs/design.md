@@ -1914,6 +1914,14 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - リスト一覧（S1）のカード: `LastCheckedLabel`（compact）に名前を渡す。
 - 名前が引けない ID（退会したメンバーなど）は名前を省略する。
 
+#### 実装で決めた細部（9.16 ステップ8: 誰がの表示）
+- メンバー一覧は画面ごとに読まず、`MembersProvider`（`ui/shared`。`App` の `MainApp` が共有モードのときだけ `RouterProvider` を包む）が `useMembersLoader` で1か所で読み、`MembersContext` で配る。`useMemberNames()` はそこから `Map` を作るだけ。`useMembers()` は `{ members, reload }`（設定画面の一覧・表示名の変更後の読み直し）。読めなかったとき（オフラインなど）は前の一覧のまま。ローカルモードは Context の既定値（`members: null`）なので名前は出ない。
+- ID から名前を引くのは `memberNameOf(names, by)`（`formatCheckCaption.ts`）。記録なし・引けない ID・ローカルモードは `null`（名前を省略）。
+- 「誰が」の表示（`memberName` / `LastResetLabel` / `ItemRow` の `caption`）は `useServices().shared` があるときだけ渡す。`ItemRow` は `caption` が無ければ第1段階と同じ DOM を描く（あるときだけラベルと caption を縦に並べる。caption には取り消し線を付けない）。読み上げは間に visually-hidden の「、」を入れて「着替え ×3、7:30 パパ」。
+- `ConnectionBanner` は `RootLayout` が置くが、表示場所は各画面のヘッダーの直下（`PageHeaderBannerContext` で `PageHeader` に渡し、`position: sticky` でヘッダーの下に固定）。`RootLayout` の先頭に置くと、ヘッダーの safe-area の余白と二重になり、スクロールするとヘッダーに隠れるため。ローカルモードでは Context が `null` で何も描かない。
+- `errorMessage` は ステップ3で `UserFacingError` に対応済み（変更なし）。
+- リストの画面（S2〜S4）の操作が `ChecklistNotFoundError` で失敗したら、`useLeaveOnListNotFound()` で一覧へ置き換える（エラーは出さない）。`ChecklistService` は保存の前に `findById` で読み直すので、相手が消したリストは保存の前に「無い」と分かり、その場合リポジトリの `deleted` 通知（9.9）は出ないため。
+
 #### オフライン・エラーの表示
 - `ConnectionBanner`（`RootLayout` の先頭、共有モードのみ）: `connection` が `offline` の間「オフラインです。最後に読み込んだ内容を表示しています（変更は保存できません）」（`role="status"`）。
 - 操作の失敗は今までどおり各画面のエラー表示（`errorMessage`）に出る。オフラインなら「オフラインのため保存できませんでした」。
@@ -1925,7 +1933,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 | オフラインでチェック・編集 | `OfflineError('write')`。何も変わらない | 「オフラインのため保存できませんでした」 |
 | オフラインで画面を開く（読み込み済み） | キャッシュを表示 | バナー「オフラインです…」 |
 | オフラインで起動 | 所属を読めない | E1「オフラインのため読み込めませんでした」＋再読み込み |
-| 相手が削除したリストを操作 | `ChecklistNotFoundError`、`deleted` 通知で一覧へ戻る | （一覧に戻る） |
+| 相手が削除したリストを操作 | `ChecklistNotFoundError`。`deleted` 通知（保存で `checklist_not_found`）か、操作の失敗（`ChecklistService` の読み直しで無い）を `useLeaveOnListNotFound` が受けて一覧へ戻る | （一覧に戻る） |
 | ログインの期限切れ・更新失敗 | `signedOut` | A1 |
 | サーバーの想定外のエラー | `RemoteServiceError` | 「通信でエラーが起きました。時間をおいてもう一度お試しください」 |
 

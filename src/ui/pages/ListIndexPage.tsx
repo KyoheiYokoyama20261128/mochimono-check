@@ -9,7 +9,9 @@ import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
+import { memberNameOf } from '../format/formatCheckCaption';
 import { useChecklists } from '../hooks/useChecklists';
+import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -19,6 +21,7 @@ export function ListIndexPage() {
   const { checklistService } = useServices();
   const state = useChecklists();
   const now = useNow();
+  const names = useMemberNames();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const location = useLocation();
@@ -90,7 +93,7 @@ export function ListIndexPage() {
             <ul className="card-list" aria-label="リスト">
               {state.data.map((checklist) => (
                 <li key={checklist.id}>
-                  <ChecklistCard checklist={checklist} now={now} />
+                  <ChecklistCard checklist={checklist} now={now} names={names} />
                 </li>
               ))}
             </ul>
@@ -109,8 +112,18 @@ export function ListIndexPage() {
   );
 }
 
-function ChecklistCard({ checklist, now }: { checklist: Checklist; now: Date }) {
+function ChecklistCard({
+  checklist,
+  now,
+  names,
+}: {
+  checklist: Checklist;
+  now: Date;
+  /** 共有モードだけ。ローカルモードは null（名前を出さない） */
+  names: ReadonlyMap<string, string> | null;
+}) {
   const total = checklist.items.length;
+  const lastChecked = checklist.lastChecked();
   const ready = checklist.isReady();
   return (
     <Link to={`/lists/${checklist.id}`} state={FORWARD} className={`list-card ${ready ? 'list-card--ready' : ''}`}>
@@ -128,7 +141,14 @@ function ChecklistCard({ checklist, now }: { checklist: Checklist; now: Date }) 
           <span className="list-card__progress">
             {total === 0 ? '持ち物なし' : `${checklist.checkedCount()} / ${total}`}
           </span>
-          {total > 0 && <LastCheckedLabel at={checklist.lastCheckedAt()} now={now} compact />}
+          {total > 0 && (
+            <LastCheckedLabel
+              at={lastChecked?.at ?? null}
+              now={now}
+              memberName={memberNameOf(names, lastChecked?.by ?? null)}
+              compact
+            />
+          )}
         </div>
       </div>
       <ChevronRightIcon className="list-card__chevron" />

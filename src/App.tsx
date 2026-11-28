@@ -1,20 +1,34 @@
 import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
 import type { AppRuntime, Services } from './composition';
+import { ConnectionBanner } from './ui/components/ConnectionBanner';
+import { PageHeaderBannerContext } from './ui/components/PageHeader';
 import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
 import { ChecklistSettingsPage } from './ui/pages/ChecklistSettingsPage';
 import { ListIndexPage } from './ui/pages/ListIndexPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
-import { ServiceProvider } from './ui/ServiceContext';
+import { ServiceProvider, useServices } from './ui/ServiceContext';
+import { MembersProvider } from './ui/shared/MembersProvider';
 import { SharedAppGate } from './ui/shared/SharedAppGate';
 
 function RootLayout() {
+  const { shared } = useServices();
+  if (shared === undefined) {
+    // ローカルモード（第1段階のまま）
+    return (
+      <>
+        <Outlet />
+        <ScrollRestoration />
+      </>
+    );
+  }
+  // 共有モード: オフラインの表示を各画面のヘッダーの直下に出す
   return (
-    <>
+    <PageHeaderBannerContext.Provider value={<ConnectionBanner connection={shared.connection} />}>
       <Outlet />
       <ScrollRestoration />
-    </>
+    </PageHeaderBannerContext.Provider>
   );
 }
 
@@ -37,7 +51,13 @@ const router = createHashRouter([
 function MainApp({ services }: { services: Services }) {
   return (
     <ServiceProvider services={services}>
-      <RouterProvider router={router} />
+      {services.shared === undefined ? (
+        <RouterProvider router={router} />
+      ) : (
+        <MembersProvider shared={services.shared}>
+          <RouterProvider router={router} />
+        </MembersProvider>
+      )}
     </ServiceProvider>
   );
 }

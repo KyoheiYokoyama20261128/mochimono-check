@@ -1,7 +1,7 @@
 import { LocalDate } from '../../domain/shared/LocalDate';
 
 /** 「7:30」（時はゼロ埋めしない、分は2桁） */
-function formatTime(date: Date): string {
+export function formatTime(date: Date): string {
   return `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
