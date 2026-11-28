@@ -144,6 +144,7 @@ mochimono-check/
 
 - テストは対象ファイルと同じ場所に `*.test.ts` で置く。
 - `domain/` から `application/` `infrastructure/` `ui/` を import することは禁止（ESLint の `no-restricted-imports` で機械的に縛る）。
+- `domain/` では引数なしの `new Date()`・`Date.now()`（`no-restricted-syntax`）と `window` `localStorage` `document` `navigator` `crypto`（`no-restricted-globals`）も ESLint で禁止する。現在時刻は `now`、ID は `IdGenerator` で外から渡す。
 
 ---
 

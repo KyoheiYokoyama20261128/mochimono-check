@@ -25,7 +25,19 @@ export default tseslint.config(
           ],
         },
       ],
-      'no-restricted-globals': ['error', 'window', 'localStorage', 'document'],
+      'no-restricted-globals': ['error', 'window', 'localStorage', 'document', 'navigator', 'crypto'],
+      // 現在時刻は now 引数で受け取る（design.md 2.1）。引数付きの new Date(x) は使ってよい
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message: 'domain では new Date() で現在時刻を取らない。now: Date を引数で受け取る',
+        },
+        {
+          selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+          message: 'domain では Date.now() を使わない。now: Date を引数で受け取る',
+        },
+      ],
     },
   },
   {
