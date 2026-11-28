@@ -68,7 +68,8 @@ export class BrowserBackupFileGateway implements BackupFileGateway {
     return new Promise((resolve, reject) => {
       const input = env.document.createElement('input');
       input.type = 'file';
-      input.accept = `${JSON_TYPE},.json`;
+      // accept は指定しない。iOS の「ファイル」では application/json や .json を指定すると
+      // JSON ファイルがグレーアウトして選べないため。中身は読み込み時に BackupService が検証する
       input.style.display = 'none';
       const cleanup = () => input.remove();
       input.addEventListener('change', () => {
