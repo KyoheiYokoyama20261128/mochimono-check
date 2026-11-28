@@ -14,7 +14,7 @@ export default defineConfig({
       // 新しい版を公開したら、次に開いたときに自動で切り替える（保存データは localStorage なので影響しない）
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'icons/apple-touch-icon-180.png'],
+      includeAssets: ['icons/favicon-48.png', 'icons/apple-touch-icon-180.png'],
       manifest: {
         name: '持ち物チェック',
         short_name: '持ち物',

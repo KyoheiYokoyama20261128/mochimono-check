@@ -3,7 +3,7 @@ import { useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon } from '../components/icons';
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons';
 import { ItemEditorSheet, type ItemEditorTarget } from '../components/ItemEditorSheet';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
@@ -100,6 +100,14 @@ function EditView({ checklist }: { checklist: Checklist }) {
                 >
                   <ArrowDownIcon />
                 </button>
+                <button
+                  type="button"
+                  className="icon-button icon-button--danger"
+                  onClick={() => setDeletingItemId(item.id)}
+                  aria-label={`「${item.label}」を削除`}
+                >
+                  <TrashIcon />
+                </button>
               </li>
             ))}
           </ul>
@@ -120,10 +128,6 @@ function EditView({ checklist }: { checklist: Checklist }) {
         target={editor}
         onClose={() => setEditor(null)}
         onSubmit={submit}
-        onRequestDelete={(itemId) => {
-          setEditor(null);
-          setDeletingItemId(itemId);
-        }}
       />
       <ConfirmDialog
         open={deleting != null}

@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
-import { TrashIcon } from './icons';
 import { Modal } from './Modal';
 import { QuantityStepper } from './QuantityStepper';
 import { TextField } from './TextField';
@@ -13,12 +12,10 @@ interface Props {
   onClose: () => void;
   /** 保存。失敗したら例外を投げる（ValidationError は入力欄に表示する） */
   onSubmit: (target: ItemEditorTarget, values: { name: string; quantity: number }) => Promise<void>;
-  /** 編集時の「削除」（確認ダイアログは呼び出し側で出す） */
-  onRequestDelete: (itemId: string) => void;
 }
 
 /** D2 持ち物の追加・編集シート。追加のときは続けて入力できるよう、保存後も開いたままにする */
-export function ItemEditorSheet({ target, onClose, onSubmit, onRequestDelete }: Props) {
+export function ItemEditorSheet({ target, onClose, onSubmit }: Props) {
   const titleId = useId();
   return (
     <Modal open={target !== null} onClose={onClose} variant="sheet" labelledBy={titleId}>
@@ -29,7 +26,6 @@ export function ItemEditorSheet({ target, onClose, onSubmit, onRequestDelete }: 
           target={target}
           onClose={onClose}
           onSubmit={onSubmit}
-          onRequestDelete={onRequestDelete}
         />
       )}
     </Modal>
@@ -41,7 +37,6 @@ function ItemForm({
   target,
   onClose,
   onSubmit,
-  onRequestDelete,
 }: Omit<Props, 'target'> & { titleId: string; target: ItemEditorTarget }) {
   const isEdit = target.kind === 'edit';
   const [name, setName] = useState(isEdit ? target.name : '');
@@ -121,17 +116,6 @@ function ItemForm({
           {isEdit ? '保存' : '追加'}
         </button>
       </div>
-      {isEdit && (
-        <button
-          type="button"
-          className="button button--danger-outline"
-          onClick={() => onRequestDelete(target.itemId)}
-          disabled={busy}
-        >
-          <TrashIcon />
-          この持ち物を削除
-        </button>
-      )}
     </form>
   );
 }

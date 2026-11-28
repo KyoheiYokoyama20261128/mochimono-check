@@ -162,6 +162,10 @@
   background: var(--color-surface-pressed);
 }
 
+.icon-button--danger {
+  color: var(--color-danger);
+}
+
 /* ---- 下部固定バー ---- */
 .bottom-bar {
   position: fixed;
@@ -644,7 +648,7 @@
 .edit-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
   min-height: var(--row-min);
   border: 1.5px solid var(--color-border);
