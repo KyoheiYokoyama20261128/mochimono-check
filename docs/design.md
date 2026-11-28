@@ -10,7 +10,8 @@
 - 更新: 2026-11-28 保存データがアプリより新しい形式のときは読み書きせずエラー表示、壊れたデータを読み飛ばしたときは一覧画面で知らせるように変更（3章・5.2）
 - 更新: 2026-11-28 持ち物の削除を、編集シート内のボタンから「行の右端のゴミ箱→確認ダイアログ」に変更（4.1）。アプリアイコンをイラストに変更
 - 更新: 2026-11-28 確認事項 Q15 の回答を反映（第2段階のログインはメールの6桁コード方式、世帯への招待も招待コード入力にする。5.6）
-- 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
+- 更新: 2026-11-28 第2段階の詳細設計（9章）を追加。テーブル・RLS・RPC・Realtime、ドメインの `checkedBy` / `lastResetBy`、保存形式 v2、認証・世帯のサービス、モード切り替え、画面、テスト、実装の順番。Supabase の設定手順を `docs/supabase-setup.md` に分離。1章・3章・4.1・5.3・7章・8章を合わせて更新
+- 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
 
@@ -65,7 +66,12 @@ mochimono-check/
 ├── CLAUDE.md
 ├── README.md
 ├── docs/
-│   └── design.md                 # 本書
+│   ├── design.md                 # 本書
+│   └── supabase-setup.md         # （第2段階）Supabase・GitHub の設定手順（利用者向け）
+├── supabase/                     # （第2段階）`npx supabase init` で作成
+│   ├── config.toml               # ローカル開発・テスト用の設定
+│   ├── migrations/               # テーブル・RLS・関数・Realtime の SQL（9.3〜9.5）。適用済みのファイルは書き換えない
+│   └── tests/                    # pgTAP による RLS・関数のテスト（9.14）
 ├── index.html
 ├── package.json
 ├── tsconfig.json
@@ -76,7 +82,8 @@ mochimono-check/
 │   └── favicon.svg
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml            # main への push で test → build → GitHub Pages
+│       ├── deploy.yml            # main への push で test → build → GitHub Pages（第2段階: Variables を build に渡す）
+│       └── db-test.yml           # （第2段階）supabase/ の変更時に pgTAP を実行
 └── src/
     ├── main.tsx                  # エントリ。composition root を呼んで <App> を描画
     ├── App.tsx                   # ルーティング
@@ -90,6 +97,8 @@ mochimono-check/
     │   │   ├── Item.test.ts
     │   │   ├── ChecklistRepository.ts   # リポジトリのインターフェース
     │   │   └── errors.ts                # DomainError など
+    │   ├── household/                   # （第2段階）Member・MemberId・HouseholdId・InviteCode（9.6）
+    │   ├── account/                     # （第2段階）EmailAddress・OtpCode の検証（9.6）
     │   └── shared/
     │       ├── Clock.ts                 # 現在時刻の抽象（テストで固定できるように）
     │       ├── LocalDate.ts             # 「端末ローカルの日付」を扱う値オブジェクト
@@ -101,21 +110,27 @@ mochimono-check/
     │   ├── ChecklistService.test.ts     # InMemoryRepository を使ったテスト
     │   ├── BackupService.ts             # バックアップの書き出し・読み込み
     │   ├── ChecklistSerializer.ts       # JSON⇔ドメインの変換インターフェース（実装は infrastructure）
-    │   └── BackupService.test.ts
+    │   ├── BackupService.test.ts
+    │   ├── (第2段階) errors.ts / CurrentMemberProvider.ts / ConnectionStatus.ts / SharedSessionController.ts
+    │   ├── (第2段階) auth/              # AuthGateway（interface）・AuthService（9.8）
+    │   └── (第2段階) household/         # HouseholdGateway（interface）・HouseholdService・LocalUploadStateStore（9.8）
     │
     ├── infrastructure/           # インフラ層（外部I/O）
     │   ├── repository/
     │   │   ├── LocalStorageChecklistRepository.ts
     │   │   ├── LocalStorageChecklistRepository.test.ts
     │   │   ├── InMemoryChecklistRepository.ts   # テスト・開発用
-    │   │   └── (第2段階) SupabaseChecklistRepository.ts
+    │   │   └── (第2段階は supabase/ に置く)
     │   ├── serialization/
-    │   │   ├── ChecklistDto.ts          # 保存形式の型（スキーマ v1）
+    │   │   ├── ChecklistDto.ts          # 保存形式の型（スキーマ v1。第2段階で v2、9.7）
     │   │   ├── ChecklistMapper.ts       # DTO ⇔ ドメインの変換（localStorage とバックアップで共用）
     │   │   ├── ChecklistMapper.test.ts
     │   │   └── migrations.ts            # schemaVersion の移行
     │   ├── backup/
     │   │   └── BackupFileGateway.ts     # ファイル保存（共有シート/ダウンロード）・ファイル選択
+    │   ├── (第2段階) supabase/          # config・クライアント・行の型・Mapper・差分・RemoteApi・
+    │   │                                #   SupabaseChecklistRepository・Auth/Household ゲートウェイ（9.9）
+    │   ├── (第2段階) BrowserLifecycle.ts / BrowserConnectionStatus.ts / LocalUploadStateStorage.ts / TextShareGateway.ts
     │   ├── SystemClock.ts
     │   └── UuidGenerator.ts             # crypto.randomUUID()
     │
@@ -140,9 +155,12 @@ mochimono-check/
         │   ├── useChecklists.ts         # 一覧の購読
         │   ├── useChecklist.ts          # 1リストの購読
         │   └── useNow.ts                # 日付変化・アプリ復帰を検知して「今日/昨日」表示を更新
+        ├── (第2段階) shared/            # ログイン・世帯の準備などのゲート画面（9.12）
         ├── ServiceContext.tsx           # サービスを Context で配布
         └── styles/
 ```
+
+第2段階で追加するファイルの一覧は 9.2。
 
 - テストは対象ファイルと同じ場所に `*.test.ts` で置く。
 - `domain/` から `application/` `infrastructure/` `ui/` を import することは禁止（ESLint の `no-restricted-imports` で機械的に縛る）。
@@ -194,6 +212,8 @@ mochimono-check/
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
 
 > 自動リセットを廃止したため、判定系メソッド（`isItemChecked` / `isReady` 等）は `now` を必要としない。
+
+> 第2段階で `toggleItem(itemId, now, by)` / `reset(now, by)` に操作者を足し、`lastChecked()` / `lastReset()` / `checkOf()` を追加する（9.6）。
 
 #### `Item`（エンティティ）
 
@@ -347,13 +367,14 @@ export class NewerDataVersionError extends Error {}
 
 ### 設計上のポイント
 - **最初から `Promise` を返す**。localStorage は同期APIだが、Supabase は非同期。今から非同期にしておけば、差し替え時に UI・アプリケーション層を書き換えずに済む。
-- **集約単位で保存**（`save(checklist)`）。第1段階はリスト全体を JSON で書き込むだけ。第2段階の Supabase 実装では、内部で `updatedAt` を比較して変更のあった行（リスト行・持ち物行）だけを upsert する。インターフェースは変えない。
+- **集約単位で保存**（`save(checklist)`）。第1段階はリスト全体を JSON で書き込むだけ。第2段階の Supabase 実装では、内部で前回読んだ内容と比較して変更のあった行（リスト行・持ち物行）だけを書き込む（9.9 `checklistDiff`）。インターフェースは変えない。
 - **`subscribe` を第1段階から用意**しておく。UI は「保存したら自分で再取得」ではなく「通知を受けたら再取得」で作る。これで共有時に相手の消し込みが自然に反映される。
 - **読み込みの異常はリポジトリが型で伝える**。新しい形式のデータは `NewerDataVersionError`（読み書きとも拒否）、読み飛ばした壊れたデータは `takeSkippedDataReport()`。`ChecklistService` が同名のメソッドで中継し、UI はそれを見て文言を出す（5.2）。
 - 実装:
   - `LocalStorageChecklistRepository`: キー `mochimono-check:v1` に全リストを1つの JSON として保存（5章）。読み込み時にマイグレーションを適用。`replaceAll` は1キーへの1回の書き込みなので原子的。
   - `InMemoryChecklistRepository`: テスト用。Map で保持。
-  - `SupabaseChecklistRepository`（第2段階）: テーブル `checklists` / `items`、Row Level Security で「同じ世帯のユーザーのみ」読み書き可能にする。`replaceAll` は世帯内データの置き換え（初回移行用）。
+  - `SupabaseChecklistRepository`（第2段階、9.9）: テーブル `checklists` / `items`、Row Level Security で「同じ世帯のユーザーのみ」読み書き可能にする。`save` は前回読んだ内容との差分を RPC `save_checklist` で1トランザクションに保存する。`replaceAll` は世帯内データの置き換え（バックアップ復元、RPC `replace_all_checklists`）。ローカルのリストの初回移行は全置き換えではなく追加（`import_checklists`、9.11）。
+  - 第2段階の実装は `OfflineError` / `RemoteServiceError`（`application/errors.ts`）も投げる（9.8）。
 
 ---
 
@@ -371,6 +392,9 @@ export class NewerDataVersionError extends Error {}
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
 | D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）を入力 |
 | D3 | 確認ダイアログ | （各画面上） | 削除・リセット・復元の確認 |
+| S6 | 招待コード（第2段階） | `#/settings/invite` | 招待コードの発行・表示・共有（9.12） |
+| A1, A2, H1〜H3, M1, E1 | ログイン・世帯の準備など（第2段階） | （ルーターの外のゲート） | 9.12 |
+| D4 | 表示名の変更シート（第2段階） | （S5上のシート） | 9.12 |
 
 ### 4.2 画面遷移
 
@@ -506,17 +530,22 @@ export interface ItemDtoV1 {
 - バックアップ読み込み時は**1件でも不正なら全体を拒否**し、何も変更しない（中途半端な復元を避ける）。
 - `sortOrder` は 1000 刻みで採番し、移動時は前後の中間値を入れる。間隔が詰まったら（差が 1 未満）リスト内で振り直す。
 
-### 5.3 Supabase（第2段階・参考）
+### 5.3 Supabase（第2段階）
+
+概要。確定した定義（制約・RLS・関数）は 9.3〜9.5。
 
 ```
-households       (id uuid pk, created_at)
-household_members(household_id fk, user_id fk → auth.users, pk(household_id, user_id))
-checklists       (id uuid pk, household_id fk, name text,
-                  last_reset_at timestamptz null, last_reset_by uuid null,
-                  created_at, updated_at)
-items            (id uuid pk, checklist_id fk, name text, quantity int, sort_order double precision,
-                  checked_at timestamptz null, checked_by uuid null,
-                  created_at, updated_at)
+households         (id uuid pk, created_by → auth.users, created_at)
+household_members  (id uuid pk, household_id fk, user_id fk → auth.users unique, display_name text,
+                    created_at, updated_at)
+household_invites  (code text pk, household_id fk, created_by → household_members, created_at,
+                    expires_at, used_at null, used_by null)
+checklists         (id uuid pk, household_id fk, name text,
+                    last_reset_at timestamptz null, last_reset_by → household_members null,
+                    created_at, updated_at)
+items              (id uuid pk, household_id, checklist_id fk, name text, quantity int, sort_order double precision,
+                    checked_at timestamptz null, checked_by → household_members null,
+                    created_at, updated_at)
 ```
 
 - 第1段階のJSONとフィールドが1対1対応するので、バックアップファイルからのアップロード（移行）も Mapper だけで済む。
@@ -530,7 +559,7 @@ items            (id uuid pk, checklist_id fk, name text, quantity int, sort_ord
 
 第1段階は1人で使うため記録しない。第2段階で次のように拡張する。
 
-- **データ**: `schemaVersion: 2` で `Item.checkedBy: MemberId | null`、`Checklist.lastResetBy: MemberId | null` を追加。v1 → v2 の移行では両方 `null`（「不明」扱い）。
+- **データ**: `schemaVersion: 2` で `Item.checkedBy: MemberId | null`、`Checklist.lastResetBy: MemberId | null` を追加。v1 → v2 の移行では両方 `null`（「不明」扱い）。詳細は 9.6・9.7。
 - **ドメイン**:
   - `Member`（値オブジェクト: `id`, `displayName` 例「パパ」「ママ」）を追加。
   - `toggleItem(itemId, now, by: MemberId)` / `reset(now, by: MemberId)` のように操作者を引数で受け取る（`now` と同じく外から注入）。チェックを外したときは `checkedBy = null`。
@@ -659,6 +688,8 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 
 ステップ 5 で早めに「タップで消し込める」体験を作り、実機で触り心地を確認してから編集系を作る。
 
+第2段階の実装の順番は 9.16。
+
 ---
 
 ## 8. 設計上の判断と、迷った点・確認したい点
@@ -690,6 +721,21 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 第2段階はオンライン前提・世帯単位で全リスト共有・後勝ち | Q8〜Q10。送信待ちキューや論理削除が不要になり、設計が軽い | オフライン同期、リストごとの共有設定、項目単位のマージ |
 | 第2段階のログインはメールの6桁コード、招待は招待コード入力 | Q15。iPhone ではメール内のリンクが Safari 本体で開き、ホーム画面版にログイン状態が渡らないため。コード入力ならアプリ内で完結する（5.6） | マジックリンク、Apple でサインイン |
 | 複製は将来機能として、ID採番を外から渡す `duplicate` を想定 | Q11。データ形式の変更なしで追加できる | テンプレートを別エンティティとして持つ |
+| 共有モードは環境変数（`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`）があるときだけ（9.10） | テスト・開発・未設定のビルドは第1段階のまま動く。第2段階を少しずつ main に入れられる | 設定画面で切り替える、ブランチを分ける |
+| 保存は前回読んだ内容との差分を RPC `save_checklist` で1トランザクション（9.4, 9.9） | 行単位の後勝ちを守る（相手が同時にチェックした別の持ち物を古い値で上書きしない）。リスト行と持ち物が中途半端に保存されない | 集約全体を毎回 upsert（相手の変更を消す）、行ごとに別々の API 呼び出し |
+| 相手が削除したリストへの保存はエラー（復活させない）、削除した持ち物へのチェックは復活を許す | リストが持ち物1つだけで復活するのは不自然。持ち物は最後の操作が勝つ（後勝ち）で十分 | どちらも復活／どちらもエラー |
+| データの書き込み RPC は `SECURITY INVOKER`、世帯管理だけ `SECURITY DEFINER` | RLS を常に効かせ、手書きの権限チェックを最小にする。招待の検証・メンバー追加だけは RLS を越える必要がある | 全部 DEFINER で関数内で権限チェック |
+| `items` にも `household_id`、整合は複合外部キーで保証 | RLS と Realtime のフィルタを結合なしで書ける | RLS で checklists と結合 |
+| `checked_by` / `last_reset_by` は `household_members.id` への複合外部キー（消えたら null） | 他の世帯のメンバーを指せない。メンバーを消しても記録は「不明」として残る | `auth.users.id` を直接持つ |
+| Realtime は「どのリストが変わったか」だけ使って取り直す | payload の形式差や RLS 下の DELETE の制約に左右されない。UI の作り（通知→再取得）を変えない | payload を直接キャッシュに反映 |
+| 復帰・再接続・オンライン復帰で全部取り直す | iPhone はバックグラウンドで WebSocket が止まり、その間の通知が失われる | 取り直さない（相手の変更が見えないまま） |
+| 楽観的更新はしない | オンライン前提。失敗時に表示と保存内容がずれない。体感は実機で確認（Q16） | タップ直後に表示を変え、失敗したら戻す |
+| オフライン時は直前に読み込んだ内容を表示し、変更はエラー | 5.3 の「読み取りのみ続けてよい」を、リポジトリのキャッシュで UI を変えずに実現 | エラー画面にする |
+| 招待コードは31種の英数字6文字・最新1つだけ有効・失敗は1時間10回まで | 口頭や LINE で伝えやすく、読み間違えやすい文字（0/O, 1/I/L）がない。総当たりを防ぐ | 長いランダム文字列、リンク |
+| 「共有に移す」は追加（同じ ID は飛ばす）で、ローカルは消さない | 何度押しても安全。Safari 本体とホーム画面版の両方から移せる。失敗しても元データが残る | 全置き換え、移したらローカルを消す |
+| 自分ひとり・リスト0件の世帯からは招待で移れる | 間違えて「新しく世帯を作る」を押した人を救う。データを失う心配がない場合に限る | 退出機能を作る、移れない |
+| ログアウトはこの端末だけ | 1台でログアウトしても他の端末（相手ではなく自分の別端末）は使い続けられる | 全端末からログアウト |
+| anon key は GitHub の Variables（Secrets ではない） | 公開してよい鍵で、どのみちビルドした JS に入る。守りは RLS | Secrets（意味がなく、ログで値が見えないだけ） |
 
 ### 8.2 迷った点・確認したい点
 
@@ -711,5 +757,1181 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q12. タイムゾーン** → **端末のタイムゾーン**で「今日／昨日」を判定。
 - **Q15. ログイン方法（第2段階）** → **メールに届く6桁のコードを入力する方式**（Supabase のメール OTP）。iPhone のホーム画面版でもアプリ内で完結し、次回以降の起動ではログイン不要。世帯への招待も同じ理由で招待コード入力にする（5.6）。
 
-#### 未回答
-- なし（第2段階の詳細は着手時に改めて確認する）
+#### 未回答（第2段階の実機確認のあとで決める）
+- **Q16. チェックの反応の速さ** → 第2段階はサーバーの応答を待ってから表示を変える（9.13）。1タップあたり往復2回（最新の取得＋保存）で、0.2〜0.5秒程度を見込む。実機で遅く感じたら、楽観的更新（タップ直後に表示を変え、失敗したら戻してエラー表示）を入れるか決めたい。
+- **Q17. 世帯からの退出・メンバーの削除** → 第2段階では画面を作らない予定（9.17。必要なら Supabase の管理画面で行を消す）。夫婦2人の利用で困る場面がありそうなら、退出ボタンを追加するか決めたい。
+
+---
+
+## 9. 第2段階の詳細設計（夫婦共有・Supabase）
+
+この章は第2段階（世帯での共有）を実装するための詳細設計。決定済みの方針（5.3〜5.6）はそのまま守り、実装に必要なテーブル・関数・クラス・画面をここで確定する。利用者が行う Supabase 側の設定手順は [`docs/supabase-setup.md`](./supabase-setup.md) にまとめる。
+
+### 9.1 方針のまとめ
+
+決定済み（変更しない）:
+- オンライン前提。Supabase のデータを正とし、送信待ちキュー・論理削除は持たない（5.3）
+- 世帯（household）単位で全リストを共有。競合は行単位の後勝ち（5.3）
+- 誰がチェック／リセットしたか（`checkedBy` / `lastResetBy`）を記録・表示。操作者は `now` と同じく引数で注入（5.4）
+- ログインはメールの6桁コード（Supabase Auth のメール OTP）、招待は招待コード（24時間・1回限り）（5.6）
+- 第1段階のローカルのリストを世帯に移せる（5.6）。複製（5.5）は第2段階でも作らない
+
+この章で新たに決めたこと（理由は 8.1）:
+1. **モードは環境変数で決まる**。`VITE_SUPABASE_URL` と `VITE_SUPABASE_ANON_KEY` がビルド時に両方あれば「共有モード」、どちらもなければ今までどおりの「ローカルモード」（9.10）
+2. **保存は差分だけを RPC `save_checklist` で1トランザクションにまとめて送る**。前回読み込んだ内容と比べて変わった行だけを書くので、相手が同時に触った別の持ち物を古い値で上書きしない（9.4）
+3. **持ち物の書き込み・全置き換え・取り込みの RPC は `SECURITY INVOKER`**（RLS がそのまま効く）。RLS を越える必要がある世帯管理（作成・招待・参加）だけ `SECURITY DEFINER`（9.4）
+4. **`items` にも `household_id` を持たせる**。RLS と Realtime のフィルタを結合なしで書くため。複合外部キーで「持ち物の世帯 = リストの世帯」を保証する（9.3）
+5. **Realtime の通知は「どのリストが変わったか」だけに使い、内容は取り直す**（9.5）
+6. 招待コードは紛らわしい文字を除いた31種の英数字6文字（表示は `K7Q-4MZ`）。発行すると同じ世帯の未使用コードは無効になる（最新の1つだけ有効）。参加の失敗は1時間に10回まで（9.4）
+7. 表示名は1〜10文字。設定画面から変更できる
+8. 「この端末のリストを共有に移す」は**追加**（同じ ID のリストがすでにあれば飛ばす）。何度実行しても安全で、ローカルのデータは成功後も消さない（9.11）
+9. 間違えて自分で世帯を作ってしまった人は、その世帯が「自分ひとり・リスト0件」なら招待コードで別の世帯に移れる（9.4 `join_household`）
+10. オフラインのときは、リポジトリが直前に読み込んだ内容を返して表示を続ける（変更は `OfflineError`）（9.13）
+11. ログアウトはこの端末だけ（`signOut({ scope: 'local' })`）。他の端末のログインは切らない
+
+### 9.2 追加・変更するファイル
+
+1章のディレクトリ構成に「（第2段階）」として追記した。まとめると:
+
+```
+supabase/
+├── config.toml                          # `npx supabase init` で作成。ローカル開発・テスト用（9.14）
+├── migrations/
+│   ├── 20261128000100_households.sql    # 世帯・メンバー・招待・参加試行、private スキーマと補助関数
+│   ├── 20261128000200_checklists.sql    # checklists / items、RLS
+│   ├── 20261128000300_functions.sql     # RPC
+│   └── 20261128000400_realtime.sql      # Realtime の publication 登録
+└── tests/
+    ├── 01_rls.test.sql                  # pgTAP（9.14）
+    ├── 02_household.test.sql
+    ├── 03_save_checklist.test.sql
+    └── 04_replace_import.test.sql
+
+src/
+├── domain/
+│   ├── household/Member.ts (+test)      # MemberId, HouseholdId, Member, normalizeDisplayName
+│   ├── household/InviteCode.ts (+test)  # parseInviteCode, formatInviteCode
+│   ├── account/EmailAddress.ts (+test)  # parseEmailAddress
+│   └── account/OtpCode.ts (+test)       # parseOtpCode
+├── application/
+│   ├── errors.ts                        # UserFacingError, OfflineError, RemoteServiceError
+│   ├── CurrentMemberProvider.ts
+│   ├── ConnectionStatus.ts              # ConnectionStatusSource（interface）
+│   ├── auth/AuthGateway.ts              # interface・AuthState
+│   ├── auth/AuthService.ts (+test)
+│   ├── auth/errors.ts
+│   ├── household/HouseholdGateway.ts    # interface・Membership・Invite
+│   ├── household/HouseholdService.ts (+test)
+│   ├── household/LocalUploadStateStore.ts # interface
+│   ├── household/errors.ts
+│   └── SharedSessionController.ts (+test)
+├── infrastructure/
+│   ├── supabase/
+│   │   ├── config.ts (+test)            # readSupabaseConfig
+│   │   ├── supabaseClient.ts            # createSupabaseClient
+│   │   ├── rows.ts                      # 行の型
+│   │   ├── SupabaseRowMapper.ts (+test)
+│   │   ├── checklistDiff.ts (+test)
+│   │   ├── errors.ts (+test)            # RemoteCallError と変換
+│   │   ├── ChecklistRemoteApi.ts        # interface（リポジトリが使う通信部分）
+│   │   ├── SupabaseChecklistRemoteApi.ts
+│   │   ├── SupabaseChecklistRepository.ts (+test)
+│   │   ├── SupabaseAuthGateway.ts (+test)
+│   │   └── SupabaseHouseholdGateway.ts (+test)
+│   ├── BrowserLifecycle.ts              # 復帰・オンライン復帰の通知
+│   ├── BrowserConnectionStatus.ts
+│   ├── LocalUploadStateStorage.ts (+test)
+│   └── TextShareGateway.ts              # 招待コードのコピー・共有
+├── testing/
+│   ├── FakeChecklistRemoteApi.ts
+│   ├── FakeAuthGateway.ts
+│   └── FakeHouseholdGateway.ts
+└── ui/
+    ├── shared/                          # 共有モードの入口（ルーターの外）
+    │   ├── SharedAppGate.tsx
+    │   ├── LoginEmailPage.tsx           # A1
+    │   ├── LoginCodePage.tsx            # A2
+    │   ├── HouseholdChoicePage.tsx      # H1
+    │   ├── CreateHouseholdPage.tsx      # H2
+    │   ├── JoinHouseholdPage.tsx        # H3
+    │   ├── LocalUploadPrompt.tsx        # M1
+    │   └── SharedStartupError.tsx
+    ├── pages/InvitePage.tsx             # S6
+    ├── components/LastResetLabel.tsx
+    ├── components/ConnectionBanner.tsx
+    ├── components/DisplayNameSheet.tsx  # D4
+    ├── format/formatCheckCaption.ts (+test)
+    └── hooks/useMemberNames.ts / useConnectionStatus.ts
+```
+
+変更する既存ファイル: `Item.ts` `Checklist.ts`（+テスト）、`validation.ts`、`ChecklistDto.ts` `ChecklistMapper.ts` `migrations.ts`（+テスト）、`ChecklistService.ts`（+テスト）、`composition.ts`（+テスト）、`main.tsx` `App.tsx`、`ItemRow.tsx` `ChecklistPage.tsx` `ListIndexPage.tsx` `AppSettingsPage.tsx`、`errorMessage.ts`（+テスト）、`.github/workflows/deploy.yml`、`.gitignore`（`.env*.local` を追加）、`package.json`（`@supabase/supabase-js` 2系を追加）。
+
+### 9.3 データベース（テーブル・インデックス・RLS）
+
+5.3 の概要を確定版にしたもの。SQL は `supabase/migrations/` に置き、ファイル名の順に適用する。**一度適用したマイグレーションファイルは書き換えず、変更は新しいファイルで足す**。
+
+#### 決めごと
+- **ID**: `checklists.id` / `items.id` はアプリ（`crypto.randomUUID()`）が採番するので `default` を付けない。`households` / `household_members` はサーバーで `gen_random_uuid()`。
+- **`updated_at`**: `checklists` / `items` の `created_at` / `updated_at` はドメインの値（端末の時計）をそのまま保存し、トリガーで上書きしない。集約の一部として往復させる値であり、競合は「後から届いた書き込みが勝つ」で決まるので時刻の比較には使わない（端末の時計のずれは 6.1 のルールで吸収済み）。サーバー側で管理する `household_members.updated_at` は RPC の中で `now()` を入れる。
+- **業務ルールの二重チェック**: 名前の長さ・数量の範囲などは CHECK 制約にも書く（ドメインで検証済みだが、壊れたデータを入れない最後の砦）。文字数は Postgres の `char_length`（コードポイント数）で、JS 側の `[...s].length` と一致する。
+- **`MemberId` は `household_members.id`**（`auth.users.id` ではない）。`checked_by` / `last_reset_by` は「同じ世帯のメンバー」への複合外部キーにし、メンバー行が消えたら `null`（「不明」扱いで日時のみ表示）にする（`on delete set null (列)` は Postgres 15 以上。Supabase は対応済み）。
+- 1人のユーザーが属せる世帯は1つ（`household_members.user_id` が unique）。
+
+#### `supabase/migrations/20261128000100_households.sql`
+
+```sql
+create extension if not exists pgcrypto with schema extensions;
+
+-- RLS から呼ぶ補助関数を置く。Data API（PostgREST）には公開しない
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated;
+
+create table public.households (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table public.household_members (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households (id) on delete cascade,
+  user_id uuid not null unique references auth.users (id) on delete cascade,
+  display_name text not null check (char_length(display_name) between 1 and 10),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (household_id, id)                       -- 複合外部キーの参照先
+);
+create index household_members_household_id_idx on public.household_members (household_id);
+
+create table public.household_invites (
+  code text primary key check (code ~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$'),
+  household_id uuid not null references public.households (id) on delete cascade,
+  created_by uuid not null references public.household_members (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  used_by uuid references public.household_members (id) on delete set null
+);
+create index household_invites_household_id_idx on public.household_invites (household_id);
+
+-- 招待コードの総当たり対策（失敗した試行だけ記録する）
+create table public.household_join_attempts (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  attempted_at timestamptz not null default now()
+);
+create index household_join_attempts_user_idx on public.household_join_attempts (user_id, attempted_at);
+
+-- 自分の世帯 ID（属していなければ null）。SECURITY DEFINER なので household_members の RLS を通らず、
+-- household_members のポリシーから呼んでも再帰しない
+create function private.my_household_id() returns uuid
+language sql stable security definer set search_path = ''
+as $$ select household_id from public.household_members where user_id = auth.uid() $$;
+
+-- 表示名の前後の空白（全角空白を含む）を除き、1〜10文字でなければエラー
+create function private.normalize_display_name(p_name text) returns text
+language plpgsql immutable set search_path = ''
+as $$
+declare v text := regexp_replace(coalesce(p_name, ''), '^[[:space:]　]+|[[:space:]　]+$', '', 'g');
+begin
+  if char_length(v) < 1 or char_length(v) > 10 then
+    raise exception using errcode = 'P0001', message = 'invalid_display_name';
+  end if;
+  return v;
+end $$;
+
+-- 世帯のメンバーでなければ null（バックアップ復元で他の世帯のメンバー ID が来たときなど）
+create function private.member_or_null(p_household_id uuid, p_member_id uuid) returns uuid
+language sql stable security invoker set search_path = ''
+as $$ select id from public.household_members where household_id = p_household_id and id = p_member_id $$;
+
+revoke all on function private.my_household_id(), private.normalize_display_name(text),
+  private.member_or_null(uuid, uuid) from public;
+grant execute on function private.my_household_id(), private.member_or_null(uuid, uuid) to authenticated;
+
+alter table public.households enable row level security;
+alter table public.household_members enable row level security;
+alter table public.household_invites enable row level security;        -- ポリシーなし = 直接は読み書き不可
+alter table public.household_join_attempts enable row level security;  -- 同上
+
+create policy households_select on public.households
+  for select to authenticated using (id = (select private.my_household_id()));
+create policy household_members_select on public.household_members
+  for select to authenticated using (household_id = (select private.my_household_id()));
+
+-- 書き込みは RPC だけ。Supabase の既定の権限（anon / authenticated に全権限）を絞る
+revoke all on table public.households, public.household_members,
+  public.household_invites, public.household_join_attempts from anon, authenticated;
+grant select on table public.households, public.household_members to authenticated;
+```
+
+#### `supabase/migrations/20261128000200_checklists.sql`
+
+```sql
+create table public.checklists (
+  id uuid primary key,
+  household_id uuid not null references public.households (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 30),
+  last_reset_at timestamptz,
+  last_reset_by uuid,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  unique (household_id, id),
+  foreign key (household_id, last_reset_by)
+    references public.household_members (household_id, id) on delete set null (last_reset_by),
+  check (last_reset_by is null or last_reset_at is not null)
+);
+create index checklists_household_created_idx on public.checklists (household_id, created_at, id);
+
+create table public.items (
+  id uuid primary key,
+  household_id uuid not null,
+  checklist_id uuid not null,
+  name text not null check (char_length(name) between 1 and 30),
+  quantity integer not null check (quantity between 1 and 99),
+  sort_order double precision not null
+    check (sort_order > '-Infinity'::float8 and sort_order < 'Infinity'::float8), -- NaN も除外される
+  checked_at timestamptz,
+  checked_by uuid,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  -- 持ち物の世帯 = リストの世帯 を保証する
+  foreign key (household_id, checklist_id)
+    references public.checklists (household_id, id) on delete cascade,
+  foreign key (household_id, checked_by)
+    references public.household_members (household_id, id) on delete set null (checked_by),
+  check (checked_by is null or checked_at is not null)
+);
+create index items_checklist_id_idx on public.items (checklist_id);
+create index items_household_id_idx on public.items (household_id);
+
+alter table public.checklists enable row level security;
+alter table public.items enable row level security;
+
+create policy checklists_select on public.checklists for select to authenticated
+  using (household_id = (select private.my_household_id()));
+create policy checklists_insert on public.checklists for insert to authenticated
+  with check (household_id = (select private.my_household_id()));
+create policy checklists_update on public.checklists for update to authenticated
+  using (household_id = (select private.my_household_id()))
+  with check (household_id = (select private.my_household_id()));
+create policy checklists_delete on public.checklists for delete to authenticated
+  using (household_id = (select private.my_household_id()));
+
+create policy items_select on public.items for select to authenticated
+  using (household_id = (select private.my_household_id()));
+create policy items_insert on public.items for insert to authenticated
+  with check (household_id = (select private.my_household_id()));
+create policy items_update on public.items for update to authenticated
+  using (household_id = (select private.my_household_id()))
+  with check (household_id = (select private.my_household_id()));
+create policy items_delete on public.items for delete to authenticated
+  using (household_id = (select private.my_household_id()));
+
+revoke all on table public.checklists, public.items from anon, authenticated;
+grant select, insert, update, delete on table public.checklists, public.items to authenticated;
+```
+
+- 読み込み（`select`）とリストの削除（`delete`）は Data API から直接、RLS の下で行う。作成・更新・全置き換え・取り込みは 9.4 の RPC で行う（INVOKER なので同じ RLS が効く）。
+- `(select private.my_household_id())` と括弧で囲むのは、行ごとではなく1回だけ評価させるため（Supabase 推奨の書き方）。
+
+### 9.4 RPC（関数）と原子性
+
+#### エラーの約束
+- 業務上のエラーは `raise exception using errcode = 'P0001', message = '<コード>'` で返す。クライアント（`infrastructure/supabase/errors.ts`）は `message` を見て型付きのエラーに変える。
+  - `not_authenticated` / `not_in_household` / `already_in_household` / `invalid_display_name` / `household_full` / `checklist_not_found` / `invalid_payload`
+- 例外を出すとトランザクションごと巻き戻るため、**記録を残したい失敗（招待コード違い）は例外にせず結果の JSON で返す**（`join_household`）。
+- 引数・戻り値の JSON のキーは列名と同じスネークケース。日時は ISO 8601 文字列。
+
+#### 原子性の考え方
+- RPC 1回 = 1トランザクション（PostgREST が関数呼び出しをトランザクションで包む）。途中で例外になれば全部巻き戻る。
+- リストの保存は「リスト行＋変わった持ち物の upsert＋消した持ち物の delete」を `save_checklist` 1回で行う。持ち物だけ保存されてリスト行が古い、のような中途半端な状態にならない。
+- 全置き換え（バックアップ復元）は `replace_all_checklists` 1回で「世帯の全リスト削除→全部挿入」。失敗したら元のまま（3章 `replaceAll` の約束どおり）。
+- リストの削除は Data API の `delete` 1文（持ち物は外部キーの `on delete cascade`）で原子的。
+- 世帯の作成・参加は「世帯行＋メンバー行」「メンバー行＋招待の使用済み化」を1関数で行う。同時に2回押されても `household_members.user_id` の unique 制約で2つ目は失敗する。
+
+#### `supabase/migrations/20261128000300_functions.sql`
+
+```sql
+-- ===== 世帯の管理（SECURITY DEFINER: RLS を越えて招待を検証・メンバーを追加するため） =====
+
+create function public.create_household(p_display_name text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := private.normalize_display_name(p_display_name);
+  v_household uuid;
+  v_member uuid;
+begin
+  if v_uid is null then raise exception using errcode = 'P0001', message = 'not_authenticated'; end if;
+  if exists (select 1 from public.household_members where user_id = v_uid) then
+    raise exception using errcode = 'P0001', message = 'already_in_household';
+  end if;
+  insert into public.households (created_by) values (v_uid) returning id into v_household;
+  insert into public.household_members (household_id, user_id, display_name)
+    values (v_household, v_uid, v_name) returning id into v_member;
+  return jsonb_build_object('household_id', v_household, 'member_id', v_member, 'display_name', v_name);
+end $$;
+
+-- 招待コードを発行する。同じ世帯の未使用コードは無効にし（最新の1つだけ有効）、古い記録も掃除する
+create function public.create_invite() returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; -- 0 O 1 I L を除く31文字
+  v_member public.household_members;
+  v_expires timestamptz := now() + interval '24 hours';
+  v_bytes bytea;
+  v_code text;
+begin
+  select * into v_member from public.household_members where user_id = auth.uid();
+  if not found then raise exception using errcode = 'P0001', message = 'not_in_household'; end if;
+  delete from public.household_invites where household_id = v_member.household_id and used_at is null;
+  delete from public.household_invites where expires_at < now() - interval '7 days';
+  loop
+    v_bytes := extensions.gen_random_bytes(6);
+    v_code := '';
+    for i in 0..5 loop
+      v_code := v_code || substr(v_alphabet, (get_byte(v_bytes, i) % 31) + 1, 1);
+    end loop;
+    begin
+      insert into public.household_invites (code, household_id, created_by, expires_at)
+        values (v_code, v_member.household_id, v_member.id, v_expires);
+      exit;
+    exception when unique_violation then
+      -- まれな衝突。作り直す
+    end;
+  end loop;
+  return jsonb_build_object('code', v_code, 'expires_at', v_expires);
+end $$;
+
+-- 招待コードで参加する。戻り値の status: 'joined' | 'invalid_invite' | 'too_many_attempts'
+create function public.join_household(p_code text, p_display_name text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := private.normalize_display_name(p_display_name);
+  v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g'));
+  v_invite public.household_invites;
+  v_current public.household_members;
+  v_member uuid;
+begin
+  if v_uid is null then raise exception using errcode = 'P0001', message = 'not_authenticated'; end if;
+  delete from public.household_join_attempts where attempted_at < now() - interval '1 day';
+  if (select count(*) from public.household_join_attempts
+      where user_id = v_uid and attempted_at > now() - interval '1 hour') >= 10 then
+    return jsonb_build_object('status', 'too_many_attempts');
+  end if;
+
+  select * into v_invite from public.household_invites
+    where code = v_code and used_at is null and expires_at > now()
+    for update;
+  if not found then
+    insert into public.household_join_attempts (user_id) values (v_uid);
+    return jsonb_build_object('status', 'invalid_invite');     -- 例外にしない（試行の記録を残すため）
+  end if;
+
+  select * into v_current from public.household_members where user_id = v_uid;
+  if found then
+    if v_current.household_id = v_invite.household_id then
+      return jsonb_build_object('status', 'joined', 'household_id', v_current.household_id,
+        'member_id', v_current.id, 'display_name', v_current.display_name);
+    end if;
+    -- 間違えて自分で世帯を作った場合の救済: 自分ひとり・リスト0件の世帯なら消して参加し直せる
+    if exists (select 1 from public.household_members where household_id = v_current.household_id and id <> v_current.id)
+       or exists (select 1 from public.checklists where household_id = v_current.household_id) then
+      raise exception using errcode = 'P0001', message = 'already_in_household';
+    end if;
+    delete from public.households where id = v_current.household_id;  -- メンバー行も cascade で消える
+  end if;
+
+  if (select count(*) from public.household_members where household_id = v_invite.household_id) >= 10 then
+    raise exception using errcode = 'P0001', message = 'household_full';
+  end if;
+  insert into public.household_members (household_id, user_id, display_name)
+    values (v_invite.household_id, v_uid, v_name) returning id into v_member;
+  update public.household_invites set used_at = now(), used_by = v_member where code = v_invite.code;
+  return jsonb_build_object('status', 'joined', 'household_id', v_invite.household_id,
+    'member_id', v_member, 'display_name', v_name);
+end $$;
+
+create function public.update_my_display_name(p_display_name text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_name text := private.normalize_display_name(p_display_name);
+  v_member uuid;
+begin
+  update public.household_members set display_name = v_name, updated_at = now()
+    where user_id = auth.uid() returning id into v_member;
+  if v_member is null then raise exception using errcode = 'P0001', message = 'not_in_household'; end if;
+  return jsonb_build_object('member_id', v_member, 'display_name', v_name);
+end $$;
+
+-- ===== 読み取り（SECURITY INVOKER: RLS の範囲で読む） =====
+
+-- 自分の所属。属していなければ null
+create function public.get_my_membership() returns jsonb
+language sql stable security invoker set search_path = ''
+as $$
+  select jsonb_build_object('household_id', m.household_id, 'member_id', m.id, 'display_name', m.display_name)
+  from public.household_members m where m.user_id = auth.uid()
+$$;
+
+create function public.list_household_members()
+returns table (member_id uuid, display_name text, joined_at timestamptz)
+language sql stable security invoker set search_path = ''
+as $$
+  select m.id, m.display_name, m.created_at from public.household_members m
+  where m.household_id = (select private.my_household_id())
+  order by m.created_at, m.id
+$$;
+
+-- ===== リストの書き込み（SECURITY INVOKER: checklists / items の RLS がそのまま効く） =====
+
+-- 1リスト分の変更を1トランザクションで保存する。
+-- p_mode: 'upsert'（新しいリスト。再送されても重複しない）| 'update'（リスト行も変わった）| 'items_only'（持ち物だけ）
+-- p_checklist: {id, name, last_reset_at, last_reset_by, created_at, updated_at}（items_only でも id は必須）
+-- p_upsert_items: 追加・変更した持ち物 [{id, name, quantity, sort_order, checked_at, checked_by, created_at, updated_at}]
+-- p_delete_item_ids: 削除した持ち物の ID
+create function public.save_checklist(
+  p_mode text, p_checklist jsonb, p_upsert_items jsonb, p_delete_item_ids uuid[]
+) returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  v_household uuid := (select private.my_household_id());
+  v_id uuid := (p_checklist ->> 'id')::uuid;
+begin
+  if v_household is null then raise exception using errcode = 'P0001', message = 'not_in_household'; end if;
+  if v_id is null then raise exception using errcode = 'P0001', message = 'invalid_payload'; end if;
+
+  if p_mode = 'upsert' then
+    insert into public.checklists (id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at)
+      select v_id, v_household, r.name, r.last_reset_at,
+             private.member_or_null(v_household, r.last_reset_by), r.created_at, r.updated_at
+      from jsonb_populate_record(null::public.checklists, p_checklist) r
+    on conflict (id) do update set
+      name = excluded.name, last_reset_at = excluded.last_reset_at,
+      last_reset_by = excluded.last_reset_by, updated_at = excluded.updated_at;
+  elsif p_mode = 'update' then
+    update public.checklists c set
+      name = r.name, last_reset_at = r.last_reset_at,
+      last_reset_by = private.member_or_null(v_household, r.last_reset_by), updated_at = r.updated_at
+    from jsonb_populate_record(null::public.checklists, p_checklist) r
+    where c.id = v_id;
+    -- 相手が削除していた（または見えない）。復活させない
+    if not found then raise exception using errcode = 'P0001', message = 'checklist_not_found'; end if;
+  elsif p_mode = 'items_only' then
+    perform 1 from public.checklists where id = v_id for update;
+    if not found then raise exception using errcode = 'P0001', message = 'checklist_not_found'; end if;
+  else
+    raise exception using errcode = 'P0001', message = 'invalid_payload';
+  end if;
+
+  delete from public.items where checklist_id = v_id and id = any (coalesce(p_delete_item_ids, '{}'));
+
+  insert into public.items (id, household_id, checklist_id, name, quantity, sort_order,
+                            checked_at, checked_by, created_at, updated_at)
+    select r.id, v_household, v_id, r.name, r.quantity, r.sort_order,
+           r.checked_at, private.member_or_null(v_household, r.checked_by), r.created_at, r.updated_at
+    from jsonb_populate_recordset(null::public.items, coalesce(p_upsert_items, '[]'::jsonb)) r
+  on conflict (id) do update set
+    name = excluded.name, quantity = excluded.quantity, sort_order = excluded.sort_order,
+    checked_at = excluded.checked_at, checked_by = excluded.checked_by, updated_at = excluded.updated_at
+    where public.items.checklist_id = excluded.checklist_id;
+end $$;
+
+-- 世帯の全リストを置き換える（バックアップ復元）。p_checklists: [{...リスト行, items: [...持ち物行]}]
+create function public.replace_all_checklists(p_checklists jsonb) returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare v_household uuid := (select private.my_household_id());
+begin
+  if v_household is null then raise exception using errcode = 'P0001', message = 'not_in_household'; end if;
+  if jsonb_typeof(p_checklists) is distinct from 'array' then
+    raise exception using errcode = 'P0001', message = 'invalid_payload';
+  end if;
+  delete from public.checklists where household_id = v_household;   -- 持ち物は cascade
+  insert into public.checklists (id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at)
+    select r.id, v_household, r.name, r.last_reset_at,
+           private.member_or_null(v_household, r.last_reset_by), r.created_at, r.updated_at
+    from jsonb_populate_recordset(null::public.checklists, p_checklists) r;
+  insert into public.items (id, household_id, checklist_id, name, quantity, sort_order,
+                            checked_at, checked_by, created_at, updated_at)
+    select r.id, v_household, (c ->> 'id')::uuid, r.name, r.quantity, r.sort_order,
+           r.checked_at, private.member_or_null(v_household, r.checked_by), r.created_at, r.updated_at
+    from jsonb_array_elements(p_checklists) c
+    cross join lateral jsonb_populate_recordset(null::public.items, coalesce(c -> 'items', '[]'::jsonb)) r;
+end $$;
+
+-- ローカルのリストを世帯に追加する（9.11）。同じ ID のリストがすでにあれば飛ばす（何度実行しても安全）
+create function public.import_checklists(p_checklists jsonb) returns jsonb
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  v_household uuid := (select private.my_household_id());
+  v_ids uuid[];
+begin
+  if v_household is null then raise exception using errcode = 'P0001', message = 'not_in_household'; end if;
+  if jsonb_typeof(p_checklists) is distinct from 'array' then
+    raise exception using errcode = 'P0001', message = 'invalid_payload';
+  end if;
+  with inserted as (
+    insert into public.checklists (id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at)
+      select r.id, v_household, r.name, r.last_reset_at,
+             private.member_or_null(v_household, r.last_reset_by), r.created_at, r.updated_at
+      from jsonb_populate_recordset(null::public.checklists, p_checklists) r
+    on conflict (id) do nothing
+    returning id
+  )
+  select coalesce(array_agg(id), '{}') into v_ids from inserted;
+
+  insert into public.items (id, household_id, checklist_id, name, quantity, sort_order,
+                            checked_at, checked_by, created_at, updated_at)
+    select r.id, v_household, (c ->> 'id')::uuid, r.name, r.quantity, r.sort_order,
+           r.checked_at, private.member_or_null(v_household, r.checked_by), r.created_at, r.updated_at
+    from jsonb_array_elements(p_checklists) c
+    cross join lateral jsonb_populate_recordset(null::public.items, coalesce(c -> 'items', '[]'::jsonb)) r
+    where (c ->> 'id')::uuid = any (v_ids)
+  on conflict (id) do nothing;
+
+  return jsonb_build_object('imported', cardinality(v_ids),
+                            'skipped', jsonb_array_length(p_checklists) - cardinality(v_ids));
+end $$;
+
+-- 実行権限: ログインしたユーザーだけ（関数は既定で PUBLIC に実行権限が付くので外す）
+revoke execute on function
+  public.create_household(text), public.create_invite(), public.join_household(text, text),
+  public.update_my_display_name(text), public.get_my_membership(), public.list_household_members(),
+  public.save_checklist(text, jsonb, jsonb, uuid[]), public.replace_all_checklists(jsonb),
+  public.import_checklists(jsonb)
+from public, anon;
+grant execute on function
+  public.create_household(text), public.create_invite(), public.join_household(text, text),
+  public.update_my_display_name(text), public.get_my_membership(), public.list_household_members(),
+  public.save_checklist(text, jsonb, jsonb, uuid[]), public.replace_all_checklists(jsonb),
+  public.import_checklists(jsonb)
+to authenticated;
+```
+
+補足:
+- `save_checklist` の `'update'` / `'items_only'` は対象リストが無ければ `checklist_not_found`。相手が削除したリストに、こちらの古い画面から書き込んでリストが「持ち物1つだけの状態で復活」するのを防ぐ。クライアントはこれを `ChecklistNotFoundError` にし、一覧へ戻す（9.9）。
+- 一方、相手が削除した**持ち物**を同時にチェックした場合は upsert で復活する。行単位の後勝ち（最後の操作がチェック）として受け入れる。
+- `checked_by` / `last_reset_by` が世帯のメンバーでなければ `null` にして保存する（他の世帯で書き出したバックアップを復元したとき等）。エラーにはしない。
+- `replace_all_checklists` で、ID が**他の世帯**のリスト・持ち物と重なると主キー違反（`23505`）で全体が失敗する（同じバックアップを2つの世帯で復元した場合。現実にはほぼ起きない）。クライアントは「このバックアップは別の世帯で使われているため復元できませんでした」と表示する。`import_checklists` は同じ場合に黙って飛ばす（`skipped` に数える）。
+- 招待コードは 31^6 ≒ 8.9億通り。有効期限24時間・最新1つだけ有効・失敗は1時間10回までなので総当たりは現実的でない。`get_byte % 31` のわずかな偏りは問題にしない。
+- 世帯の人数上限は10人（夫婦＋祖父母などを想定した安全弁）。
+
+### 9.5 Realtime（相手の変更の受け取り）
+
+#### `supabase/migrations/20261128000400_realtime.sql`
+
+```sql
+alter publication supabase_realtime add table public.checklists, public.items, public.household_members;
+```
+
+（ダッシュボードの「Enable Realtime」と同じ。replica identity は既定のまま＝DELETE の通知には主キーだけが入る。）
+
+#### 購読の内容
+`SupabaseChecklistRemoteApi.subscribe(householdId, handlers)` は、チャンネル `household:<householdId>` に次の `postgres_changes` を登録する。
+
+| テーブル | イベント | フィルタ | `ChecklistChangeEvent` への対応 |
+|---|---|---|---|
+| `checklists` | `INSERT` / `UPDATE` | `household_id=eq.<id>` | `{ type: 'saved', id: new.id }` |
+| `checklists` | `DELETE` | なし（DELETE はフィルタできない） | `{ type: 'deleted', id: old.id }`。ただしリポジトリのキャッシュにある ID のときだけ（他の世帯の削除通知は ID しか届かず、無視する） |
+| `items` | `INSERT` / `UPDATE` | `household_id=eq.<id>` | `{ type: 'saved', id: new.checklist_id }` |
+| `items` | `DELETE` | 購読しない | 持ち物の削除は必ずリストの `updatedAt` も進める（`removeItem`）ので、同じトランザクションの `checklists` の UPDATE で届く |
+| `household_members` | `*` | `household_id=eq.<id>` | `ChecklistChangeEvent` ではなく、メンバー一覧の購読（`HouseholdGateway.subscribeMembers`）に通知 |
+
+- 通知の中身（行の値）は使わず、**どのリストが変わったかだけ**を `subscribe` のリスナーに伝える。画面は今までどおり `useChecklist` / `useChecklists` が取り直す。これで payload の日時形式の違いや、RLS 下の DELETE で主キーしか来ない制約に左右されない。
+- **まとめて通知**: Realtime 由来の通知は 100ms ためて、同じ ID は最後の1つにまとめる。ためた中に異なるリストが4つ以上あれば `{ type: 'replacedAll' }` 1つにする（相手のバックアップ復元などで一覧を何十回も取り直さないため）。
+- **自分の保存**: RPC が成功したらリポジトリはすぐ自分で `saved` / `deleted` / `replacedAll` を通知する（Realtime を待たない。切れていても画面が更新される）。少し後に Realtime からも同じ通知が来て1回余分に取り直すが、害はないので重複は除かない。
+- **チャンネルの開閉**: 最初のリスナーが付いたときに開き、最後のリスナーが外れたら閉じる（`LocalStorageChecklistRepository` の storage イベントと同じ作り）。
+
+#### 再接続と取り直し
+iPhone ではホーム画面アプリがバックグラウンドに回ると WebSocket が止まり、その間の通知は失われる。次のときに `{ type: 'replacedAll' }` を出して全部取り直す。
+- チャンネルの状態が `CHANNEL_ERROR` / `TIMED_OUT` / `CLOSED` の後に、再び `SUBSCRIBED` になったとき（supabase-js が自動で再接続する）
+- アプリが前面に戻ったとき（`visibilitychange` で `visible`、`pageshow`）
+- `online` イベント（通信が戻った）
+- 前面復帰とオンライン復帰は `BrowserLifecycle.onResume(listener)` にまとめ、2秒以内の重複は1回にする。
+
+### 9.6 ドメイン層の変更
+
+#### `src/domain/household/Member.ts`（新規）
+
+```ts
+export type HouseholdId = string;
+export type MemberId = string;          // household_members.id
+
+/** 表示名の最大文字数（コードポイント単位） */
+export const DISPLAY_NAME_MAX_LENGTH = 10;
+
+/** 前後の空白を除いた表示名。1〜10文字でなければ ValidationError（field: 'displayName'） */
+export function normalizeDisplayName(name: unknown): string;
+
+/** 世帯のメンバー（値オブジェクト） */
+export class Member {
+  private constructor(readonly id: MemberId, readonly displayName: string);
+  static create(params: { id: MemberId; displayName: string }): Member; // 検証する
+  equals(other: Member): boolean;
+}
+```
+
+- `validation.ts` の `normalizeName(name, label, maxLength = NAME_MAX_LENGTH, field = 'name')` に引数を足し、`normalizeDisplayName` から使う（文言「表示名を入力してください」「表示名は10文字以内にしてください」）。
+
+#### `src/domain/household/InviteCode.ts`（新規）
+
+```ts
+export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const INVITE_CODE_LENGTH = 6;
+/** 入力を正規化する（NFKC で全角→半角、大文字化、空白・ハイフン除去）。6文字の招待コードでなければ ValidationError（field: 'inviteCode'、「招待コードは6文字です」） */
+export function parseInviteCode(input: string): string;
+/** "K7Q4MZ" → "K7Q-4MZ"（表示用） */
+export function formatInviteCode(code: string): string;
+```
+
+#### `src/domain/account/EmailAddress.ts` / `OtpCode.ts`（新規）
+
+```ts
+/** NFKC・前後空白除去・小文字化。形式（/^[^\s@]+@[^\s@]+\.[^\s@]+$/、254文字以内）が違えば ValidationError（field: 'email'、「メールアドレスの形式が正しくありません」） */
+export function parseEmailAddress(input: string): string;
+
+export const OTP_CODE_LENGTH = 6;
+/** NFKC で全角数字→半角、空白・ハイフン除去。6桁の数字でなければ ValidationError（field: 'code'、「6桁の数字を入力してください」） */
+export function parseOtpCode(input: string): string;
+```
+
+#### `Item` の変更
+
+| 追加・変更 | 内容 |
+|---|---|
+| プロパティ `checkedBy: MemberId \| null` | チェックした人。未チェック・記録なしは `null` |
+| `ItemSnapshot.checkedBy` | 追加 |
+| `check(at: Date, by: MemberId \| null = null): Item` | `checkedAt = at`、`checkedBy = by`、`updatedAt = at` |
+| `uncheck(now): Item` | `checkedAt = null`、`checkedBy = null` |
+| `restore` | `checkedBy` は `null` か空でない文字列。`checkedAt` が `null` なのに `checkedBy` があれば `ValidationError`（field: `checkedBy`） |
+
+#### `Checklist` の変更
+
+```ts
+/** 「いつ・誰が」。by が null は記録なし（第1段階のデータ・ローカルモード・退会したメンバー） */
+export interface ActionRecord { at: Date; by: MemberId | null }
+```
+
+| 追加・変更 | 内容 |
+|---|---|
+| プロパティ `lastResetBy: MemberId \| null` | 最後にリセットした人 |
+| `ChecklistSnapshot.lastResetBy` | 追加。`restore` で `lastResetAt` が `null` なのに `lastResetBy` があれば `ValidationError` |
+| `toggleItem(itemId, now, by: MemberId \| null = null)` | チェックするときは `item.check(max(now, lastResetAt + 1ms), by)`。外すときは `uncheck(now)`（`checkedBy = null`） |
+| `reset(now, by: MemberId \| null = null)` | `lastResetAt = now`、`lastResetBy = by` |
+| `lastChecked(): ActionRecord \| null` | チェック済みの持ち物のうち `checkedAt` が最大のもの。同時刻なら並び順で先の持ち物 |
+| `lastCheckedAt(): Date \| null` | 残す。`lastChecked()?.at ?? null` |
+| `lastReset(): ActionRecord \| null` | `lastResetAt` が `null` なら `null` |
+| `checkOf(itemId): ActionRecord \| null` | その持ち物が**今チェック済みなら** `{ at: checkedAt, by: checkedBy }`、そうでなければ `null`（リセット前の古いチェックは返さない）。持ち物の行の「7:30 パパ」に使う |
+
+- `by` を省略できるのは、ローカルモード（記録しない）と既存テストのため。`ChecklistService` は常に明示的に渡す。
+- ドメインは `by` が世帯のメンバーかを検証しない（メンバー一覧を知らない。サーバー側で 9.4 のとおり扱う）。
+
+テストに追加するケース（`Item.test.ts` / `Checklist.test.ts`）:
+- `toggleItem(…, by)` で `checkedBy` が入り、外すと `null` に戻る。`by` 省略時は `null`
+- `reset(now, by)` で `lastResetBy` が入る。`lastReset()` が `{ at, by }` を返す。リセットしていなければ `null`
+- `lastChecked()` が最新のチェックの `by` を返す。リセット後は `null`。同時刻は並び順で先
+- `checkOf()` はチェック済みなら記録、未チェック・リセット前のチェックなら `null`
+- `restore`: `checkedAt = null` で `checkedBy` あり → エラー、`lastResetAt = null` で `lastResetBy` あり → エラー
+- `Member` / `normalizeDisplayName`: 空・空白のみ・11文字でエラー、全角空白の除去、10文字（絵文字を含む）OK
+- `parseInviteCode`: `k7q-4mz`・全角・空白入りを正規化、`O`・`0`・`1`・`I`・`L` を含むとエラー、5文字・7文字でエラー
+- `parseOtpCode`: 全角数字・`123 456` を正規化、5桁・英字でエラー。`parseEmailAddress`: 大文字・前後空白・全角 `＠` を正規化
+
+### 9.7 保存形式 v2（localStorage・バックアップ）
+
+- `CURRENT_SCHEMA_VERSION = 2`。localStorage のキーは **`mochimono-check:v1` のまま**（キー名の v1 は保存場所の世代で、`schemaVersion` とは別。キーを変えると移行前のデータが見つからなくなる）。
+- `ChecklistDto.ts`: `StorageRootV2` / `ChecklistDtoV2`（`lastResetBy: string | null` を追加）/ `ItemDtoV2`（`checkedBy: string | null` を追加）。`StorageRoot` などの別名は V2 を指す。V1 の型は移行のテスト用に残す。
+- `migrations.ts`: `MIGRATIONS[1]` を追加。
+
+```ts
+1: (root) => ({
+  ...root,
+  schemaVersion: 2,
+  checklists: Array.isArray(root.checklists)
+    ? root.checklists.map((c) => isRecord(c)
+        ? { ...c, lastResetBy: null,
+            items: Array.isArray(c.items) ? c.items.map((i) => (isRecord(i) ? { ...i, checkedBy: null } : i)) : c.items }
+        : c)          // 壊れたリストはそのまま残し、ChecklistMapper の検証で1件ずつ読み飛ばす（5.2 のまま）
+    : root.checklists,
+}),
+```
+
+- `ChecklistMapper`: v2 では `lastResetBy` / `checkedBy` のキーが必須（値は `null` か文字列）。`toDto` は両方書く。
+- 読み込み時に v1 を v2 に移行するのはメモリ上だけで、次に保存したときに v2 で書かれる（今までどおり）。新しいアプリで v2 になったデータを古いキャッシュのアプリが開いた場合は、5.2 の `NewerDataVersionError` の流れになる。
+- バックアップファイルも v2。v1 のバックアップは移行して読み込める。共有モードで書き出したバックアップにはメンバー ID が入る。ローカルモードで復元しても ID は残るが名前は表示されない（ローカルモードは名前を出さない）。共有モードで復元すると、その世帯のメンバーでない ID は `null` になる（9.4）。
+- ローカルモードでは `CurrentMemberProvider` が `null` を返すので、`checkedBy` / `lastResetBy` は常に `null`（第1段階と同じ動き）。
+
+テスト: v1 → v2 の移行（null が入る、壊れたリストは残る）、v2 の往復変換、`checkedBy` が文字列でない・キーが無いときに読み飛ばす、v1 のバックアップを読み込める、v3 は `NewerSchemaVersionError`。
+
+### 9.8 アプリケーション層
+
+#### 共通のエラー `src/application/errors.ts`
+
+```ts
+/** message をそのまま画面に出してよいエラーの基底 */
+export class UserFacingError extends Error {}
+/** 通信できない。operation で文言を変える */
+export class OfflineError extends UserFacingError {
+  constructor(readonly operation: 'read' | 'write', options?: { cause?: unknown });
+  // write:「オフラインのため保存できませんでした」 read:「オフラインのため読み込めませんでした」
+}
+/** サーバーの想定外のエラー（5xx・権限など）。「通信でエラーが起きました。時間をおいてもう一度お試しください」 */
+export class RemoteServiceError extends UserFacingError {}
+```
+
+- インフラ層の実装（Supabase リポジトリ・ゲートウェイ）がこれらを投げる。ドメインの `ChecklistRepository` のコメントに「実装は `OfflineError` / `RemoteServiceError` を投げうる」と追記する（ドメインは import しない）。
+- `auth/errors.ts`: `InvalidOtpCodeError`（「コードが違うか、有効期限が切れています」）、`OtpRateLimitError`（「送信が多すぎます。しばらく待ってからもう一度お試しください」）。
+- `household/errors.ts`: `InvalidInviteCodeError`（「招待コードが違うか、有効期限が切れています」）、`TooManyJoinAttemptsError`（「招待コードの入力が多すぎます。1時間ほど待ってからお試しください」）、`AlreadyInHouseholdError`（「すでに別の世帯に参加しています。その世帯にリストがあるため移れません」）、`HouseholdFullError`（「この世帯はこれ以上参加できません」）、`BackupIdConflictError`（9.4 の `23505`）。すべて `UserFacingError` のサブクラス。
+- `ui/format/errorMessage.ts` は `UserFacingError` なら `message` を返すように1行足す。
+
+#### `CurrentMemberProvider`（`src/application/CurrentMemberProvider.ts`）
+
+```ts
+export interface CurrentMemberProvider {
+  /** 今操作している人。ローカルモードでは null */
+  currentMemberId(): MemberId | null;
+}
+export const NO_CURRENT_MEMBER: CurrentMemberProvider;          // 常に null
+export class FixedCurrentMemberProvider implements CurrentMemberProvider {
+  constructor(memberId: MemberId);
+}
+```
+
+`ChecklistService` のコンストラクタに5番目の引数 `members: CurrentMemberProvider = NO_CURRENT_MEMBER` を足し、`toggleItem` は `c.toggleItem(itemId, now, this.members.currentMemberId())`、`reset` は `c.reset(now, this.members.currentMemberId())` を呼ぶ。他のメソッドは変えない。テスト: 固定のメンバーで `checkedBy` / `lastResetBy` が入る、既定では `null`。
+
+#### `ConnectionStatusSource`（`src/application/ConnectionStatus.ts`）
+
+```ts
+export type ConnectionStatus = 'online' | 'offline';
+export interface ConnectionStatusSource {
+  getStatus(): ConnectionStatus;
+  subscribe(listener: (status: ConnectionStatus) => void): () => void;
+}
+```
+
+#### 認証 `AuthGateway` / `AuthService`
+
+```ts
+// src/application/auth/AuthGateway.ts
+export type AuthState =
+  | { status: 'unknown' }                                   // 起動直後（保存済みセッションの確認中）
+  | { status: 'signedOut' }
+  | { status: 'signedIn'; userId: string; email: string };
+
+export interface AuthGateway {
+  /** 端末に保存されたセッションを読み、今の状態を返す（期限切れなら更新を試みる） */
+  restoreSession(): Promise<AuthState>;
+  /** コードをメールで送る（ユーザーがいなければ作る）。OtpRateLimitError / OfflineError */
+  sendCode(email: string): Promise<void>;
+  /** コードを確かめてログインする。InvalidOtpCodeError / OfflineError */
+  verifyCode(email: string, code: string): Promise<void>;
+  /** この端末だけログアウト。通信に失敗しても端末のセッションは消す */
+  signOut(): Promise<void>;
+  /** ログイン・ログアウト・トークン更新の失敗（＝ログアウト扱い）を通知 */
+  onStateChange(listener: (state: AuthState) => void): () => void;
+}
+
+// src/application/auth/AuthService.ts
+export class AuthService {
+  constructor(gateway: AuthGateway);
+  getState(): AuthState;
+  subscribe(listener: (state: AuthState) => void): () => void;
+  /** 起動時に1回呼ぶ */
+  start(): Promise<void>;
+  /** parseEmailAddress で正規化してから送る。正規化したアドレスを返す（コード入力画面に表示） */
+  sendCode(email: string): Promise<string>;
+  /** parseOtpCode で正規化してから確かめる */
+  verifyCode(email: string, code: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+```
+
+#### 世帯 `HouseholdGateway` / `HouseholdService`
+
+```ts
+// src/application/household/HouseholdGateway.ts
+export interface Membership { householdId: HouseholdId; member: Member }
+export interface Invite { code: string; expiresAt: Date }   // code は正規化済み6文字
+
+export interface HouseholdGateway {
+  getMyMembership(): Promise<Membership | null>;                     // RPC get_my_membership
+  createHousehold(displayName: string): Promise<Membership>;         // RPC create_household
+  createInvite(): Promise<Invite>;                                   // RPC create_invite
+  joinHousehold(code: string, displayName: string): Promise<Membership>; // RPC join_household。status を各エラーに変える
+  listMembers(): Promise<Member[]>;                                  // RPC list_household_members
+  updateMyDisplayName(displayName: string): Promise<Member>;         // RPC update_my_display_name
+  importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }>; // RPC import_checklists
+  subscribeMembers(householdId: HouseholdId, listener: () => void): () => void; // Realtime household_members
+}
+
+// src/application/household/LocalUploadStateStore.ts
+export type LocalUploadState = { status: 'none' } | { status: 'done' | 'dismissed'; at: Date };
+export interface LocalUploadStateStore { load(): LocalUploadState; save(state: LocalUploadState): void }
+
+// src/application/household/HouseholdService.ts
+export class HouseholdService {
+  constructor(
+    gateway: HouseholdGateway,
+    localChecklists: ChecklistRepository,      // この端末の LocalStorageChecklistRepository（読むだけ）
+    uploadState: LocalUploadStateStore,
+    clock: Clock,
+  );
+  getMyMembership(): Promise<Membership | null>;
+  createHousehold(displayName: string): Promise<Membership>;          // normalizeDisplayName してから
+  joinHousehold(code: string, displayName: string): Promise<Membership>; // parseInviteCode・normalizeDisplayName してから
+  issueInvite(): Promise<Invite>;
+  listMembers(): Promise<Member[]>;
+  renameMe(displayName: string): Promise<Member>;
+  subscribeMembers(householdId: HouseholdId, listener: () => void): () => void;
+
+  /** 世帯を作った直後に自動で「移しますか？」を出すか。ローカルにリストがあり、まだ移していない・断っていなければ件数 */
+  localUploadOffer(): Promise<{ checklistCount: number } | null>;
+  /** 設定画面用。ローカルに残っているリストの件数（0 なら項目を出さない）。読めなければ 0 */
+  localChecklistCount(): Promise<number>;
+  /** ローカルの全リストを世帯に追加する。成功したら 'done' を記録。ローカルのデータは消さない */
+  uploadLocalChecklists(): Promise<{ imported: number; skipped: number }>;
+  /** 「移さない」を記録（自動の案内を二度と出さない。設定画面からはいつでも移せる） */
+  dismissLocalUploadOffer(): void;
+}
+```
+
+- ローカルの読み込みで `NewerDataVersionError` などが出たら、案内は出さない（`localUploadOffer` は `null`、件数は 0）。
+
+#### 起動からの流れ `SharedSessionController`（`src/application/SharedSessionController.ts`）
+
+認証状態と所属を組み合わせて「今どの画面を出すか」を決める。UI はこの状態を見るだけにする。
+
+```ts
+export type SharedSessionState =
+  | { status: 'starting' }                                       // セッション・所属の確認中
+  | { status: 'signedOut' }                                      // A1 / A2
+  | { status: 'needsHousehold'; email: string }                  // H1〜H3
+  | { status: 'ready'; email: string; membership: Membership; justCreated: boolean } // アプリ本体（justCreated なら M1 を先に出す）
+  | { status: 'error'; error: unknown };                         // 起動時に所属を読めなかった（オフラインなど）
+
+export class SharedSessionController {
+  constructor(auth: AuthService, household: HouseholdService);
+  getState(): SharedSessionState;
+  subscribe(listener: (state: SharedSessionState) => void): () => void;
+  start(): Promise<void>;          // auth.start() → signedIn なら getMyMembership()
+  retry(): Promise<void>;          // error から再試行（「再読み込み」ボタン・online イベント）
+  createHousehold(displayName: string): Promise<void>;           // 成功で ready（justCreated: true）
+  joinHousehold(code: string, displayName: string): Promise<void>; // 成功で ready（justCreated: false）
+  finishLocalUpload(): void;       // M1 を閉じた（justCreated: false にする）
+  updateMembership(member: Member): void; // 表示名を変えたとき
+}
+```
+
+- 認証状態が `signedOut` になったら（ログアウト・トークン更新失敗）、どの状態からでも `signedOut` にする。
+- テスト（`FakeAuthGateway` / `FakeHouseholdGateway`）: 未ログイン → `signedOut`、ログイン済み・所属なし → `needsHousehold`、所属あり → `ready`、所属の取得がオフライン → `error` → `retry` で `ready`、作成で `justCreated: true`、ログアウトで `signedOut`。
+
+### 9.9 インフラ層
+
+#### Supabase クライアント
+- `src/infrastructure/supabase/config.ts`
+
+```ts
+export interface SupabaseConfig { url: string; anonKey: string }
+/** 両方が空でない文字列なら設定を返し、両方とも空なら null（ローカルモード）。片方だけならエラーを投げる（設定漏れ） */
+export function readSupabaseConfig(env: { VITE_SUPABASE_URL?: string; VITE_SUPABASE_ANON_KEY?: string }): SupabaseConfig | null;
+```
+
+- `src/infrastructure/supabase/supabaseClient.ts`: `createSupabaseClient(config): SupabaseClient`
+
+```ts
+createClient(config.url, config.anonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,            // HashRouter の #/... をトークンとして解析させない。OTP なので URL は使わない
+    storageKey: 'mochimono-check:auth',   // localStorage のキー
+  },
+});
+```
+
+- anon key（または新しい「Publishable key」）は**公開してよい鍵**で、権限は RLS と関数の実行権限で守る。`service_role` / Secret key はアプリに入れない。
+
+#### 行の型と変換（`rows.ts` / `SupabaseRowMapper.ts`）
+
+```ts
+export interface ChecklistRow { id: string; household_id: string; name: string; last_reset_at: string | null;
+  last_reset_by: string | null; created_at: string; updated_at: string }
+export interface ItemRow { id: string; household_id: string; checklist_id: string; name: string; quantity: number;
+  sort_order: number; checked_at: string | null; checked_by: string | null; created_at: string; updated_at: string }
+export interface ChecklistWithItemsRow extends ChecklistRow { items: ItemRow[] }
+
+export const SupabaseRowMapper = {
+  fromRow(row: unknown): Checklist;                                   // 形式・業務ルール違反は CorruptDataError
+  toChecklistRow(checklist: Checklist, householdId: string): ChecklistRow;
+  toItemRow(item: Item, checklistId: string, householdId: string): ItemRow;
+  toChecklistWithItemsRow(checklist: Checklist, householdId: string): ChecklistWithItemsRow; // 全置き換え・取り込み用
+};
+```
+
+- PostgREST は `timestamptz` を `2026-11-28T07:30:00.123+00:00` の形で返す。5.2 と同じ ISO 8601 の検証（タイムゾーン付き）で読める。書くときは `toISOString()`。
+- 読めない行は読み飛ばして `console.warn`（サーバーのデータは消さない）。`takeSkippedDataReport()` は常に `null`。
+
+#### 差分（`checklistDiff.ts`）
+
+```ts
+export interface SaveChecklistPayload {
+  mode: 'upsert' | 'update' | 'items_only';
+  checklist: ChecklistRow;
+  upsertItems: ItemRow[];
+  deleteItemIds: string[];
+}
+/** base（前回読んだ・書いた内容）と next の差分。base が null なら新規（upsert・全持ち物）。変更がなければ null */
+export function diffChecklist(base: Checklist | null, next: Checklist, householdId: string): SaveChecklistPayload | null;
+```
+
+- リスト行の変更: `name` / `lastResetAt` / `lastResetBy` / `updatedAt` のどれかが違えば `'update'`、同じなら `'items_only'`。
+- 持ち物: base に無い、またはスナップショットのどれかの値が違うものを `upsertItems`、base にあって next に無いものを `deleteItemIds`。
+- テスト: 新規、チェック1件だけ（`items_only`・1行）、名前変更（`update`・持ち物0行）、持ち物の削除（`update`＋削除1件）、並べ替えの振り直し（変わった行だけ）、変更なし → `null`。
+
+#### 通信部分（`ChecklistRemoteApi.ts` / `SupabaseChecklistRemoteApi.ts`）
+
+```ts
+export interface ChecklistRemoteApi {
+  fetchAll(householdId: string): Promise<unknown[]>;             // 行（未検証）
+  fetchOne(id: string): Promise<unknown | null>;
+  saveChecklist(payload: SaveChecklistPayload): Promise<void>;   // rpc('save_checklist', { p_mode, p_checklist, p_upsert_items, p_delete_item_ids })
+  deleteChecklist(id: string): Promise<void>;                    // from('checklists').delete().eq('id', id)
+  replaceAll(rows: ChecklistWithItemsRow[]): Promise<void>;      // rpc('replace_all_checklists', { p_checklists })
+  subscribe(householdId: string, handlers: RemoteChangeHandlers): () => void; // 9.5
+}
+export interface RemoteChangeHandlers {
+  onChecklistChanged(id: string): void;
+  onChecklistDeleted(id: string): void;
+  onItemChanged(checklistId: string): void;
+  onStatus(status: 'subscribed' | 'disconnected'): void;
+}
+```
+
+- 取得は `from('checklists').select('id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at, items(id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, created_at, updated_at)')` に `.eq('household_id', id).order('created_at').order('id')`（1件は `.eq('id', id).maybeSingle()`）。
+- 失敗は `errors.ts` の `RemoteCallError { kind: 'network' | 'server'; code: string | null; message: string }` にして投げる。
+  - `network`: `fetch` の `TypeError`（Chrome「Failed to fetch」、Safari「Load failed」）、`navigator.onLine === false`、HTTP ステータス 0
+  - `server`: それ以外。PostgREST のエラーの `code`（`P0001` / `23505` など）と `message`（9.4 のコード）を持つ
+- `toAppError(e: RemoteCallError, operation)`: `network` → `OfflineError`、`checklist_not_found` → `ChecklistNotFoundError`（ID は呼び出し側で付ける）、それ以外 → `RemoteServiceError`（`cause` に元のエラー）。ゲートウェイ用には `invalid_display_name` → `ValidationError`（field: `displayName`）、`already_in_household` → `AlreadyInHouseholdError` なども変換する。
+- `SupabaseChecklistRemoteApi` は supabase-js を呼ぶだけの薄い層にし、単体テストはしない（9.14 の結合テストと実機で確認）。
+
+#### `SupabaseChecklistRepository`（`ChecklistRepository` の実装）
+
+```ts
+export class SupabaseChecklistRepository implements ChecklistRepository {
+  constructor(api: ChecklistRemoteApi, householdId: HouseholdId, options?: {
+    lifecycle?: ResumeEventSource;   // BrowserLifecycle。前面復帰・オンライン復帰
+    logger?: Pick<Console, 'warn'>;
+    coalesceMs?: number;             // 既定 100（テストでは 0）
+  });
+}
+```
+
+| メソッド | 動き |
+|---|---|
+| `findAll()` | `api.fetchAll` → `fromRow`（読めない行は飛ばす）→ 作成日時順。結果でキャッシュを丸ごと入れ替え、「一覧を読めた」印を付ける |
+| `findById(id)` | `api.fetchOne` → キャッシュを更新（無ければキャッシュから消す） |
+| `save(c)` | `diffChecklist(cache.get(id) ?? null, c)` → `null` なら何もしない。`api.saveChecklist` 成功でキャッシュを `c` にし、`saved` を通知。`checklist_not_found` ならキャッシュから消して `deleted` を通知し、`ChecklistNotFoundError` を投げる |
+| `delete(id)` | `api.deleteChecklist` → キャッシュから消して `deleted` を通知 |
+| `replaceAll(cs)` | `api.replaceAll` → キャッシュを入れ替えて `replacedAll` を通知。`23505` は `BackupIdConflictError` |
+| `subscribe(l)` | 9.5。最初のリスナーでチャンネルと `lifecycle` を購読、最後で解除 |
+| `takeSkippedDataReport()` | 常に `null` |
+
+- **キャッシュ**（`Map<ChecklistId, Checklist>`）は「このリポジトリが最後に読んだ・書いた内容」。差分の基準（base）と、オフライン時の表示（9.13）と、DELETE 通知の絞り込みに使う。`ChecklistService.modify` は保存の直前に必ず `findById` で最新を読むので、差分は「この操作で変えた行」だけになる。
+- **オフラインの読み込み**: `fetchAll` が `network` で失敗したとき、一覧を読めたことがあればキャッシュを返す（なければ `OfflineError('read')`）。`findById` も同様に、キャッシュにあれば返す。書き込みは常に `OfflineError('write')`。
+- テスト（`FakeChecklistRemoteApi`: メモリ上の行・呼ばれた payload の記録・通信失敗の切り替え・Realtime 通知を手で起こせる）:
+  - 往復: `save` → `findById` で同じ内容（`checkedBy` / `lastResetBy` を含む）
+  - 2つのリポジトリ（夫婦の2台）で同じリストの別の持ち物を続けてチェックしても、両方のチェックが残る（差分保存）
+  - 相手が削除したリストに保存 → `ChecklistNotFoundError`、`deleted` 通知
+  - Realtime の通知の対応表（9.5）どおりに `saved` / `deleted` を出す。キャッシュに無い ID の DELETE は無視。4件以上は `replacedAll` にまとまる
+  - `disconnected` → `subscribed` と、`lifecycle` の復帰で `replacedAll`
+  - オフライン: 読み込み済みならキャッシュを返す・保存は `OfflineError('write')`、未読み込みなら `OfflineError('read')`
+  - 最後のリスナーを外すとチャンネルが閉じる
+
+#### ゲートウェイ
+- `SupabaseAuthGateway`（`AuthGateway` の実装）: 依存は `Pick<SupabaseClient['auth'], 'getSession' | 'signInWithOtp' | 'verifyOtp' | 'signOut' | 'onAuthStateChange'>`（テストでは偽物を渡す）。
+  - `sendCode`: `signInWithOtp({ email, options: { shouldCreateUser: true } })`。エラーのステータス 429 / コード `over_email_send_rate_limit` → `OtpRateLimitError`
+  - `verifyCode`: `verifyOtp({ email, token, type: 'email' })`。コード `otp_expired` / ステータス 400・403 → `InvalidOtpCodeError`
+  - `signOut`: `signOut({ scope: 'local' })`
+  - `onAuthStateChange` の `SIGNED_IN` / `TOKEN_REFRESHED` / `USER_UPDATED` → `signedIn`、`SIGNED_OUT` → `signedOut`、`INITIAL_SESSION` は `restoreSession` の結果と同じ
+- `SupabaseHouseholdGateway`（`HouseholdGateway` の実装）: 依存は `Pick<SupabaseClient, 'rpc' | 'channel' | 'removeChannel'>`。RPC の戻り値（スネークケースの JSON）を `Membership` / `Member` / `Invite` に変える。`join_household` の `status` が `invalid_invite` → `InvalidInviteCodeError`、`too_many_attempts` → `TooManyJoinAttemptsError`。`importChecklists` は `SupabaseRowMapper.toChecklistWithItemsRow` で変換して `import_checklists` を呼ぶ。
+- `BrowserLifecycle`（`ResumeEventSource` の実装）: `visibilitychange`（visible）・`pageshow`・`online` を2秒以内は1回にまとめて通知。インターフェース `export interface ResumeEventSource { onResume(listener: () => void): () => void }` も同じファイルに置く（インフラ層の中だけで使う）。
+- `BrowserConnectionStatus`（`ConnectionStatusSource` の実装）: `navigator.onLine` と `online` / `offline` イベント。
+- `LocalUploadStateStorage`（`LocalUploadStateStore` の実装）: キー `mochimono-check:local-upload`、値 `{"status":"done","at":"<ISO>"}`。読めなければ `{ status: 'none' }`。
+- `TextShareGateway`: `copy(text)`（`navigator.clipboard.writeText`）、`share(text)`（`navigator.share({ text })`、使えなければ `'unsupported'` を返し、UI はコピーだけ出す）。
+
+### 9.10 モードの切り替えと組み立て（`composition.ts`）
+
+```ts
+export type AppRuntime =
+  | { mode: 'local'; services: Services }
+  | { mode: 'shared'; shared: SharedRuntime };
+
+export interface SharedRuntime {
+  session: SharedSessionController;
+  auth: AuthService;
+  household: HouseholdService;
+  connection: ConnectionStatusSource;
+  share: TextShareGateway;
+  /** 所属が決まったら、その世帯用のサービスを作る（ChecklistService などは Services と同じ形） */
+  createHouseholdServices(membership: Membership): Services;
+}
+
+export interface CreateAppRuntimeOptions extends CreateServicesOptions {
+  supabase: SupabaseConfig | null;      // main.tsx で readSupabaseConfig(import.meta.env) を渡す
+}
+export function createAppRuntime(options: CreateAppRuntimeOptions): AppRuntime;
+```
+
+- `supabase` が `null` → `{ mode: 'local', services: createServices(options) }`。**第1段階と完全に同じ**（`createServices` は変えない。テスト・開発はこちら）。
+- `supabase` がある → 共有モード。
+  - `createSupabaseClient` → `SupabaseAuthGateway` / `SupabaseHouseholdGateway` / `SupabaseChecklistRemoteApi`
+  - `HouseholdService` には、この端末の `LocalStorageChecklistRepository`（第1段階と同じキー。読むだけ）を渡す
+  - `createHouseholdServices(membership)`: `SupabaseChecklistRepository(api, membership.householdId, { lifecycle })` と新しい `SerialExecutor` で `ChecklistService(repo, clock, ids, serial, new FixedCurrentMemberProvider(membership.member.id))` と `BackupService(repo, clock, serializer, serial)` を作る
+- `Services` に `shared?: { membership: Membership; household: HouseholdService; auth: AuthService; session: SharedSessionController; connection: ConnectionStatusSource; share: TextShareGateway }` を足す。ローカルモードでは `undefined`。UI は `useServices().shared` の有無で共有モードの表示を出し分ける。
+- `main.tsx`: `const runtime = createAppRuntime({ supabase: readSupabaseConfig(import.meta.env) })` → `<App runtime={runtime} />`。`App` は `local` なら今のまま、`shared` なら `<SharedAppGate shared={runtime.shared}>` の中で `ServiceProvider` と `RouterProvider` を描画する。
+- 開発で共有モードを試すときは `.env.local` に2つの変数を書く（`.gitignore` に `.env*.local` を追加）。書かなければローカルモード。
+- `composition.test.ts` に追加: `supabase: null` ならローカルモード、設定があれば共有モード（偽の URL で作るだけ。通信はしない）。`readSupabaseConfig` のテスト: 両方あり・両方なし・空文字・片方だけ（エラー）。
+
+### 9.11 第1段階のデータの引き継ぎ
+
+- 共有モードに切り替わっても、この端末の localStorage（`mochimono-check:v1`）は**読むだけで書き換えない・消さない**。
+- 世帯を**作った直後**（`justCreated`）に、ローカルにリストがあり `LocalUploadState` が `none` なら M1「この端末のリストを共有に移しますか？」を1回だけ出す。
+  - 「移す」→ `uploadLocalChecklists()`（RPC `import_checklists`）。成功したら `done` を記録して一覧へ。失敗したら何も記録せず、エラーと「もう一度」を出す（ローカルは元のまま）
+  - 「移さない」→ `dismissed` を記録して一覧へ
+- 招待で参加した人には自動では出さない。どちらの人も、ローカルにリストが残っていればアプリ設定（S5）の「この端末のリストを共有に移す（n件）」からいつでも移せる（Safari 本体とホーム画面版の両方にデータがある場合など）。同じ ID のリストは飛ばすので、2回押しても重複しない。結果は「3件を共有に移しました」（飛ばした分があれば「（2件はすでに共有済みでした）」を添える）。
+- 移したリストの `checkedBy` / `lastResetBy` は `null`（記録なし）。チェック状態・最終チェック日時はそのまま引き継ぐ。
+- 共有をやめたくなったら GitHub の Variables を消して再デプロイすればローカルモードに戻り、手元の localStorage のデータ（移す前の状態）が見える（supabase-setup.md の「元に戻すには」）。
+
+### 9.12 UI
+
+#### 画面の追加
+
+| # | 画面 | 場所 | 主な内容 |
+|---|---|---|---|
+| A1 | ログイン（メール） | ゲート | 「メールアドレスに6桁のコードを送ります。パスワードは不要です」。入力欄（`type="email"` `autoComplete="email"` `inputMode="email"`）。下部の固定バーに「コードを送る」 |
+| A2 | ログイン（コード） | ゲート | 「◯◯@example.com に届いた6桁のコードを入力してください」。入力欄（`inputMode="numeric"` `autoComplete="one-time-code"` `pattern="[0-9]*"`、`maxLength` は付けない＝空白入りの貼り付けも受けて正規化）。6桁そろったら自動で確認。「ログイン」、「コードを再送する」（送信後60秒は無効表示で残り秒数）、「メールアドレスを変える」 |
+| H1 | 世帯の準備 | ゲート | 「家族とリストを共有するための“世帯”を用意します」。大きなボタン2つ「新しく世帯を作る」「招待コードで参加する」。下に小さく「ログアウト」 |
+| H2 | 世帯を作る | ゲート | 表示名（placeholder「パパ」、説明「チェックした人として表示される名前です」）→「作る」 |
+| H3 | 招待コードで参加 | ゲート | 招待コード（placeholder「K7Q-4MZ」、`autoCapitalize="characters"` `autoComplete="off"` `autoCorrect="off"`）、表示名 →「参加する」 |
+| M1 | 共有に移す確認 | ゲート | 「この端末のリスト（3件）を共有に移しますか？」「移したあとも、この端末のデータは消えません」。「移す」「移さない」 |
+| E1 | 起動エラー | ゲート | 「オフラインのため読み込めませんでした」＋「再読み込み」。`online` イベントで自動で再試行 |
+| S5 | アプリ設定（追加） | `#/settings` | 共有モードのみ: 「世帯」（メンバー一覧「パパ（あなた）」「ママ」、「表示名を変える」→D4、「招待コードを発行」→S6）、「この端末のリストを共有に移す（n件）」（ローカルにあるときだけ）、「アカウント」（メールアドレス、「ログアウト」→確認ダイアログ）。「データの保存について」の文を「リストは世帯のメンバーと共有され、インターネット上（Supabase）に保存されます」に替える。バックアップは両モードで残す |
+| S6 | 招待コード | `#/settings/invite` | 「コードを発行する」ボタン（開いただけでは発行しない。前のコードが無効になるため）。発行後は大きく等幅で `K7Q-4MZ`、「有効期限：明日 7:30 まで・1回だけ使えます」、「コピー」「LINE などで送る」（`share` の文面: 「持ち物チェックの招待コード：K7Q-4MZ（24時間有効）\nhttps://<user>.github.io/mochimono-check/」）、「新しいコードを発行」 |
+| D4 | 表示名の変更 | S5 上のシート | 表示名 →「保存」 |
+
+- ゲート（A1〜E1）はルーターの外で `SharedAppGate` が `SharedSessionState` に応じて出し分ける（URL は変えない。ログイン後は開いていたハッシュの画面がそのまま出る）。各画面は第1段階と同じ部品（`PageHeader` / `TextField` / `BottomActionBar`）で作り、主要ボタンは下部の固定バーに置く。
+- ログアウトの確認: 「ログアウトしますか？」「もう一度使うときは、メールに届くコードでログインします」。
+- バックアップ復元の確認文は共有モードでは「世帯のリストがすべて置き換わります。パートナーの端末にも反映されます」。
+
+#### 「誰が」の表示
+- `useMemberNames(): ReadonlyMap<MemberId, string> | null`（`ui/hooks`）: 共有モードでは `household.listMembers()` を読み、`subscribeMembers` と前面復帰で読み直す。ローカルモードでは `null`。
+- チェック画面（S2）の上部:
+  - `LastCheckedLabel` に `memberName={名前 ?? null}` を渡す →「最終チェック：今日 7:30（パパ）」（部品は第1段階で用意済み）
+  - `LastResetLabel`（新規）→「リセット：今日 6:50（ママ）」。共有モードで `lastReset()` があるときだけ出す
+- 持ち物の行: `ItemRow` に任意の `caption?: string` を足し、ラベルの下に小さく表示（読み上げは「着替え ×3、7:30 パパ」）。共有モードでチェック済みのときだけ `formatCheckCaption(checkOf(id).at, now, 名前)` を渡す。
+  - `formatCheckCaption(at, now, name: string | null)`: 今日なら「7:30 パパ」、それ以外は `formatRelativeDateTime` の結果に名前を付ける「昨日 21:10 ママ」「11/25 8:00 ママ」。名前が `null`（記録なし・メンバー不明）なら日時だけ。
+- リスト一覧（S1）のカード: `LastCheckedLabel`（compact）に名前を渡す。
+- 名前が引けない ID（退会したメンバーなど）は名前を省略する。
+
+#### オフライン・エラーの表示
+- `ConnectionBanner`（`RootLayout` の先頭、共有モードのみ）: `connection` が `offline` の間「オフラインです。最後に読み込んだ内容を表示しています（変更は保存できません）」（`role="status"`）。
+- 操作の失敗は今までどおり各画面のエラー表示（`errorMessage`）に出る。オフラインなら「オフラインのため保存できませんでした」。
+
+### 9.13 エラーとオフラインのまとめ
+
+| 状況 | 動き | 表示 |
+|---|---|---|
+| オフラインでチェック・編集 | `OfflineError('write')`。何も変わらない | 「オフラインのため保存できませんでした」 |
+| オフラインで画面を開く（読み込み済み） | キャッシュを表示 | バナー「オフラインです…」 |
+| オフラインで起動 | 所属を読めない | E1「オフラインのため読み込めませんでした」＋再読み込み |
+| 相手が削除したリストを操作 | `ChecklistNotFoundError`、`deleted` 通知で一覧へ戻る | （一覧に戻る） |
+| ログインの期限切れ・更新失敗 | `signedOut` | A1 |
+| サーバーの想定外のエラー | `RemoteServiceError` | 「通信でエラーが起きました。時間をおいてもう一度お試しください」 |
+
+- チェックの保存はサーバーの応答を待ってから画面に反映する（楽観的更新はしない。オンライン前提で、失敗したときに表示と保存内容がずれないため）。体感が遅ければ 8.2 Q16 で再検討する。
+
+### 9.14 テスト方針
+
+- **ドメイン・アプリケーション**: これまでどおり Vitest。9.6〜9.8 のケース。アプリケーション層は `InMemoryChecklistRepository`・固定の Clock / IdGenerator・`FakeAuthGateway` / `FakeHouseholdGateway`（`src/testing/`）で書く。
+- **インフラ**: `SupabaseRowMapper`（往復変換・壊れた行）、`checklistDiff`、`errors.ts`（`TypeError: Load failed` → network など）、`SupabaseChecklistRepository`（`FakeChecklistRemoteApi`）、`SupabaseAuthGateway` / `SupabaseHouseholdGateway`（supabase-js の `auth` / `rpc` の形をまねた偽物）、`LocalUploadStateStorage`。**`npm test` は実際の Supabase に接続しない**。
+- **SQL・RLS**: pgTAP で `supabase/tests/*.test.sql` を書き、Supabase CLI のローカル環境（Docker が必要）で実行する。
+
+```
+npx supabase start        # ローカルの Postgres・Auth・Realtime を Docker で起動（初回は数分）
+npx supabase db reset     # migrations を最初から適用
+npx supabase test db      # supabase/tests の pgTAP を実行
+```
+
+  - ユーザーの切り替えは各テスト内で `insert into auth.users (id, email) …` してから `set local role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '<uuid>', 'role', 'authenticated')::text, true);`。
+  - 確認すること: 他の世帯のリスト・持ち物・メンバーが見えない／書けない（select / insert / update / delete・`save_checklist`・`replace_all_checklists`）、未ログイン（`anon`）は何もできない、`household_invites` を直接読めない、世帯の作成（2回目は `already_in_household`）、招待（期限切れ・使用済み・発行し直した古いコードは `invalid_invite`、11回目は `too_many_attempts`、自分ひとり・0件の世帯からは移れる・リストがあれば移れない）、`save_checklist` の3つのモード（`update` / `items_only` で無いリストは `checklist_not_found`、削除と追加が1トランザクション、途中の CHECK 違反で全部巻き戻る）、`checked_by` に他の世帯のメンバーを入れると `null` になる、`replace_all_checklists` の途中失敗で元のまま、`import_checklists` の2回目は全部 `skipped`。
+  - CI: `.github/workflows/db-test.yml` を追加し、`supabase/**` が変わったときに `supabase/setup-cli@v1` → `supabase db start` → `supabase test db` を実行する（GitHub の ubuntu ランナーは Docker が使える）。
+  - Docker が使えない環境で実装するエージェントは pgTAP を書くところまでとし、実行は CI に任せる（素の Postgres には `auth` スキーマや `supabase_realtime` が無いので、そのままでは流せない）。
+  - 参考: 9.3〜9.5 の SQL は、設計時に素の Postgres 16（`auth.users` / `auth.uid()` / `anon` / `authenticated` / `supabase_realtime` を仮に作ったもの）で適用でき、世帯の作成・招待・参加、RLS による他の世帯の遮断、`save_checklist` の3モード（無いリストは `checklist_not_found`、CHECK 違反で全部巻き戻る）、`import_checklists` の2回目が全件 `skipped`、`replace_all_checklists` の失敗で元のまま、を確認済み。Supabase 本体での確認は pgTAP で行う。
+- **結合テスト（任意）**: `src/infrastructure/supabase/SupabaseChecklistRemoteApi.integration.test.ts`。環境変数 `SUPABASE_TEST_URL` / `SUPABASE_TEST_ANON_KEY` があるときだけ実行（`describe.skipIf`）。ローカルの Supabase に2ユーザーでログインし、保存・取得・Realtime の通知を確かめる（ローカルのメール受信箱 Mailpit `http://127.0.0.1:54324` を使わず、`supabase.auth.signUp` ＋ `config.toml` の `enable_confirmations = false` で作る）。
+- **利用者が実機で確認すること**（自動テストでは確かめられない）:
+  1. iPhone のホーム画面版で、メールのコードがキーボード上に候補表示され、タップで入力できる
+  2. ホーム画面版を閉じて開き直してもログインしたまま（数日後も）
+  3. 2台（夫婦）で同じリストを開き、片方のチェックが数秒以内にもう片方に出る。名前「（パパ）」「7:30 パパ」が正しい
+  4. 片方をバックグラウンドにして、もう片方でチェック → 前面に戻すと反映されている
+  5. 機内モードでチェック →「オフラインのため保存できませんでした」、表示は残る。機内モードを切ると元に戻る
+  6. 招待コードの発行 → LINE で送る → 相手が参加できる。同じコードは2回使えない
+  7. 「この端末のリストを共有に移す」で第1段階のリストが全部移る。移した後もチェック状態・最終チェック日時が同じ
+  8. チェックの反応の速さ（遅く感じるか。8.2 Q16）
+
+### 9.15 デプロイと設定
+
+- `.github/workflows/deploy.yml` の build ジョブに次を足す（Variables が未設定なら空文字になり、ローカルモードでビルドされる）。
+
+```yaml
+      - name: Check Supabase variables
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$URL$KEY" ] && { [ -z "$URL" ] || [ -z "$KEY" ]; }; then
+            echo "::error::VITE_SUPABASE_URL と VITE_SUPABASE_ANON_KEY は両方設定してください"; exit 1
+          fi
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+```
+
+- `npm test` / `npm run lint` のステップには渡さない（テストはローカルモードと偽物だけで動く）。
+- 値は Secrets ではなく **Variables** に入れる。anon key は公開してよい鍵で、どのみちビルドした JS に入って誰でも見られるため（守りは RLS）。
+- マイグレーションの適用は CI では行わず、利用者が手で行う（SQL Editor に貼る、または `npx supabase db push`）。順番は「マイグレーション適用 → Auth 設定 → Variables 登録 → 再デプロイ」。手順は [`docs/supabase-setup.md`](./supabase-setup.md)。
+- Service Worker は Supabase への通信をキャッシュしない（`workbox.globPatterns` はビルド成果物だけ。変更不要）。
+
+### 9.16 実装の順番（第2段階）
+
+7章と同じく、各ステップで「動く／テストが通る」状態にしてコミットする。ステップ1〜6は Variables を設定しなければ見た目も動きも第1段階のままなので、途中で main に入れても困らない。
+
+| # | 内容 | 完了条件 |
+|---|---|---|
+| 1 | **ドメイン**: `Member`・`InviteCode`・`EmailAddress`・`OtpCode`、`Item` / `Checklist` の `checkedBy` / `lastResetBy`・`lastChecked` / `lastReset` / `checkOf`＋テスト（9.6） | ドメインのテストが全部通る |
+| 2 | **保存形式 v2**: DTO・Mapper・`MIGRATIONS[1]`＋テスト（9.7） | 第1段階のデータ・バックアップがそのまま読める |
+| 3 | **アプリケーション**: `errors.ts`、`CurrentMemberProvider` を `ChecklistService` に、`AuthService`・`HouseholdService`・`SharedSessionController` とインターフェース・偽物＋テスト（9.8） | 偽物でログイン〜世帯作成〜共有に移すまでテストで確認できる |
+| 4 | **SQL**: `supabase init`、migrations 4本、pgTAP、`db-test.yml`（9.3〜9.5, 9.14） | `supabase test db` が通る（CI でも） |
+| 5 | **インフラ**: `config`・`supabaseClient`・`rows`・`SupabaseRowMapper`・`checklistDiff`・`errors`・`SupabaseChecklistRemoteApi`・`SupabaseChecklistRepository`・ゲートウェイ・`BrowserLifecycle` など＋テスト（9.9） | 偽物を使った単体テストが通る |
+| 6 | **組み立て**: `createAppRuntime`、`main.tsx` / `App.tsx`、`deploy.yml`、`.gitignore`（9.10, 9.15） | 変数なしで第1段階と同じに動く。`.env.local` を書くとゲートが出る（画面は仮でよい） |
+| 7 | **UI: ゲート** A1・A2・H1〜H3・E1（9.12） | ローカルの Supabase（またはテスト用プロジェクト）でログイン・世帯作成・参加ができる |
+| 8 | **UI: 誰がの表示**: `useMemberNames`・`LastCheckedLabel` / `LastResetLabel` / `ItemRow` の caption・`formatCheckCaption`＋テスト、`ConnectionBanner`、`errorMessage` | 2つのブラウザで相手のチェックと名前が見える |
+| 9 | **UI: 設定**: S5 の追加・S6・D4・ログアウト・M1 と「共有に移す」（9.11, 9.12） | 招待から参加・移行まで画面で一通りできる |
+| 10 | **本番の準備（利用者）**: `docs/supabase-setup.md` の手順 → Variables → 再デプロイ → 9.14 の実機確認 | 夫婦の iPhone 2台で共有できる |
+
+### 9.17 第2段階でやらないこと
+- オフライン時の送信待ち・あとから同期（Q8）
+- リストごとの共有範囲の設定、複数の世帯への所属
+- 世帯からの退出・メンバーの削除の画面（必要になったら Supabase の Table Editor で `household_members` の行を消す。その人の記録は「不明」になる。8.2 Q17）
+- メールアドレスの変更、アカウントの削除の画面
+- リストの複製（5.5）
+- プッシュ通知

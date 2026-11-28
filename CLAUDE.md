@@ -5,7 +5,7 @@
 ## プロジェクト概要
 - 子どもの保育園などの持ち物チェックリスト Web アプリ（PWA）
 - iPhone Safari の「ホーム画面に追加」で使う。公開先は GitHub Pages（`base: '/mochimono-check/'`）
-- 第1段階: データは localStorage。第2段階: 夫婦で共有、Supabase に保存（今は作らないが設計で考慮する）
+- 第1段階: データは localStorage（実装済み）。第2段階: 夫婦で共有、Supabase に保存（詳細設計は `docs/design.md` 9章、設定手順は `docs/supabase-setup.md`）
 
 ## 技術スタック
 - TypeScript（strict）+ Vite + React
@@ -48,6 +48,8 @@
 - 第2段階のログインはメールの6桁コード（Supabase メール OTP）、世帯への招待は招待コード入力。iPhone のホーム画面版では Safari とストレージが別なので、メール内リンクでログインさせる方式は使わない（design.md 5.6）
 - 第2段階で「誰がチェック／リセットしたか」（`checkedBy` / `lastResetBy`）を記録・表示する。操作者は `now` と同様に引数で注入する（design.md 5.4）。第1段階では記録しない
 - リポジトリのメソッドは非同期（Promise）。UI は保存後に自分で再取得せず、`subscribe` の通知で更新する
+- ビルド時に `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` が無ければローカルモード（第1段階と同じ動き）を保つ。テストは実際の Supabase に接続しない（偽物のゲートウェイを使う）
+- `supabase/migrations/` の適用済みファイルは書き換えず、変更は新しいファイルで足す。テーブルには必ず RLS を付け、pgTAP（`supabase/tests/`）でテストする
 
 ## テスト方針
 - ドメイン層のロジックには**必ずテストを書く**（新しいルール・メソッドを追加したら同時にテストも追加）
