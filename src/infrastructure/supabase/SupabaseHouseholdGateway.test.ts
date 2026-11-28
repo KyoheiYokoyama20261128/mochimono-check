@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest';
+import { OfflineError, RemoteServiceError } from '../../application/errors';
+import {
+  AlreadyInHouseholdError,
+  HouseholdFullError,
+  InvalidInviteCodeError,
+  TooManyJoinAttemptsError,
+} from '../../application/household/errors';
+import { Checklist } from '../../domain/checklist/Checklist';
+import { ValidationError } from '../../domain/checklist/errors';
+import { FakeSupabaseClient as FakeClient, type FakeResponse as Response } from '../../testing/FakeSupabaseClient';
+import { SupabaseHouseholdGateway, type SupabaseHouseholdClient } from './SupabaseHouseholdGateway';
+
+const ok = (data: unknown): Response => ({ data, error: null, status: 200 });
+const p0001 = (message: string): Response => ({
+  data: null,
+  error: { message, code: 'P0001', details: '', hint: '' },
+  status: 400,
+});
+const offline: Response = {
+  data: null,
+  error: { message: 'TypeError: Load failed', code: '', details: '', hint: '' },
+  status: 0,
+};
+const membershipJson = { household_id: 'h1', member_id: 'm1', display_name: 'パパ' };
+
+function setup() {
+  const client = new FakeClient();
+  const gateway = new SupabaseHouseholdGateway(client as unknown as SupabaseHouseholdClient, { warn: vi.fn() });
+  return { client, gateway };
+}
+
+describe('SupabaseHouseholdGateway', () => {
+  it('getMyMembership: JSON を Membership に。所属がなければ null', async () => {
+    const { client, gateway } = setup();
+    client.respond('get_my_membership', ok(membershipJson), ok(null));
+    const m = await gateway.getMyMembership();
+    expect(m?.householdId).toBe('h1');
+    expect(m?.member.id).toBe('m1');
+    expect(m?.member.displayName).toBe('パパ');
+    expect(await gateway.getMyMembership()).toBeNull();
+  });
+
+  it('通信できなければ OfflineError（read）', async () => {
+    const { client, gateway } = setup();
+    client.respond('get_my_membership', offline);
+    const e = await gateway.getMyMembership().catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(OfflineError);
+    expect((e as OfflineError).operation).toBe('read');
+  });
+
+  it('createHousehold: 引数 p_display_name。already_in_household・invalid_display_name を変換する', async () => {
+    const { client, gateway } = setup();
+    client.respond('create_household', ok(membershipJson), p0001('already_in_household'), p0001('invalid_display_name'));
+    expect((await gateway.createHousehold('パパ')).member.displayName).toBe('パパ');
+    expect(client.calls[0]).toEqual({ fn: 'create_household', args: { p_display_name: 'パパ' } });
+    await expect(gateway.createHousehold('パパ')).rejects.toBeInstanceOf(AlreadyInHouseholdError);
+    await expect(gateway.createHousehold('パパ')).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('createInvite: code と expires_at を Invite に', async () => {
+    const { client, gateway } = setup();
+    client.respond('create_invite', ok({ code: 'K7Q4MZ', expires_at: '2026-11-29T07:30:00.123+00:00' }));
+    expect(await gateway.createInvite()).toEqual({
+      code: 'K7Q4MZ',
+      expiresAt: new Date('2026-11-29T07:30:00.123Z'),
+    });
+  });
+
+  it('joinHousehold: status を各エラーに変える', async () => {
+    const { client, gateway } = setup();
+    client.respond(
+      'join_household',
+      ok({ status: 'joined', ...membershipJson }),
+      ok({ status: 'invalid_invite' }),
+      ok({ status: 'too_many_attempts' }),
+      p0001('household_full'),
+      p0001('already_in_household'),
+    );
+    expect((await gateway.joinHousehold('K7Q4MZ', 'ママ')).householdId).toBe('h1');
+    expect(client.calls[0]).toEqual({ fn: 'join_household', args: { p_code: 'K7Q4MZ', p_display_name: 'ママ' } });
+    await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(InvalidInviteCodeError);
+    await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(TooManyJoinAttemptsError);
+    await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(HouseholdFullError);
+    await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(AlreadyInHouseholdError);
+  });
+
+  it('listMembers: 行を Member に。読めない行は飛ばす', async () => {
+    const { client, gateway } = setup();
+    client.respond(
+      'list_household_members',
+      ok([
+        { member_id: 'm1', display_name: 'パパ', joined_at: '2026-11-28T00:00:00+00:00' },
+        { member_id: 'm2', display_name: '', joined_at: '2026-11-28T00:00:00+00:00' },
+        { member_id: 'm3', display_name: 'ママ', joined_at: '2026-11-28T00:00:00+00:00' },
+      ]),
+    );
+    expect((await gateway.listMembers()).map((m) => m.displayName)).toEqual(['パパ', 'ママ']);
+  });
+
+  it('updateMyDisplayName', async () => {
+    const { client, gateway } = setup();
+    client.respond('update_my_display_name', ok({ member_id: 'm1', display_name: 'とうちゃん' }));
+    const m = await gateway.updateMyDisplayName('とうちゃん');
+    expect(m.displayName).toBe('とうちゃん');
+    expect(client.calls[0]?.args).toEqual({ p_display_name: 'とうちゃん' });
+  });
+
+  it('戻り値の形が違えば RemoteServiceError', async () => {
+    const { client, gateway } = setup();
+    client.respond('create_household', ok({ household_id: 1 }));
+    await expect(gateway.createHousehold('パパ')).rejects.toBeInstanceOf(RemoteServiceError);
+    client.respond('join_household', ok({ status: 'unknown' }));
+    await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(RemoteServiceError);
+  });
+
+  it('importChecklists: 行に変換して import_checklists を呼び、件数を返す', async () => {
+    const { client, gateway } = setup();
+    client.respond('get_my_membership', ok(membershipJson));
+    client.respond('import_checklists', ok({ imported: 1, skipped: 0 }));
+    const c = Checklist.create({ id: 'c1', name: '保育園', now: new Date('2026-11-28T00:00:00Z') }).addItem(
+      { id: 'i1', name: '着替え', quantity: 3 },
+      new Date('2026-11-28T00:01:00Z'),
+    );
+    expect(await gateway.importChecklists([c])).toEqual({ imported: 1, skipped: 0 });
+    const call = client.calls.find((x) => x.fn === 'import_checklists')!;
+    const rows = (call.args as { p_checklists: Array<Record<string, unknown>> }).p_checklists;
+    expect(rows[0]).toMatchObject({ id: 'c1', household_id: 'h1', name: '保育園' });
+    expect(rows[0]?.items).toEqual([expect.objectContaining({ id: 'i1', checklist_id: 'c1', household_id: 'h1' })]);
+  });
+
+  it('subscribeMembers: household_members の変更と、つながり直しで通知。解除でチャンネルを外す', () => {
+    const { client, gateway } = setup();
+    let calls = 0;
+    const off = gateway.subscribeMembers('h1', () => (calls += 1));
+    const channel = client.channels[0]!;
+    expect(channel.topic).toBe('household-members:h1');
+    expect(channel.bindings[0]?.filter).toEqual({
+      event: '*',
+      schema: 'public',
+      table: 'household_members',
+      filter: 'household_id=eq.h1',
+    });
+    channel.statusCallback?.('SUBSCRIBED');
+    expect(calls).toBe(0);
+    channel.bindings[0]?.callback({ eventType: 'UPDATE', new: { id: 'm1' }, old: {} });
+    expect(calls).toBe(1);
+    channel.statusCallback?.('CHANNEL_ERROR');
+    channel.statusCallback?.('SUBSCRIBED');
+    expect(calls).toBe(2);
+    off();
+    expect(client.removed).toEqual([channel]);
+    channel.bindings[0]?.callback({ eventType: 'UPDATE', new: { id: 'm1' }, old: {} });
+    expect(calls).toBe(2);
+  });
+});

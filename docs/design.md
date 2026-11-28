@@ -1779,6 +1779,27 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
 - `LocalUploadStateStorage`（`LocalUploadStateStore` の実装）: キー `mochimono-check:local-upload`、値 `{"status":"done","at":"<ISO>"}`。読めなければ `{ status: 'none' }`。
 - `TextShareGateway`: `copy(text)`（`navigator.clipboard.writeText`）、`share(text)`（`navigator.share({ text })`、使えなければ `'unsupported'` を返し、UI はコピーだけ出す）。
 
+#### 実装で決めた細部（9.16 ステップ5）
+- 未検証の JSON から値を取り出す補助関数は `infrastructure/serialization/fieldReaders.ts` にまとめ、`ChecklistMapper` と `SupabaseRowMapper` で共用する。
+- `supabase/request.ts`（`request(run)`: 結果の `error` と投げられた例外を `RemoteCallError` にする。`navigator.onLine === false` なら通信せずに `network` で失敗させる。GET は supabase-js が数回再試行して待たされるため）と `supabase/realtime.ts`（`subscribePostgresChanges(client, topic, bindings, onStatus)`: `SUBSCRIBED` → `subscribed`、それ以外 → `disconnected`。解除後の通知は呼ばない）を、リポジトリの通信部分とゲートウェイで共用する。
+- `SupabaseChecklistRemoteApi` も RPC の引数と Realtime の対応表（9.5）だけは、`src/testing/FakeSupabaseClient.ts`（`rpc` / `channel` / `removeChannel` の偽物）で単体テストする。
+- `SupabaseChecklistRepository`:
+  - チャンネルは最後のリスナーが外れてから `closeDelayMs`（既定 5000ms）たってから閉じる。画面の切り替えでは前の画面の購読解除→次の画面の購読が続くので、そのたびに開き直して通知を取りこぼさないため。
+  - Realtime の DELETE 通知ではキャッシュから消さない（通知を出すだけ）。消すと、その直後の保存が差分の基準なし＝`upsert` になり、相手が消したリストを復活させてしまう。キャッシュに残しておけば `update` / `items_only` で `checklist_not_found` になる。
+  - オフラインの `findById` はキャッシュにあれば返し、無ければ `OfflineError('read')`（一覧を読めていても `null` にはしない。相手が作ったばかりのリストかもしれないため）。
+  - 最初の `SUBSCRIBED` では取り直さない。`disconnected` の後の `SUBSCRIBED` だけ `replacedAll`。
+- `SupabaseAuthGateway`:
+  - `INITIAL_SESSION` は通知しない。supabase-js は通信できずにトークンを更新できなかったときも `INITIAL_SESSION`（session = null）を出し、ログアウトと見分けられないため。起動時の状態は `restoreSession()` で決める。
+  - `restoreSession()`: `getSession()` のエラーが通信の失敗（`AuthRetryableFetchError` のステータス 0）なら `OfflineError('read')` を投げる（E1 から再試行できる。セッションは端末に残っている）。それ以外のエラー（更新の拒否など）は `signedOut`。
+  - `sendCode` / `verifyCode` の通信の失敗は `OfflineError('write')`（文言は「オフラインのため保存できませんでした」になるので、ログイン画面では必要なら画面側で言い換える）。429 または `code` に `rate_limit` を含むもの（`over_email_send_rate_limit` / `over_request_rate_limit`）は `OtpRateLimitError`。`verifyCode` の `otp_expired`・400・403 は `InvalidOtpCodeError`。それ以外は `RemoteServiceError`。
+  - `signOut()` は supabase-js の `signOut({ scope: 'local' })` が通信の前に端末のセッションを消すので、エラーは無視する。
+- `SupabaseHouseholdGateway`:
+  - RPC の業務エラーは `toAppError` で変換する（`invalid_display_name` は `ValidationError('表示名は1〜10文字で入力してください', 'displayName')`）。戻り値の形が違えば `RemoteServiceError`。`listMembers` の読めない行は読み飛ばして警告する。
+  - `importChecklists` の行の `household_id` には、最後に分かった自分の世帯 ID（`getMyMembership` / `createHousehold` / `joinHousehold` の結果。無ければ `get_my_membership` を呼ぶ）を入れる。サーバーは自分の世帯で上書きするが、`jsonb_populate_recordset` が uuid として読める値でないと失敗するため。
+  - `subscribeMembers` のチャンネルは `household-members:<householdId>`（リストの `household:<householdId>` とは別）。つながり直したときもリスナーを呼ぶ（切れている間の変更を読み直す）。
+- `TextShareGateway` は `copy` / `share` に加えて `canShare()`（「LINE などで送る」ボタンを出すか）を持つ。`share` は利用者が閉じたら `'cancelled'`。
+- `LocalUploadStateStorage.save({ status: 'none' })` はキーを消す。保存できなくても（容量制限など）投げずに警告だけにする（取り込み自体は成功しているため）。
+
 ### 9.10 モードの切り替えと組み立て（`composition.ts`）
 
 ```ts
