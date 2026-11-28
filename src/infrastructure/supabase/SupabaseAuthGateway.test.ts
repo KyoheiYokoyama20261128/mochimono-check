@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthState } from '../../application/auth/AuthGateway';
-import { InvalidOtpCodeError, OtpRateLimitError } from '../../application/auth/errors';
+import { InvalidOtpCodeError, OtpRateLimitError, UnregisteredEmailError } from '../../application/auth/errors';
 import { AuthService } from '../../application/auth/AuthService';
 import { OfflineError } from '../../application/errors';
 import { SupabaseAuthGateway, type SupabaseAuthClient } from './SupabaseAuthGateway';
@@ -104,6 +104,16 @@ describe('SupabaseAuthGateway', () => {
     await expect(gateway.sendCode('a@example.com')).rejects.toBeInstanceOf(OtpRateLimitError);
     fake.nextError = authError('AuthRetryableFetchError', 0);
     await expect(gateway.sendCode('a@example.com')).rejects.toBeInstanceOf(OfflineError);
+  });
+
+  it('sendCode: 新規登録を止めていて未登録のアドレスなら UnregisteredEmailError（文言は「登録されていません」）', async () => {
+    const { fake, gateway } = setup();
+    fake.nextError = authError('AuthApiError', 422, 'signup_disabled');
+    const error = await gateway.sendCode('stranger@example.com').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UnregisteredEmailError);
+    expect((error as Error).message).toMatch(/^このメールアドレスは登録されていません。/);
+    fake.nextError = authError('AuthApiError', 422, 'otp_disabled');
+    await expect(gateway.sendCode('stranger@example.com')).rejects.toBeInstanceOf(UnregisteredEmailError);
   });
 
   it('verifyCode: type email で確かめる。otp_expired は InvalidOtpCodeError', async () => {

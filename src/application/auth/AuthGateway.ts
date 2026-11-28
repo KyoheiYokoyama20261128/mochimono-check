@@ -11,7 +11,7 @@ export type AuthState =
 export interface AuthGateway {
   /** 端末に保存されたセッションを読み、今の状態を返す（期限切れなら更新を試みる） */
   restoreSession(): Promise<AuthState>;
-  /** コードをメールで送る（ユーザーがいなければ作る）。OtpRateLimitError / OfflineError */
+  /** コードをメールで送る（ユーザーがいなければ作る）。OtpRateLimitError / UnregisteredEmailError（新規登録を止めている）/ OfflineError */
   sendCode(email: string): Promise<void>;
   /** コードを確かめてログインする。成功したら onStateChange で signedIn を通知する。InvalidOtpCodeError / OfflineError */
   verifyCode(email: string, code: string): Promise<void>;

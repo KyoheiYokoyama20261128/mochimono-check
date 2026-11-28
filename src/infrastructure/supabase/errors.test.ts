@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvalidOtpCodeError, OtpRateLimitError } from '../../application/auth/errors';
+import { InvalidOtpCodeError, OtpRateLimitError, UnregisteredEmailError } from '../../application/auth/errors';
 import { OfflineError, RemoteServiceError } from '../../application/errors';
 import {
   AlreadyInHouseholdError,
@@ -116,6 +116,19 @@ describe('toAuthAppError', () => {
       InvalidOtpCodeError,
     );
     expect(toAuthAppError(authError('AuthApiError', 400), 'verifyCode')).toBeInstanceOf(InvalidOtpCodeError);
+  });
+
+  it('新規登録を止めていて未登録のアドレスなら（sendCode）UnregisteredEmailError', () => {
+    for (const code of ['signup_disabled', 'otp_disabled', 'user_not_found']) {
+      expect(toAuthAppError(authError('AuthApiError', 422, code), 'sendCode')).toBeInstanceOf(UnregisteredEmailError);
+    }
+    // 古い Auth サーバー: コードなし・メッセージだけ
+    const legacy = Object.assign(new Error('Signups not allowed for otp'), { name: 'AuthApiError', status: 422 });
+    expect(toAuthAppError(legacy, 'sendCode')).toBeInstanceOf(UnregisteredEmailError);
+    // verifyCode では従来どおり
+    expect(toAuthAppError(authError('AuthApiError', 400, 'otp_disabled'), 'verifyCode')).toBeInstanceOf(
+      InvalidOtpCodeError,
+    );
   });
 
   it('それ以外は RemoteServiceError', () => {

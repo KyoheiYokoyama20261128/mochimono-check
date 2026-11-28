@@ -1,4 +1,4 @@
-import { InvalidOtpCodeError, OtpRateLimitError } from '../../application/auth/errors';
+import { InvalidOtpCodeError, OtpRateLimitError, UnregisteredEmailError } from '../../application/auth/errors';
 import { OfflineError, RemoteServiceError, UserFacingError } from '../../application/errors';
 import {
   AlreadyInHouseholdError,
@@ -117,10 +117,16 @@ export function toReplaceAllError(error: unknown): Error {
   return toAppError(e ?? error, 'write');
 }
 
+/** 新規登録を止めているときに、未登録のアドレスへコードを送ろうとしたエラーのコード（supabase-js の ErrorCode） */
+const UNREGISTERED_EMAIL_CODES: ReadonlySet<string> = new Set(['signup_disabled', 'otp_disabled', 'user_not_found']);
+const SIGNUPS_NOT_ALLOWED_MESSAGE = /signups? not allowed/i;
+
 /**
  * Supabase Auth のエラー（AuthError: status・code を持つ）を変える（design.md 9.9）。
  * - 通信できない（AuthRetryableFetchError のステータス 0 など）→ OfflineError
  * - 429・over_email_send_rate_limit など → OtpRateLimitError
+ * - sendCode の signup_disabled・otp_disabled・user_not_found（新規登録を止めていて未登録のアドレス。
+ *   古い Auth サーバーはコードなしで「Signups not allowed for otp」）→ UnregisteredEmailError
  * - verifyCode の otp_expired・400・403 → InvalidOtpCodeError
  * - それ以外 → RemoteServiceError
  */
@@ -137,6 +143,12 @@ export function toAuthAppError(error: unknown, operation: 'restoreSession' | 'se
     (status === null && isNavigatorOffline());
   if (network) return new OfflineError(operation === 'restoreSession' ? 'read' : 'write', { cause: error });
   if (status === 429 || (code !== null && /rate_limit/.test(code))) return new OtpRateLimitError({ cause: error });
+  if (
+    operation === 'sendCode' &&
+    ((code !== null && UNREGISTERED_EMAIL_CODES.has(code)) || SIGNUPS_NOT_ALLOWED_MESSAGE.test(message))
+  ) {
+    return new UnregisteredEmailError({ cause: error });
+  }
   if (operation === 'verifyCode' && (code === 'otp_expired' || status === 400 || status === 403)) {
     return new InvalidOtpCodeError({ cause: error });
   }
