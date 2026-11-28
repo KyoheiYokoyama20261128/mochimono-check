@@ -105,7 +105,8 @@ describe('BrowserBackupFileGateway.pick', () => {
     const picked = gateway.pick();
     const input = created[0]!;
     expect(input.type).toBe('file');
-    expect(input.accept).toContain('application/json');
+    // iOS で JSON がグレーアウトしないよう、種類の制限はかけない
+    expect(input.accept).toBe('');
     expect(appended).toContain(input);
     expect(input.clicked).toBe(1);
     input.files = [new File(['{"schemaVersion":1}'], 'b.json')];
