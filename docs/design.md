@@ -11,6 +11,7 @@
 - 更新: 2026-11-28 持ち物の削除を、編集シート内のボタンから「行の右端のゴミ箱→確認ダイアログ」に変更（4.1）。アプリアイコンをイラストに変更
 - 更新: 2026-11-28 確認事項 Q15 の回答を反映（第2段階のログインはメールの6桁コード方式、世帯への招待も招待コード入力にする。5.6）
 - 更新: 2026-11-28 第2段階の詳細設計（9章）を追加。テーブル・RLS・RPC・Realtime、ドメインの `checkedBy` / `lastResetBy`、保存形式 v2、認証・世帯のサービス、モード切り替え、画面、テスト、実装の順番。Supabase の設定手順を `docs/supabase-setup.md` に分離。1章・3章・4.1・5.3・7章・8章を合わせて更新
+- 更新: 2026-11-28 リセット時刻を「now と全持ち物の checkedAt の最大値」に変更。相手の端末の時計が進んでいる・時計を戻した後のチェックがリセットで外れない問題への対処（6.1・9.6、8.1）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -206,7 +207,7 @@ mochimono-check/
 | `checkedCount(): number` | チェック済みの数 |
 | `isReady(): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
 | `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
-| `reset(now): Checklist` | 全チェックを外す（`lastResetAt = now`） |
+| `reset(now): Checklist` | 全チェックを外す（`lastResetAt = max(now, 全持ち物の checkedAt)`、6.1） |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
@@ -634,7 +635,8 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 }
 ```
 
-- **リセット**: リセットボタンで `lastResetAt = now` を入れるだけ。それ以前の `checkedAt` は全部無効になる。
+- **リセット**: リセットボタンで `lastResetAt = max(now, 全持ち物の checkedAt の最大値)` を入れるだけ。それ以前の `checkedAt` は全部無効になる。
+  - 通常は `lastResetAt = now`。ただし `checkedAt` が `now` より未来の持ち物（第2段階でパートナー端末の時計が進んでいた、時計を戻す前にチェックした、下の「＋1ミリ秒」で繰り上げたチェックなど）があると、`lastResetAt = now` ではその持ち物がチェック済みのまま残る。押した時点のチェックは必ず全部外れるよう、最大の `checkedAt` まで繰り上げる（同時刻は無効なので、それと同じ値で足りる）。リストの `updatedAt` は `now` のまま。
 - **日付による自動リセットはしない**（Q1 回答）。利用者は最終チェック日時（4.3）を見て、必要ならリセットボタンを押す。
 - `toggleItem(itemId, now)`: `isChecked` が true なら `uncheck`（`checkedAt = null`）、false なら `check`（`checkedAt = max(now, lastResetAt + 1ミリ秒)`）。
   - 通常は `checkedAt = now`。ただし端末の時計が遅れている（第2段階ではパートナー端末の時計が進んでいてリセット時刻が未来になっている）と `now <= lastResetAt` となり、`checkedAt = now` ではチェックしても未チェックのままになる。それを防ぐため、チェック時刻を `lastResetAt` の1ミリ秒後に繰り上げる。持ち物の `updatedAt` も同じ時刻にする。
@@ -656,6 +658,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - reset 後に再チェック → チェック済み（`checkedAt > lastResetAt`）
 - reset と同時刻のチェックは無効（境界は `<=`）
 - `now <= lastResetAt`（時計の遅れ）でも toggle でチェック済みになり、`checkedAt = lastResetAt + 1ミリ秒`
+- `checkedAt > now` の持ち物（相手の時計が進んでいた・時計を戻した後）があっても reset で全件未チェックになり、`lastResetAt` はその最大の `checkedAt`
 - `lastCheckedAt()`: 複数チェック済みなら最新の時刻、チェックを外した持ち物は対象外
 - `isReady`: 0件なら false、全件チェックで true、1件でも未チェックなら false、持ち物を追加すると false に戻る
 - 数量3の持ち物も1タップでチェック済み
@@ -701,6 +704,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 日付による自動リセットを廃止し、最終チェック日時を表示して手動リセット | Q1 回答。前夜に準備しても0時で消えない。利用者が状況を見て判断できる | リストごとに毎日／手動を選ぶ（当初要件） |
 | チェック状態を `checkedAt` と `lastResetAt` から導出する | 共有時に競合しにくい・最終チェック日時が自然に得られる・自動リセットを後から足せる（6.2） | `checked: boolean` を保存し、リセットで全件書き換える |
 | チェック時刻は `max(now, lastResetAt + 1ミリ秒)` | 端末間・端末の時計のずれで `now <= lastResetAt` になっても、タップしたらチェックが付くようにする（6.1） | `checkedAt = now` のまま（時計がずれるとタップしても何も起きない） |
+| リセット時刻は `max(now, 全持ち物の checkedAt)` | 相手の端末の時計が進んでいた・時計を戻す前のチェックが `now` より未来でも、リセットボタンで必ず全部外れるようにする（6.1） | `lastResetAt = now` のまま（未来のチェックがリセット後も残る） |
 | 数量付きの持ち物も1タップで全部チェック | Q2 回答。操作が単純 | 1個ずつ数える（0/3→1/3…） |
 | バックアップは保存形式と同じJSONで、読み込みは全置き換え | Q14 回答（シンプルな方）。形式・移行処理を共用でき、結果が予測しやすい | IDごとに `updatedAt` で新しい方を残すマージ |
 | 誰がチェック／リセットしたかは第2段階で記録・表示 | Q13 回答。第1段階は利用者が1人なので不要。操作者は `now` と同様に引数で注入する（5.4） | 第1段階から端末名などを記録する |
@@ -890,7 +894,7 @@ src/dev/fakeSharedRuntime.ts             # 開発専用の偽物の共有モー�
 
 #### 決めごと
 - **ID**: `checklists.id` / `items.id` はアプリ（`crypto.randomUUID()`）が採番するので `default` を付けない。`households` / `household_members` はサーバーで `gen_random_uuid()`。
-- **`updated_at`**: `checklists` / `items` の `created_at` / `updated_at` はドメインの値（端末の時計）をそのまま保存し、トリガーで上書きしない。集約の一部として往復させる値であり、競合は「後から届いた書き込みが勝つ」で決まるので時刻の比較には使わない（端末の時計のずれは 6.1 のルールで吸収済み）。サーバー側で管理する `household_members.updated_at` は RPC の中で `now()` を入れる。
+- **`updated_at`**: `checklists` / `items` の `created_at` / `updated_at` はドメインの値（端末の時計）をそのまま保存し、トリガーで上書きしない。集約の一部として往復させる値であり、競合は「後から届いた書き込みが勝つ」で決まるので時刻の比較には使わない（端末の時計のずれによるチェック・リセットの不具合は、6.1 のチェック時刻・リセット時刻の繰り上げで防ぐ）。サーバー側で管理する `household_members.updated_at` は RPC の中で `now()` を入れる。
 - **業務ルールの二重チェック**: 名前の長さ・数量の範囲などは CHECK 制約にも書く（ドメインで検証済みだが、壊れたデータを入れない最後の砦）。文字数は Postgres の `char_length`（コードポイント数）で、JS 側の `[...s].length` と一致する。
 - **`MemberId` は `household_members.id`**（`auth.users.id` ではない）。`checked_by` / `last_reset_by` は「同じ世帯のメンバー」への複合外部キーにし、メンバー行が消えたら `null`（「不明」扱いで日時のみ表示）にする（`on delete set null (列)` は Postgres 15 以上。Supabase は対応済み）。
 - 1人のユーザーが属せる世帯は1つ（`household_members.user_id` が unique）。
@@ -1451,7 +1455,7 @@ export interface ActionRecord { at: Date; by: MemberId | null }
 | プロパティ `lastResetBy: MemberId \| null` | 最後にリセットした人 |
 | `ChecklistSnapshot.lastResetBy` | 追加。`restore` で `lastResetAt` が `null` なのに `lastResetBy` があれば `ValidationError` |
 | `toggleItem(itemId, now, by: MemberId \| null = null)` | チェックするときは `item.check(max(now, lastResetAt + 1ms), by)`。外すときは `uncheck(now)`（`checkedBy = null`） |
-| `reset(now, by: MemberId \| null = null)` | `lastResetAt = now`、`lastResetBy = by` |
+| `reset(now, by: MemberId \| null = null)` | `lastResetAt = max(now, 全持ち物の checkedAt)`（6.1）、`lastResetBy = by` |
 | `lastChecked(): ActionRecord \| null` | チェック済みの持ち物のうち `checkedAt` が最大のもの。同時刻なら並び順で先の持ち物 |
 | `lastCheckedAt(): Date \| null` | 残す。`lastChecked()?.at ?? null` |
 | `lastReset(): ActionRecord \| null` | `lastResetAt` が `null` なら `null` |
