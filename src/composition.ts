@@ -1,5 +1,6 @@
 import { BackupService } from './application/BackupService';
 import { ChecklistService } from './application/ChecklistService';
+import { SerialExecutor } from './application/SerialExecutor';
 import type { ChecklistRepository } from './domain/checklist/ChecklistRepository';
 import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
@@ -45,9 +46,11 @@ export function createServices(options: CreateServicesOptions = {}): Services {
       eventSource: options.eventSource ?? window,
       clock,
     });
+  // 変更操作（消し込み・編集・復元）はサービスをまたいで1つずつ実行する（design.md 2.3）
+  const serial = new SerialExecutor();
   return {
-    checklistService: new ChecklistService(repository, clock, ids),
-    backupService: new BackupService(repository, clock, new JsonChecklistSerializer()),
+    checklistService: new ChecklistService(repository, clock, ids, serial),
+    backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
     clock,
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
   };

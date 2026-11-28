@@ -5,6 +5,7 @@ import { JsonChecklistSerializer } from '../infrastructure/serialization/JsonChe
 import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { BackupImportError, BackupService, backupFileName } from './BackupService';
 import { ChecklistService } from './ChecklistService';
+import { SerialExecutor } from './SerialExecutor';
 
 describe('BackupService', () => {
   let repo: InMemoryChecklistRepository;
@@ -100,5 +101,47 @@ describe('BackupService', () => {
     await checklists.createChecklist('公園');
     expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 0 });
     expect(await repo.findAll()).toEqual([]);
+  });
+
+  describe('ChecklistService との順序（SerialExecutor を共有）', () => {
+    /** findById を gate が開くまで止められるリポジトリ（取得〜保存の途中の操作を再現する） */
+    class GatedRepository extends InMemoryChecklistRepository {
+      gate: Promise<void> | null = null;
+      override async findById(id: string) {
+        if (this.gate) await this.gate;
+        return super.findById(id);
+      }
+    }
+
+    async function setup(shared: boolean) {
+      const gated = new GatedRepository();
+      const serial = new SerialExecutor();
+      const service = new ChecklistService(gated, clock, new SequentialIdGenerator('x'), serial);
+      const backupService = new BackupService(gated, clock, new JsonChecklistSerializer(), shared ? serial : new SerialExecutor());
+      const { id } = await service.createChecklist('保育園');
+      const c = await service.addItem(id, '着替え', 1);
+      // 何もチェックしていない状態のバックアップ
+      const { json } = await backupService.exportAll();
+      clock.advanceMinutes(1);
+      let open!: () => void;
+      gated.gate = new Promise<void>((r) => (open = r));
+      // 消し込みが取得の途中で止まっている間に復元を始める
+      const toggling = service.toggleItem(id, c.items[0]!.id);
+      const restoring = backupService.importReplacingAll(json);
+      await Promise.resolve();
+      open();
+      await Promise.all([toggling, restoring]);
+      return (await gated.findById(id))!;
+    }
+
+    it('実行中の消し込みが終わってから復元するので、復元した内容が残る', async () => {
+      const after = await setup(true);
+      expect(after.checkedCount()).toBe(0);
+    });
+
+    it('（参考）共有しないと、消し込みが復元の後に保存されて復元内容を上書きしてしまう', async () => {
+      const after = await setup(false);
+      expect(after.checkedCount()).toBe(1);
+    });
   });
 });

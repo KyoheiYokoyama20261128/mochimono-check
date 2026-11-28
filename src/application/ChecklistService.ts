@@ -4,6 +4,7 @@ import { ChecklistNotFoundError } from '../domain/checklist/errors';
 import type { ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
+import { SerialExecutor } from './SerialExecutor';
 
 /**
  * UI から呼ぶユースケース。「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りだけを行い、業務ルールは書かない。
@@ -11,13 +12,15 @@ import type { IdGenerator } from '../domain/shared/IdGenerator';
  * ドメインのエラー（ValidationError / ItemNotFoundError）はそのまま投げる。
  */
 export class ChecklistService {
-  // 変更系の操作を1つずつ順番に実行する（取得〜保存の間に別の操作が割り込んで上書きしないように）
-  private queue: Promise<unknown> = Promise.resolve();
-
+  /**
+   * @param serial 変更系の操作を1つずつ順番に実行する（取得〜保存の間に別の操作が割り込んで上書きしないように）。
+   *   BackupService と同じインスタンスを渡すと、復元とも順番が保証される
+   */
   constructor(
     private readonly repo: ChecklistRepository,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly serial: SerialExecutor = new SerialExecutor(),
   ) {}
 
   listAll(): Promise<Checklist[]> {
@@ -29,7 +32,7 @@ export class ChecklistService {
   }
 
   createChecklist(name: string): Promise<Checklist> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       const checklist = Checklist.create({ id: this.ids.generate(), name, now: this.clock.now() });
       await this.repo.save(checklist);
       return checklist;
@@ -41,7 +44,7 @@ export class ChecklistService {
   }
 
   deleteChecklist(id: ChecklistId): Promise<void> {
-    return this.serial(() => this.repo.delete(id));
+    return this.serial.run(() => this.repo.delete(id));
   }
 
   addItem(id: ChecklistId, name: string, quantity: number): Promise<Checklist> {
@@ -74,7 +77,7 @@ export class ChecklistService {
   }
 
   private modify(id: ChecklistId, operation: (checklist: Checklist, now: Date) => Checklist): Promise<Checklist> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       const current = await this.repo.findById(id);
       if (current === null) throw new ChecklistNotFoundError(id);
       const next = operation(current, this.clock.now());
@@ -82,11 +85,5 @@ export class ChecklistService {
       if (next !== current) await this.repo.save(next);
       return next;
     });
-  }
-
-  private serial<T>(task: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(task);
-    this.queue = result.catch(() => undefined);
-    return result;
   }
 }

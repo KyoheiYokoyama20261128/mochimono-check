@@ -1,6 +1,8 @@
+import type { Checklist } from '../domain/checklist/Checklist';
 import type { ChecklistRepository } from '../domain/checklist/ChecklistRepository';
 import type { Clock } from '../domain/shared/Clock';
 import type { ChecklistSerializer } from './ChecklistSerializer';
+import { SerialExecutor } from './SerialExecutor';
 
 /** バックアップファイルを読み込めなかった（JSON・形式・内容の不正）。データは何も変更されていない */
 export class BackupImportError extends Error {
@@ -21,14 +23,16 @@ export function backupFileName(now: Date): string {
 
 /**
  * バックアップの書き出し・読み込み。
- * design.md 2.3 の constructor(repo, clock) に加え、JSON 形式の変換を ChecklistSerializer として受け取る
- * （application から infrastructure の Mapper を直接 import できないため）。
+ * JSON 形式の変換は ChecklistSerializer として受け取る（application から infrastructure の Mapper を直接 import できないため）。
+ * 全置き換えは ChecklistService と共有の SerialExecutor で実行する（design.md 2.3）。
  */
 export class BackupService {
   constructor(
     private readonly repo: ChecklistRepository,
     private readonly clock: Clock,
     private readonly serializer: ChecklistSerializer,
+    /** ChecklistService と同じインスタンスを渡す（実行中の消し込みが復元の後に保存されないように） */
+    private readonly serial: SerialExecutor = new SerialExecutor(),
   ) {}
 
   /** 全リストを保存形式（5章）と同じJSON文字列にする */
@@ -40,13 +44,17 @@ export class BackupService {
 
   /** JSON文字列を検証し、全リストを置き換える。検証に失敗したら何も変更せず BackupImportError */
   async importReplacingAll(json: string): Promise<{ checklistCount: number }> {
-    let checklists;
+    const checklists = this.parse(json);
+    // 実行中・受付済みの変更が終わってから置き換える（後から古い内容で上書きされないように）
+    await this.serial.run(() => this.repo.replaceAll(checklists));
+    return { checklistCount: checklists.length };
+  }
+
+  private parse(json: string): Checklist[] {
     try {
-      checklists = this.serializer.deserialize(json);
+      return this.serializer.deserialize(json);
     } catch (e) {
       throw new BackupImportError({ cause: e });
     }
-    await this.repo.replaceAll(checklists);
-    return { checklistCount: checklists.length };
   }
 }
