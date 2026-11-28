@@ -1922,6 +1922,15 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - `errorMessage` は ステップ3で `UserFacingError` に対応済み（変更なし）。
 - リストの画面（S2〜S4）の操作が `ChecklistNotFoundError` で失敗したら、`useLeaveOnListNotFound()` で一覧へ置き換える（エラーは出さない）。`ChecklistService` は保存の前に `findById` で読み直すので、相手が消したリストは保存の前に「無い」と分かり、その場合リポジトリの `deleted` 通知（9.9）は出ないため。
 
+#### 実装で決めた細部（9.16 ステップ9: 設定）
+- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。並びは「世帯」→「この端末のリストを共有に移す」→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階と同じ。
+- 「世帯」のメンバー一覧は `useMembers()`。自分には「あなた」のバッジを付け、自分の表示名は `session` の状態（`updateMembership` 後の最新）から出す。一覧を読めていない間は自分だけを出す。
+- D4 で保存したら `household.renameMe` → `session.updateMembership(member)` → `useMembers().reload()`、「表示名を「◯◯」に変えました」。
+- 「この端末のリストを共有に移す」の結果の文言は `uploadResultMessage`: 「3件のリストを共有に移しました」「1件のリストを共有に移しました（2件はすでに共有済みでした）」、全部飛ばしたら「3件のリストはすべて共有済みでした」。ローカルは消さないので、移したあとも項目は残る（2回押しても重複しない）。
+- 共有モードでは「バックアップから復元する」の説明も「世帯のリストをすべて置き換えます」にする（確認ダイアログは 9.12 の文言にファイル名を添える）。
+- ログアウトは確認ダイアログのあと、一覧（`#/`）に置き換えてから `auth.signOut()`（次にログインしたときは一覧から始まる）。
+- S6: 「コピー」は表示用のコード（`K7Q-4MZ`）だけをコピーする（相手はそのまま貼り付けられる。`parseInviteCode` がハイフンを除く）。「LINE などで送る」は `share.canShare()` のときだけ出し、文面は `inviteShareText(code, アプリの URL)`。URL は `new URL(import.meta.env.BASE_URL, location.origin)`。有効期限は `formatInviteExpiry`（「今日 / 明日 7:30」、それ以降は日付）。「新しいコードを発行」の下に「新しく発行すると、前のコードは使えなくなります」。ローカルモードで `#/settings/invite` を開いたらアプリの設定へ置き換える。
+
 #### オフライン・エラーの表示
 - `ConnectionBanner`（`RootLayout` の先頭、共有モードのみ）: `connection` が `offline` の間「オフラインです。最後に読み込んだ内容を表示しています（変更は保存できません）」（`role="status"`）。
 - 操作の失敗は今までどおり各画面のエラー表示（`errorMessage`）に出る。オフラインなら「オフラインのため保存できませんでした」。

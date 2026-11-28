@@ -6,6 +6,7 @@ import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
 import { ChecklistSettingsPage } from './ui/pages/ChecklistSettingsPage';
+import { InvitePage } from './ui/pages/InvitePage';
 import { ListIndexPage } from './ui/pages/ListIndexPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
 import { ServiceProvider, useServices } from './ui/ServiceContext';
@@ -43,6 +44,7 @@ const router = createHashRouter([
       { path: '/lists/:id/edit', element: <ChecklistEditPage /> },
       { path: '/lists/:id/settings', element: <ChecklistSettingsPage /> },
       { path: '/settings', element: <AppSettingsPage /> },
+      { path: '/settings/invite', element: <InvitePage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

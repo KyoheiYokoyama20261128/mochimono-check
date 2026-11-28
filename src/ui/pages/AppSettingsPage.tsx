@@ -5,12 +5,13 @@ import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import type { NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
+import { AccountSection, HouseholdSection, LocalUploadSection } from './SharedSettingsSections';
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
-/** S5 アプリ設定（バックアップの書き出し・復元） */
+/** S5 アプリ設定（バックアップの書き出し・復元。共有モードでは世帯・共有に移す・アカウントも） */
 export function AppSettingsPage() {
-  const { backupService, backupFiles } = useServices();
+  const { backupService, backupFiles, shared } = useServices();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +60,9 @@ export function AppSettingsPage() {
           </p>
         )}
 
+        {shared && <HouseholdSection shared={shared} />}
+        {shared && <LocalUploadSection shared={shared} />}
+
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
             バックアップを書き出す
@@ -75,7 +79,11 @@ export function AppSettingsPage() {
           <h2 id="import-title" className="card__title">
             バックアップから復元する
           </h2>
-          <p className="card__text">書き出したファイルを選ぶと、今のデータをすべて置き換えます。</p>
+          <p className="card__text">
+            {shared
+              ? '書き出したファイルを選ぶと、世帯のリストをすべて置き換えます。'
+              : '書き出したファイルを選ぶと、今のデータをすべて置き換えます。'}
+          </p>
           <button type="button" className="button button--secondary" onClick={pickBackup} disabled={busy}>
             ファイルを選んで復元
           </button>
@@ -85,17 +93,29 @@ export function AppSettingsPage() {
           <h2 id="about-title" className="card__title">
             データの保存について
           </h2>
-          <p className="card__text">
-            データはこの端末のブラウザの中だけに保存されます。iPhone では、ホーム画面に追加したアプリと Safari
-            とでデータが別々です。引っ越しや機種変更のときは、バックアップを書き出して読み込んでください。
-          </p>
+          {shared ? (
+            <p className="card__text">リストは世帯のメンバーと共有され、インターネット上（Supabase）に保存されます。</p>
+          ) : (
+            <p className="card__text">
+              データはこの端末のブラウザの中だけに保存されます。iPhone では、ホーム画面に追加したアプリと Safari
+              とでデータが別々です。引っ越しや機種変更のときは、バックアップを書き出して読み込んでください。
+            </p>
+          )}
         </section>
+
+        {shared && <AccountSection shared={shared} />}
       </main>
 
       <ConfirmDialog
         open={pending !== null}
         title="バックアップから復元しますか？"
-        message={pending ? `今のデータは消えます。「${pending.name}」の内容にすべて置き換えます。` : undefined}
+        message={
+          pending === null
+            ? undefined
+            : shared
+              ? `世帯のリストがすべて「${pending.name}」の内容に置き換わります。パートナーの端末にも反映されます。`
+              : `今のデータは消えます。「${pending.name}」の内容にすべて置き換えます。`
+        }
         confirmLabel="復元する"
         danger
         onConfirm={restore}
