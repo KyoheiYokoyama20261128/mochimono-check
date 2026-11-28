@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChecklistChangeEvent } from '../domain/checklist/ChecklistRepository';
+import { InMemoryChecklistRepository } from '../infrastructure/repository/InMemoryChecklistRepository';
+import { JsonChecklistSerializer } from '../infrastructure/serialization/JsonChecklistSerializer';
+import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
+import { BackupImportError, BackupService, backupFileName } from './BackupService';
+import { ChecklistService } from './ChecklistService';
+
+describe('BackupService', () => {
+  let repo: InMemoryChecklistRepository;
+  let clock: FixedClock;
+  let checklists: ChecklistService;
+  let backup: BackupService;
+
+  beforeEach(async () => {
+    repo = new InMemoryChecklistRepository();
+    // JST 2026-11-28 21:05
+    clock = new FixedClock(new Date('2026-11-28T12:05:00.000Z'));
+    checklists = new ChecklistService(repo, clock, new SequentialIdGenerator());
+    backup = new BackupService(repo, clock, new JsonChecklistSerializer());
+
+    const { id } = await checklists.createChecklist('保育園');
+    const c = await checklists.addItem(id, '着替え', 3);
+    await checklists.addItem(id, '連絡帳', 1);
+    clock.advanceMinutes(1);
+    await checklists.toggleItem(id, c.items[0]!.id);
+    await checklists.createChecklist('旅行');
+  });
+
+  const snapshots = async () => (await repo.findAll()).map((c) => c.toSnapshot());
+
+  it('ファイル名は mochimono-check-backup-YYYYMMDD-HHmm.json（端末ローカル時刻）', async () => {
+    const { fileName } = await backup.exportAll();
+    expect(fileName).toBe('mochimono-check-backup-20261128-2106.json');
+    // UTC では前日でも JST の日付になる
+    expect(backupFileName(new Date('2026-01-01T15:04:00.000Z'))).toBe('mochimono-check-backup-20260102-0004.json');
+  });
+
+  it('書き出しは保存形式（schemaVersion・exportedAt 付き）の JSON', async () => {
+    const { json } = await backup.exportAll();
+    const parsed = JSON.parse(json);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.exportedAt).toBe('2026-11-28T12:06:00.000Z');
+    expect(parsed.checklists.map((c: { name: string }) => c.name)).toEqual(['保育園', '旅行']);
+  });
+
+  it('書き出し → 読み込みで同じ内容に戻る', async () => {
+    const before = await snapshots();
+    const { json } = await backup.exportAll();
+    await repo.replaceAll([]);
+    expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 2 });
+    expect(await snapshots()).toEqual(before);
+  });
+
+  it('読み込みは全置き換え（今のデータは消える）', async () => {
+    const { json } = await backup.exportAll();
+    await checklists.createChecklist('公園');
+    await backup.importReplacingAll(json);
+    expect((await repo.findAll()).map((c) => c.name)).toEqual(['保育園', '旅行']);
+  });
+
+  it('読み込み後に replacedAll が通知される', async () => {
+    const { json } = await backup.exportAll();
+    const events: ChecklistChangeEvent[] = [];
+    repo.subscribe((e) => events.push(e));
+    await backup.importReplacingAll(json);
+    expect(events).toEqual([{ type: 'replacedAll' }]);
+  });
+
+  it.each([
+    ['不正なJSON', '{"schemaVersion": 1, '],
+    ['空文字', ''],
+    ['root が配列', '[]'],
+    ['schemaVersion がない', '{"checklists": []}'],
+    ['未対応のバージョン', '{"schemaVersion": 99, "checklists": []}'],
+  ])('%s では何も変更せず BackupImportError', async (_label, json) => {
+    const before = await snapshots();
+    const replaceSpy = vi.spyOn(repo, 'replaceAll');
+    await expect(backup.importReplacingAll(json)).rejects.toBeInstanceOf(BackupImportError);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(await snapshots()).toEqual(before);
+  });
+
+  it('1件でも不正な持ち物があれば何も変更しない', async () => {
+    const before = await snapshots();
+    const parsed = JSON.parse((await backup.exportAll()).json);
+    parsed.checklists[0].items[1].quantity = 0;
+    await expect(backup.importReplacingAll(JSON.stringify(parsed))).rejects.toBeInstanceOf(BackupImportError);
+    expect(await snapshots()).toEqual(before);
+  });
+
+  it('エラーの cause に原因が入る', async () => {
+    const error = await backup.importReplacingAll('{').catch((e: unknown) => e);
+    expect((error as BackupImportError).cause).toBeInstanceOf(Error);
+  });
+
+  it('リストが0件のバックアップも書き出し・読み込みできる', async () => {
+    await repo.replaceAll([]);
+    const { json } = await backup.exportAll();
+    await checklists.createChecklist('公園');
+    expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 0 });
+    expect(await repo.findAll()).toEqual([]);
+  });
+});
