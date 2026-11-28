@@ -164,11 +164,17 @@ export class Checklist {
     return this.copy({ items }, now);
   }
 
-  /** 消し込み／解除の切り替え。数量付きでも1回で全部チェック済みになる */
+  /**
+   * 消し込み／解除の切り替え。数量付きでも1回で全部チェック済みになる。
+   * チェック時刻は max(now, lastResetAt + 1ms)。端末の時計が遅れて now <= lastResetAt でも
+   * タップしたらチェック済みになるようにする（6.1）
+   */
   toggleItem(itemId: ItemId, now: Date): Checklist {
     const item = this.getItem(itemId);
-    const toggled = this.isItemChecked(itemId) ? item.uncheck(now) : item.check(now);
-    return this.replaceItem(toggled);
+    if (this.isItemChecked(itemId)) return this.replaceItem(item.uncheck(now));
+    const nowMs = toTime(now, 'now');
+    const checkedAtMs = this.lastResetAtMs !== null && nowMs <= this.lastResetAtMs ? this.lastResetAtMs + 1 : nowMs;
+    return this.replaceItem(item.check(new Date(checkedAtMs)));
   }
 
   /** 全チェックを外す（lastResetAt = now）。持ち物は書き換えない */

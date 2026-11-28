@@ -321,12 +321,42 @@ describe('reset', () => {
   });
 
   it('reset と同時刻のチェックは無効（境界は <=）', () => {
-    const c = withItems().reset(at(20)).toggleItem('a', at(20));
-    expect(c.getItem('a').checkedAt).toEqual(at(20));
+    const snapshot = withItems().reset(at(20)).toSnapshot();
+    const items = snapshot.items.map((i) => (i.id === 'a' ? { ...i, checkedAt: at(20) } : i));
+    const c = Checklist.restore({ ...snapshot, items });
     expect(c.isItemChecked('a')).toBe(false);
     // 1ミリ秒後なら有効
-    const c2 = withItems().reset(at(20)).toggleItem('a', new Date(at(20).getTime() + 1));
-    expect(c2.isItemChecked('a')).toBe(true);
+    const items2 = snapshot.items.map((i) => (i.id === 'a' ? { ...i, checkedAt: new Date(at(20).getTime() + 1) } : i));
+    expect(Checklist.restore({ ...snapshot, items: items2 }).isItemChecked('a')).toBe(true);
+  });
+
+  it('reset と同時刻に toggle してもチェック済みになる（checkedAt は lastResetAt + 1ms）', () => {
+    const c = withItems().reset(at(20)).toggleItem('a', at(20));
+    expect(c.isItemChecked('a')).toBe(true);
+    expect(c.getItem('a').checkedAt).toEqual(new Date(at(20).getTime() + 1));
+  });
+
+  it('端末の時計がリセット時刻より遅れていても toggle でチェック済みになる', () => {
+    // 例: 第2段階でパートナー端末の時計が進んでいて、リセット時刻が自分の now より未来
+    const c = withItems().reset(at(30)).toggleItem('a', at(25));
+    expect(c.isItemChecked('a')).toBe(true);
+    expect(c.getItem('a').checkedAt).toEqual(new Date(at(30).getTime() + 1));
+    expect(c.getItem('a').updatedAt).toEqual(new Date(at(30).getTime() + 1));
+    expect(c.lastCheckedAt()).toEqual(new Date(at(30).getTime() + 1));
+    expect(c.isReady()).toBe(false);
+    // もう一度 toggle で外れる
+    expect(c.toggleItem('a', at(26)).isItemChecked('a')).toBe(false);
+  });
+
+  it('時計が遅れていても、全部チェックすれば準備OK', () => {
+    const c = withItems().reset(at(30));
+    const done = ['a', 'b', 'c'].reduce((acc, id) => acc.toggleItem(id, at(10)), c);
+    expect(done.isReady()).toBe(true);
+  });
+
+  it('now がリセット時刻より後なら checkedAt = now のまま', () => {
+    const c = withItems().reset(at(20)).toggleItem('a', at(21));
+    expect(c.getItem('a').checkedAt).toEqual(at(21));
   });
 
   it('空のリストも reset できる', () => {
