@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import { ValidationError } from './errors';
+import { Item, type ItemSnapshot } from './Item';
+
+const T0 = new Date('2026-11-28T07:00:00.000Z');
+const T1 = new Date('2026-11-28T08:00:00.000Z');
+
+function make(overrides: Partial<{ name: string; quantity: number }> = {}): Item {
+  return Item.create({ id: 'i1', name: '着替え', quantity: 3, sortOrder: 1000, ...overrides }, T0);
+}
+
+describe('Item.create', () => {
+  it('値を持ち、未チェック、createdAt/updatedAt は now', () => {
+    const item = make();
+    expect(item.id).toBe('i1');
+    expect(item.name).toBe('着替え');
+    expect(item.quantity).toBe(3);
+    expect(item.sortOrder).toBe(1000);
+    expect(item.checkedAt).toBeNull();
+    expect(item.createdAt).toEqual(T0);
+    expect(item.updatedAt).toEqual(T0);
+  });
+
+  it('数量を省略すると 1', () => {
+    expect(Item.create({ id: 'i1', name: 'タオル', sortOrder: 1000 }, T0).quantity).toBe(1);
+  });
+
+  it('名前の前後の空白を除去する', () => {
+    expect(make({ name: '  連絡帳 　' }).name).toBe('連絡帳');
+  });
+
+  it.each(['', '   ', '　'])('空の名前 %j は ValidationError', (name) => {
+    expect(() => make({ name })).toThrow(ValidationError);
+  });
+
+  it('名前は30文字まで（31文字はエラー）', () => {
+    expect(make({ name: 'あ'.repeat(30) }).name).toHaveLength(30);
+    expect(() => make({ name: 'あ'.repeat(31) })).toThrow(ValidationError);
+  });
+
+  it('絵文字はコードポイント単位で数える', () => {
+    expect(make({ name: '👕'.repeat(30) }).name).toBe('👕'.repeat(30));
+    expect(() => make({ name: '👕'.repeat(31) })).toThrow(ValidationError);
+  });
+
+  it.each([0, 100, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('数量 %s は ValidationError', (quantity) => {
+    try {
+      make({ quantity });
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ValidationError);
+      expect((e as ValidationError).field).toBe('quantity');
+    }
+  });
+
+  it('数量 1 と 99 は有効', () => {
+    expect(make({ quantity: 1 }).quantity).toBe(1);
+    expect(make({ quantity: 99 }).quantity).toBe(99);
+  });
+
+  it('空の ID・不正な sortOrder・不正な now は ValidationError', () => {
+    expect(() => Item.create({ id: '', name: 'a', sortOrder: 1 }, T0)).toThrow(ValidationError);
+    expect(() => Item.create({ id: 'x', name: 'a', sortOrder: Number.NaN }, T0)).toThrow(ValidationError);
+    expect(() => Item.create({ id: 'x', name: 'a', sortOrder: 1 }, new Date('x'))).toThrow(ValidationError);
+  });
+});
+
+describe('Item の変更（イミュータブル）', () => {
+  it('withName は新しいインスタンスを返し、元は変わらない', () => {
+    const item = make();
+    const renamed = item.withName(' パジャマ ', T1);
+    expect(renamed).not.toBe(item);
+    expect(renamed.name).toBe('パジャマ');
+    expect(renamed.updatedAt).toEqual(T1);
+    expect(renamed.createdAt).toEqual(T0);
+    expect(item.name).toBe('着替え');
+    expect(item.updatedAt).toEqual(T0);
+  });
+
+  it('withName は同じ名前なら自身を返す', () => {
+    const item = make();
+    expect(item.withName(' 着替え ', T1)).toBe(item);
+  });
+
+  it('withName は不正な名前を拒否する', () => {
+    expect(() => make().withName('', T1)).toThrow(ValidationError);
+  });
+
+  it('withQuantity', () => {
+    const item = make();
+    const changed = item.withQuantity(5, T1);
+    expect(changed.quantity).toBe(5);
+    expect(changed.updatedAt).toEqual(T1);
+    expect(item.quantity).toBe(3);
+    expect(item.withQuantity(3, T1)).toBe(item);
+    expect(() => item.withQuantity(0, T1)).toThrow(ValidationError);
+  });
+
+  it('withSortOrder', () => {
+    const item = make();
+    expect(item.withSortOrder(1500, T1).sortOrder).toBe(1500);
+    expect(item.withSortOrder(1000, T1)).toBe(item);
+  });
+
+  it('check は checkedAt と updatedAt を now にする', () => {
+    const checked = make().check(T1);
+    expect(checked.checkedAt).toEqual(T1);
+    expect(checked.updatedAt).toEqual(T1);
+  });
+
+  it('uncheck は checkedAt を null にし updatedAt を更新する', () => {
+    const T2 = new Date('2026-11-28T09:00:00.000Z');
+    const unchecked = make().check(T1).uncheck(T2);
+    expect(unchecked.checkedAt).toBeNull();
+    expect(unchecked.updatedAt).toEqual(T2);
+  });
+
+  it('getter が返す Date を書き換えても Item は変わらない', () => {
+    const item = make().check(T1);
+    item.checkedAt?.setFullYear(2000);
+    item.createdAt.setFullYear(2000);
+    expect(item.checkedAt).toEqual(T1);
+    expect(item.createdAt).toEqual(T0);
+  });
+
+  it('インスタンスは凍結されている', () => {
+    const item = make();
+    expect(Object.isFrozen(item)).toBe(true);
+  });
+});
+
+describe('Item.label', () => {
+  it('数量1なら名前のみ', () => {
+    expect(make({ name: '連絡帳', quantity: 1 }).label).toBe('連絡帳');
+  });
+  it('数量2以上なら「名前 ×数量」', () => {
+    expect(make().label).toBe('着替え ×3');
+  });
+});
+
+describe('Item.restore / toSnapshot', () => {
+  const snapshot: ItemSnapshot = {
+    id: 'i1',
+    name: '着替え',
+    quantity: 3,
+    sortOrder: 1500.5,
+    checkedAt: new Date('2026-11-28T12:10:00.000Z'),
+    createdAt: T0,
+    updatedAt: new Date('2026-11-28T12:10:00.000Z'),
+  };
+
+  it('restore → toSnapshot で同じ値に戻る（時刻は更新しない）', () => {
+    expect(Item.restore(snapshot).toSnapshot()).toEqual(snapshot);
+  });
+
+  it('restore は入力の Date をコピーする', () => {
+    const input = { ...snapshot, createdAt: new Date(T0) };
+    const item = Item.restore(input);
+    input.createdAt.setFullYear(2000);
+    expect(item.createdAt).toEqual(T0);
+  });
+
+  it('restore は不正な値を拒否する', () => {
+    expect(() => Item.restore({ ...snapshot, name: '' })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, quantity: 0 })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, checkedAt: new Date('x') })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, createdAt: 'x' as unknown as Date })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, sortOrder: Number.POSITIVE_INFINITY })).toThrow(ValidationError);
+  });
+});

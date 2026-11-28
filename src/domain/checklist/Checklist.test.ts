@@ -1,0 +1,432 @@
+import { describe, expect, it } from 'vitest';
+import { Checklist, type ChecklistSnapshot } from './Checklist';
+import { DomainError, ItemNotFoundError, ValidationError } from './errors';
+
+/** 2026-11-28 07:00 UTC から minutes 分後 */
+function at(minutes: number): Date {
+  return new Date(Date.UTC(2026, 10, 28, 7, 0) + minutes * 60_000);
+}
+
+function empty(): Checklist {
+  return Checklist.create({ id: 'c1', name: '保育園', now: at(0) });
+}
+
+/** 持ち物 a, b, c（sortOrder 1000, 2000, 3000） */
+function withItems(): Checklist {
+  return empty()
+    .addItem({ id: 'a', name: '着替え', quantity: 3 }, at(1))
+    .addItem({ id: 'b', name: '連絡帳', quantity: 1 }, at(2))
+    .addItem({ id: 'c', name: 'タオル', quantity: 2 }, at(3));
+}
+
+const ids = (c: Checklist) => c.items.map((i) => i.id);
+const orders = (c: Checklist) => c.items.map((i) => i.sortOrder);
+
+describe('Checklist.create', () => {
+  it('空のリストを作る', () => {
+    const c = empty();
+    expect(c.id).toBe('c1');
+    expect(c.name).toBe('保育園');
+    expect(c.items).toEqual([]);
+    expect(c.lastResetAt).toBeNull();
+    expect(c.createdAt).toEqual(at(0));
+    expect(c.updatedAt).toEqual(at(0));
+  });
+
+  it('名前の前後の空白を除去し、1〜30文字を検証する', () => {
+    expect(Checklist.create({ id: 'c1', name: '  旅行 ', now: at(0) }).name).toBe('旅行');
+    expect(() => Checklist.create({ id: 'c1', name: ' ', now: at(0) })).toThrow(ValidationError);
+    expect(() => Checklist.create({ id: 'c1', name: 'a'.repeat(31), now: at(0) })).toThrow(ValidationError);
+    expect(Checklist.create({ id: 'c1', name: 'a'.repeat(30), now: at(0) }).name).toHaveLength(30);
+  });
+
+  it('空の ID は拒否する', () => {
+    expect(() => Checklist.create({ id: '', name: '保育園', now: at(0) })).toThrow(ValidationError);
+  });
+
+  it('インスタンスと items は凍結されている', () => {
+    const c = withItems();
+    expect(Object.isFrozen(c)).toBe(true);
+    expect(Object.isFrozen(c.items)).toBe(true);
+  });
+});
+
+describe('rename', () => {
+  it('新しいインスタンスを返し updatedAt を更新する', () => {
+    const c = empty();
+    const renamed = c.rename(' 公園 ', at(5));
+    expect(renamed.name).toBe('公園');
+    expect(renamed.updatedAt).toEqual(at(5));
+    expect(renamed.createdAt).toEqual(at(0));
+    expect(c.name).toBe('保育園');
+  });
+
+  it('同じ名前なら自身を返す', () => {
+    const c = empty();
+    expect(c.rename('保育園', at(5))).toBe(c);
+  });
+
+  it('不正な名前は拒否する', () => {
+    expect(() => empty().rename('', at(5))).toThrow(ValidationError);
+  });
+});
+
+describe('addItem', () => {
+  it('末尾に 1000 刻みの sortOrder で追加する', () => {
+    const c = withItems();
+    expect(ids(c)).toEqual(['a', 'b', 'c']);
+    expect(orders(c)).toEqual([1000, 2000, 3000]);
+    expect(c.items[0]?.createdAt).toEqual(at(1));
+    expect(c.updatedAt).toEqual(at(3));
+  });
+
+  it('数量を省略すると 1', () => {
+    expect(empty().addItem({ id: 'a', name: '帽子' }, at(1)).getItem('a').quantity).toBe(1);
+  });
+
+  it('元のリストは変わらない', () => {
+    const c = empty();
+    c.addItem({ id: 'a', name: '帽子', quantity: 1 }, at(1));
+    expect(c.items).toHaveLength(0);
+  });
+
+  it('不正な名前・数量は拒否する', () => {
+    expect(() => empty().addItem({ id: 'a', name: '', quantity: 1 }, at(1))).toThrow(ValidationError);
+    expect(() => empty().addItem({ id: 'a', name: '帽子', quantity: 100 }, at(1))).toThrow(ValidationError);
+  });
+
+  it('ID の重複は拒否する', () => {
+    expect(() => withItems().addItem({ id: 'a', name: '帽子', quantity: 1 }, at(9))).toThrow(DomainError);
+  });
+
+  it('末尾の sortOrder の次になる（移動後でも）', () => {
+    const c = withItems().moveItem('c', 0, at(4)).addItem({ id: 'd', name: '帽子' }, at(5));
+    expect(ids(c)).toEqual(['c', 'a', 'b', 'd']);
+    expect(c.getItem('d').sortOrder).toBe(3000);
+  });
+});
+
+describe('updateItem', () => {
+  it('名前と数量を変更し、持ち物の updatedAt だけ更新する', () => {
+    const c = withItems();
+    const updated = c.updateItem('a', { name: 'パジャマ', quantity: 2 }, at(10));
+    const item = updated.getItem('a');
+    expect(item.name).toBe('パジャマ');
+    expect(item.quantity).toBe(2);
+    expect(item.updatedAt).toEqual(at(10));
+    expect(updated.updatedAt).toEqual(c.updatedAt);
+    expect(c.getItem('a').name).toBe('着替え');
+  });
+
+  it('片方だけの変更もできる', () => {
+    const updated = withItems().updateItem('a', { quantity: 5 }, at(10));
+    expect(updated.getItem('a').name).toBe('着替え');
+    expect(updated.getItem('a').quantity).toBe(5);
+  });
+
+  it('変更がなければ自身を返す', () => {
+    const c = withItems();
+    expect(c.updateItem('a', {}, at(10))).toBe(c);
+    expect(c.updateItem('a', { name: '着替え', quantity: 3 }, at(10))).toBe(c);
+  });
+
+  it('チェック状態は保たれる', () => {
+    const c = withItems().toggleItem('a', at(5)).updateItem('a', { name: 'パジャマ' }, at(10));
+    expect(c.isItemChecked('a')).toBe(true);
+  });
+
+  it('不正な値・存在しない ID は拒否する', () => {
+    expect(() => withItems().updateItem('a', { quantity: 0 }, at(10))).toThrow(ValidationError);
+    expect(() => withItems().updateItem('a', { name: '  ' }, at(10))).toThrow(ValidationError);
+    expect(() => withItems().updateItem('zzz', { name: 'x' }, at(10))).toThrow(ItemNotFoundError);
+  });
+});
+
+describe('removeItem', () => {
+  it('削除し updatedAt を更新する', () => {
+    const c = withItems().removeItem('b', at(10));
+    expect(ids(c)).toEqual(['a', 'c']);
+    expect(c.updatedAt).toEqual(at(10));
+  });
+
+  it('存在しない ID は ItemNotFoundError', () => {
+    try {
+      withItems().removeItem('zzz', at(10));
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ItemNotFoundError);
+      expect(e).toBeInstanceOf(DomainError);
+      expect((e as ItemNotFoundError).itemId).toBe('zzz');
+    }
+  });
+
+  it('チェック済みを消すと isReady が変わりうる', () => {
+    const c = withItems().toggleItem('a', at(5)).toggleItem('b', at(6));
+    expect(c.isReady()).toBe(false);
+    expect(c.removeItem('c', at(7)).isReady()).toBe(true);
+  });
+});
+
+describe('moveItem', () => {
+  it('上へ移動すると前後の中間値が入る', () => {
+    const c = withItems().moveItem('c', 1, at(10));
+    expect(ids(c)).toEqual(['a', 'c', 'b']);
+    expect(orders(c)).toEqual([1000, 1500, 2000]);
+    expect(c.getItem('c').updatedAt).toEqual(at(10));
+    expect(c.getItem('a').updatedAt).toEqual(at(1));
+    expect(c.updatedAt).toEqual(at(10));
+  });
+
+  it('下へ移動', () => {
+    const c = withItems().moveItem('a', 1, at(10));
+    expect(ids(c)).toEqual(['b', 'a', 'c']);
+    expect(orders(c)).toEqual([2000, 2500, 3000]);
+  });
+
+  it('先頭へ移動すると先頭 - 1000', () => {
+    const c = withItems().moveItem('c', 0, at(10));
+    expect(ids(c)).toEqual(['c', 'a', 'b']);
+    expect(orders(c)).toEqual([0, 1000, 2000]);
+  });
+
+  it('末尾へ移動すると末尾 + 1000', () => {
+    const c = withItems().moveItem('a', 2, at(10));
+    expect(ids(c)).toEqual(['b', 'c', 'a']);
+    expect(orders(c)).toEqual([2000, 3000, 4000]);
+  });
+
+  it('範囲外の toIndex は先頭／末尾に丸める', () => {
+    expect(ids(withItems().moveItem('a', 99, at(10)))).toEqual(['b', 'c', 'a']);
+    expect(ids(withItems().moveItem('c', -5, at(10)))).toEqual(['c', 'a', 'b']);
+  });
+
+  it('同じ位置なら自身を返す', () => {
+    const c = withItems();
+    expect(c.moveItem('b', 1, at(10))).toBe(c);
+    const single = empty().addItem({ id: 'a', name: '帽子' }, at(1));
+    expect(single.moveItem('a', 3, at(10))).toBe(single);
+  });
+
+  it('整数でない toIndex・存在しない ID は拒否する', () => {
+    expect(() => withItems().moveItem('a', 1.5, at(10))).toThrow(ValidationError);
+    expect(() => withItems().moveItem('zzz', 0, at(10))).toThrow(ItemNotFoundError);
+  });
+
+  it('前後の差が 1 未満になったら 1000 刻みで振り直す', () => {
+    // a と b の間に c, b を交互に入れ続けると間隔が半分ずつ詰まる
+    let c = withItems();
+    let renumberedAt = -1;
+    for (let n = 0; n < 20 && renumberedAt < 0; n++) {
+      c = c.moveItem(n % 2 === 0 ? 'c' : 'b', 1, at(10 + n));
+      const o = orders(c);
+      // 並び順は常に狭義単調増加
+      for (let i = 1; i < o.length; i++) expect(o[i]).toBeGreaterThan(o[i - 1] as number);
+      if (o.join() === '1000,2000,3000') renumberedAt = n;
+    }
+    // 差 1000 が半分ずつになり、1 未満になった次の移動で振り直される（10回の中間値挿入の後）
+    expect(renumberedAt).toBe(10);
+  });
+
+  it('振り直しでは順序が正しく、並び順が変わった持ち物の updatedAt が更新される', () => {
+    const snapshot: ChecklistSnapshot = {
+      ...withItems().toSnapshot(),
+      items: withItems()
+        .toSnapshot()
+        .items.map((s, i) => ({ ...s, sortOrder: [1, 1.5, 2][i] as number })),
+    };
+    const c = Checklist.restore(snapshot).moveItem('c', 1, at(20));
+    expect(ids(c)).toEqual(['a', 'c', 'b']);
+    expect(orders(c)).toEqual([1000, 2000, 3000]);
+    expect(c.items.every((i) => i.updatedAt.getTime() === at(20).getTime())).toBe(true);
+  });
+
+  it('チェック状態は保たれる', () => {
+    const c = withItems().toggleItem('c', at(5)).moveItem('c', 0, at(6));
+    expect(c.isItemChecked('c')).toBe(true);
+  });
+});
+
+describe('toggleItem / isItemChecked', () => {
+  it('未チェック → toggle でチェック済み、もう一度 toggle で未チェック', () => {
+    const c0 = withItems();
+    expect(c0.isItemChecked('a')).toBe(false);
+    const c1 = c0.toggleItem('a', at(10));
+    expect(c1.isItemChecked('a')).toBe(true);
+    expect(c1.getItem('a').checkedAt).toEqual(at(10));
+    const c2 = c1.toggleItem('a', at(11));
+    expect(c2.isItemChecked('a')).toBe(false);
+    expect(c2.getItem('a').checkedAt).toBeNull();
+    expect(c0.isItemChecked('a')).toBe(false);
+  });
+
+  it('数量3の持ち物も1タップでチェック済み', () => {
+    const c = withItems().toggleItem('a', at(10));
+    expect(c.getItem('a').quantity).toBe(3);
+    expect(c.isItemChecked('a')).toBe(true);
+    expect(c.checkedCount()).toBe(1);
+  });
+
+  it('何日経ってもチェック済みのまま（自動では外れない）', () => {
+    const c = withItems().toggleItem('a', at(10));
+    // 判定に now は使わない。30日後に別の操作をしてもチェックは残る
+    const later = c.toggleItem('b', at(60 * 24 * 30));
+    expect(later.isItemChecked('a')).toBe(true);
+    expect(later.lastCheckedAt()).toEqual(at(60 * 24 * 30));
+  });
+
+  it('toggle は持ち物の updatedAt を更新するが、リストの updatedAt は変えない', () => {
+    const c = withItems();
+    const toggled = c.toggleItem('a', at(10));
+    expect(toggled.getItem('a').updatedAt).toEqual(at(10));
+    expect(toggled.updatedAt).toEqual(c.updatedAt);
+  });
+
+  it('チェックしても位置は動かない', () => {
+    expect(ids(withItems().toggleItem('a', at(10)))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('存在しない ID は ItemNotFoundError', () => {
+    expect(() => withItems().toggleItem('zzz', at(10))).toThrow(ItemNotFoundError);
+    expect(() => withItems().isItemChecked('zzz')).toThrow(ItemNotFoundError);
+    expect(() => withItems().getItem('zzz')).toThrow(ItemNotFoundError);
+  });
+});
+
+describe('reset', () => {
+  it('reset 後は全件未チェック、lastCheckedAt() は null', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).reset(at(20));
+    expect(c.lastResetAt).toEqual(at(20));
+    expect(c.updatedAt).toEqual(at(20));
+    expect(c.checkedCount()).toBe(0);
+    expect(c.items.every((i) => !c.isItemChecked(i.id))).toBe(true);
+    expect(c.lastCheckedAt()).toBeNull();
+  });
+
+  it('持ち物は書き換えない（checkedAt・updatedAt はそのまま）', () => {
+    const before = withItems().toggleItem('a', at(10));
+    const after = before.reset(at(20));
+    expect(after.items).toEqual(before.items);
+    expect(after.getItem('a').checkedAt).toEqual(at(10));
+  });
+
+  it('reset 後に再チェック → チェック済み（checkedAt > lastResetAt）', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20)).toggleItem('a', at(21));
+    expect(c.isItemChecked('a')).toBe(true);
+    expect(c.lastCheckedAt()).toEqual(at(21));
+  });
+
+  it('reset 前にチェックされた（無効な）持ち物を toggle するとチェック済みになる', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20));
+    expect(c.toggleItem('a', at(21)).isItemChecked('a')).toBe(true);
+  });
+
+  it('reset と同時刻のチェックは無効（境界は <=）', () => {
+    const c = withItems().reset(at(20)).toggleItem('a', at(20));
+    expect(c.getItem('a').checkedAt).toEqual(at(20));
+    expect(c.isItemChecked('a')).toBe(false);
+    // 1ミリ秒後なら有効
+    const c2 = withItems().reset(at(20)).toggleItem('a', new Date(at(20).getTime() + 1));
+    expect(c2.isItemChecked('a')).toBe(true);
+  });
+
+  it('空のリストも reset できる', () => {
+    expect(empty().reset(at(5)).lastResetAt).toEqual(at(5));
+  });
+});
+
+describe('checkedCount / isReady', () => {
+  it('0件なら isReady は false', () => {
+    expect(empty().isReady()).toBe(false);
+    expect(empty().checkedCount()).toBe(0);
+  });
+
+  it('全件チェックで true、1件でも未チェックなら false', () => {
+    let c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11));
+    expect(c.checkedCount()).toBe(2);
+    expect(c.isReady()).toBe(false);
+    c = c.toggleItem('c', at(12));
+    expect(c.checkedCount()).toBe(3);
+    expect(c.isReady()).toBe(true);
+  });
+
+  it('持ち物を追加すると false に戻る', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
+    expect(c.isReady()).toBe(true);
+    expect(c.addItem({ id: 'd', name: '帽子' }, at(13)).isReady()).toBe(false);
+  });
+
+  it('reset すると false', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
+    expect(c.reset(at(13)).isReady()).toBe(false);
+  });
+});
+
+describe('lastCheckedAt', () => {
+  it('チェックがなければ null', () => {
+    expect(withItems().lastCheckedAt()).toBeNull();
+  });
+
+  it('複数チェック済みなら最新の時刻', () => {
+    const c = withItems().toggleItem('b', at(12)).toggleItem('a', at(10)).toggleItem('c', at(11));
+    expect(c.lastCheckedAt()).toEqual(at(12));
+  });
+
+  it('チェックを外した持ち物は対象外', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(12)).toggleItem('b', at(13));
+    expect(c.lastCheckedAt()).toEqual(at(10));
+  });
+
+  it('reset より前のチェックは対象外', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20)).toggleItem('b', at(15 + 10));
+    expect(c.lastCheckedAt()).toEqual(at(25));
+  });
+});
+
+describe('restore / toSnapshot', () => {
+  it('toSnapshot → restore で同じ内容に戻る', () => {
+    const c = withItems().toggleItem('a', at(10)).reset(at(20)).toggleItem('b', at(21)).moveItem('c', 0, at(22));
+    const restored = Checklist.restore(c.toSnapshot());
+    expect(restored.toSnapshot()).toEqual(c.toSnapshot());
+    expect(restored.isItemChecked('a')).toBe(false);
+    expect(restored.isItemChecked('b')).toBe(true);
+    expect(ids(restored)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('restore は時刻を更新しない', () => {
+    const snapshot = withItems().toSnapshot();
+    const restored = Checklist.restore(snapshot);
+    expect(restored.createdAt).toEqual(at(0));
+    expect(restored.updatedAt).toEqual(at(3));
+  });
+
+  it('restore は items を sortOrder 順に並べる', () => {
+    const snapshot = withItems().toSnapshot();
+    const shuffled = { ...snapshot, items: [snapshot.items[2], snapshot.items[0], snapshot.items[1]] as ChecklistSnapshot['items'] };
+    expect(ids(Checklist.restore(shuffled))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('toSnapshot の値を書き換えても元のリストは変わらない', () => {
+    const c = withItems();
+    const snapshot = c.toSnapshot();
+    snapshot.items.pop();
+    snapshot.createdAt.setFullYear(2000);
+    expect(c.items).toHaveLength(3);
+    expect(c.createdAt).toEqual(at(0));
+  });
+
+  it('不正なデータは ValidationError', () => {
+    const base = withItems().toSnapshot();
+    expect(() => Checklist.restore({ ...base, name: '' })).toThrow(ValidationError);
+    expect(() => Checklist.restore({ ...base, id: '' })).toThrow(ValidationError);
+    expect(() => Checklist.restore({ ...base, lastResetAt: new Date('x') })).toThrow(ValidationError);
+    expect(() => Checklist.restore({ ...base, updatedAt: new Date('x') })).toThrow(ValidationError);
+    expect(() => Checklist.restore({ ...base, items: null as unknown as [] })).toThrow(ValidationError);
+    const badItem = { ...base, items: [{ ...base.items[0]!, quantity: 0 }] };
+    expect(() => Checklist.restore(badItem)).toThrow(ValidationError);
+  });
+
+  it('持ち物の ID 重複は ValidationError', () => {
+    const base = withItems().toSnapshot();
+    expect(() => Checklist.restore({ ...base, items: [base.items[0]!, base.items[0]!] })).toThrow(ValidationError);
+  });
+});
