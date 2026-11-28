@@ -1,0 +1,48 @@
+name: Keep Supabase awake
+
+# Supabase の無料プランは1週間通信がないと一時停止するため、2日おきに軽い関数を呼ぶ（design.md 9.15）
+on:
+  schedule:
+    - cron: '17 3 */2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub は60日間動きのない公開リポジトリの定期実行を止めるため、自分自身を有効にし直して数え直させる
+  stay-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
+
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call keepalive()
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "Supabase の Variables が未設定のため何もしません（ローカルモード）"
+            exit 0
+          fi
+          headers=(-H "apikey: $KEY" -H "Content-Type: application/json")
+          case "$KEY" in
+            eyJ*) headers+=(-H "Authorization: Bearer $KEY") ;;
+          esac
+          status=$(curl -sS -o response.txt -w '%{http_code}' --max-time 60 \
+            -X POST "${URL%/}/rest/v1/rpc/keepalive" "${headers[@]}" -d '{}')
+          echo "HTTP $status: $(cat response.txt)"
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Supabase に接続できませんでした（HTTP $status）。管理画面でプロジェクトが一時停止（Paused）していないか確認してください"
+            exit 1
+          fi
