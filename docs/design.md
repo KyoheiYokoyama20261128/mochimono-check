@@ -5,6 +5,7 @@
 - 更新: 2026-11-28 確認事項 Q13・Q14 の回答を反映（第2段階で「誰がチェック／リセットしたか」を表示、バックアップ復元は全置き換えで確定）
 - 更新: 2026-11-28 確認事項 Q3〜Q6・Q8〜Q12 の回答を反映（第2段階はオンライン前提・世帯単位で全リスト共有・後勝ち、将来の複製機能を考慮）
 - 更新: 2026-11-28 第1段階の実装に合わせて修正（BackupService の Serializer、持ち物削除の位置、updatedAt の更新範囲）
+- 更新: 2026-11-28 端末の時計がリセット時刻より遅れていてもチェックできるよう、チェック時刻を「リセット時刻＋1ミリ秒」以上にするルールを追加（6.1）
 - 対象: 第1段階（ローカル保存・1端末）。第2段階（夫婦共有・サーバー保存）を見越した設計とする。
 
 ---
@@ -551,7 +552,8 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 
 - **リセット**: リセットボタンで `lastResetAt = now` を入れるだけ。それ以前の `checkedAt` は全部無効になる。
 - **日付による自動リセットはしない**（Q1 回答）。利用者は最終チェック日時（4.3）を見て、必要ならリセットボタンを押す。
-- `toggleItem(itemId, now)`: `isChecked` が true なら `uncheck`（`checkedAt = null`）、false なら `check`（`checkedAt = now`）。
+- `toggleItem(itemId, now)`: `isChecked` が true なら `uncheck`（`checkedAt = null`）、false なら `check`（`checkedAt = max(now, lastResetAt + 1ミリ秒)`）。
+  - 通常は `checkedAt = now`。ただし端末の時計が遅れている（第2段階ではパートナー端末の時計が進んでいてリセット時刻が未来になっている）と `now <= lastResetAt` となり、`checkedAt = now` ではチェックしても未チェックのままになる。それを防ぐため、チェック時刻を `lastResetAt` の1ミリ秒後に繰り上げる。持ち物の `updatedAt` も同じ時刻にする。
 - `lastCheckedAt()`: `isChecked` が true の持ち物の `checkedAt` の最大値。リセット直後は `null`（「まだチェックしていません」）。
 
 ### 6.2 この方式を選んだ理由
@@ -569,6 +571,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - `reset` 後は全件未チェック、`lastCheckedAt()` は `null`
 - reset 後に再チェック → チェック済み（`checkedAt > lastResetAt`）
 - reset と同時刻のチェックは無効（境界は `<=`）
+- `now <= lastResetAt`（時計の遅れ）でも toggle でチェック済みになり、`checkedAt = lastResetAt + 1ミリ秒`
 - `lastCheckedAt()`: 複数チェック済みなら最新の時刻、チェックを外した持ち物は対象外
 - `isReady`: 0件なら false、全件チェックで true、1件でも未チェックなら false、持ち物を追加すると false に戻る
 - 数量3の持ち物も1タップでチェック済み
@@ -611,6 +614,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 |---|---|---|
 | 日付による自動リセットを廃止し、最終チェック日時を表示して手動リセット | Q1 回答。前夜に準備しても0時で消えない。利用者が状況を見て判断できる | リストごとに毎日／手動を選ぶ（当初要件） |
 | チェック状態を `checkedAt` と `lastResetAt` から導出する | 共有時に競合しにくい・最終チェック日時が自然に得られる・自動リセットを後から足せる（6.2） | `checked: boolean` を保存し、リセットで全件書き換える |
+| チェック時刻は `max(now, lastResetAt + 1ミリ秒)` | 端末間・端末の時計のずれで `now <= lastResetAt` になっても、タップしたらチェックが付くようにする（6.1） | `checkedAt = now` のまま（時計がずれるとタップしても何も起きない） |
 | 数量付きの持ち物も1タップで全部チェック | Q2 回答。操作が単純 | 1個ずつ数える（0/3→1/3…） |
 | バックアップは保存形式と同じJSONで、読み込みは全置き換え | Q14 回答（シンプルな方）。形式・移行処理を共用でき、結果が予測しやすい | IDごとに `updatedAt` で新しい方を残すマージ |
 | 誰がチェック／リセットしたかは第2段階で記録・表示 | Q13 回答。第1段階は利用者が1人なので不要。操作者は `now` と同様に引数で注入する（5.4） | 第1段階から端末名などを記録する |
