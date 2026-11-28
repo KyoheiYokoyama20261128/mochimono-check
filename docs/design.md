@@ -13,7 +13,7 @@
 - 更新: 2026-11-28 第2段階の詳細設計（9章）を追加。テーブル・RLS・RPC・Realtime、ドメインの `checkedBy` / `lastResetBy`、保存形式 v2、認証・世帯のサービス、モード切り替え、画面、テスト、実装の順番。Supabase の設定手順を `docs/supabase-setup.md` に分離。1章・3章・4.1・5.3・7章・8章を合わせて更新
 - 更新: 2026-11-28 リセット時刻を「now と全持ち物の checkedAt の最大値」に変更。相手の端末の時計が進んでいる・時計を戻した後のチェックがリセットで外れない問題への対処（6.1・9.6、8.1）
 - 更新: 2026-11-28 レビュー指摘への対応（9.3・9.4・9.5・9.9・9.11・8.1）。リスト・持ち物の書き込みを RPC だけにし（直接の INSERT / UPDATE を禁止、書き込み RPC を `SECURITY DEFINER` にして世帯を関数内で確かめる）、`checked_by` / `last_reset_by` は呼び出した本人のときだけ受け付ける。空白だけの名前を DB でも拒否。招待コードの試行回数の確認をユーザーごとに直列化。新規登録を止めたときのログインのエラー表示。「共有に移す」の記録をアカウントごとに分ける。Realtime の DELETE 通知の扱いを明記。マイグレーション `20261128000500_review_fixes.sql` を追加
-- 更新: 2026-11-28 Supabase 無料プランの一時停止（1週間使われないと Paused）を防ぐため、GitHub Actions で2日おきに Supabase へ通信する `keepalive.yml` と、そのための関数 `public.keepalive()`（マイグレーション `20261128000600_keepalive.sql`）を追加（9.15、8.1）。Supabase の実際の画面に合わせ、メール文面の編集には独自の SMTP が必須である点を反映（`docs/supabase-setup.md`）
+- 更新: 2026-11-28 Supabase 無料プランの一時停止（1週間使われないと Paused）を防ぐため、GitHub Actions で2日おきに Supabase へ通信する `keepalive.yml` と、そのための関数 `public.keepalive()`（マイグレーション `20261128000600_keepalive.sql`）を追加（9.15、8.1）。GitHub が60日間動きのないリポジトリの定期実行を止める仕様への対策として、同じワークフローが自分自身を「有効にする」API を2日おきに呼ぶ。Supabase の実際の画面に合わせ、メール文面の編集には独自の SMTP が必須である点を反映（`docs/supabase-setup.md`）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -732,6 +732,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | チェックしても位置固定、並べ替えは↑↓ボタン | Q3・Q5。誤タップ防止、実装が確実 | チェック済みを下へ移動、ドラッグ＆ドロップ |
 | 削除・リセット・復元は確認ダイアログ | Q4・Q6。取り消し機能を持たずに済み、シンプル | 「元に戻す」トースト |
 | 第2段階はオンライン前提・世帯単位で全リスト共有・後勝ち | Q8〜Q10。送信待ちキューや論理削除が不要になり、設計が軽い | オフライン同期、リストごとの共有設定、項目単位のマージ |
+| 定期実行が60日で止められないよう、ワークフロー自身が enable の API を呼ぶ | 利用者は普段リポジトリを触らず、アプリを使ってもリポジトリの「動き」にならないため。空のコミットを定期的に積む方法より履歴が汚れず、公開（deploy.yml）も走らない | 止まる前のメールで手動で再開、定期的な空コミット |
 | 一時停止の防止は GitHub Actions の定期実行で `keepalive()` を呼ぶ | 無料プランは1週間通信がないと Paused になり、長期休みのあとにアプリが使えなくなるため。費用がかからず、利用者の操作も要らない。中身を返さない専用の関数にし、anon に許すのはこの関数の実行だけにする（9.15） | 有料プラン（月25ドル）、気づいたら管理画面で Restore |
 | 第2段階のログインはメールの6桁コード、招待は招待コード入力 | Q15。iPhone ではメール内のリンクが Safari 本体で開き、ホーム画面版にログイン状態が渡らないため。コード入力ならアプリ内で完結する（5.6） | マジックリンク、Apple でサインイン |
 | 複製は将来機能として、ID採番を外から渡す `duplicate` を想定 | Q11。データ形式の変更なしで追加できる | テンプレートを別エンティティとして持つ |
@@ -2049,7 +2050,9 @@ Supabase の無料プランは、1週間ほど通信がないとプロジェク�
 - `.github/workflows/keepalive.yml`: `schedule`（2日おき、UTC 03:17）と `workflow_dispatch`。Variables の `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` を使い、`POST {URL}/rest/v1/rpc/keepalive` を `apikey` ヘッダー付きで呼ぶ（鍵が JWT 形式の anon key なら `Authorization: Bearer` も付ける。`sb_publishable_` の鍵は `apikey` だけ）。
   - Variables が未設定（ローカルモードのまま）なら何もせず成功で終わる。
   - 応答が 2xx でなければ失敗にする。プロジェクトがすでに一時停止している・鍵が違うなどのとき、GitHub から失敗のメールが届いて気づける。
-- GitHub は、リポジトリに60日間コミットなどの動きがないと、定期実行のワークフローを自動で無効にする（その前にメールが届く）。無効になったら Actions の画面で **Enable workflow** を押す。手順は [`docs/supabase-setup.md`](./supabase-setup.md)。
+- GitHub は、公開リポジトリに60日間コミットなどの動きがないと、定期実行のワークフローを自動で無効にする（その前にメールが届く）。利用者は普段リポジトリを触らないため、同じワークフローの別ジョブ `stay-enabled` が2日おきに `PUT /repos/{owner}/{repo}/actions/workflows/keepalive.yml/enable`（`GITHUB_TOKEN`、`permissions: actions: write`）を呼び、60日の数え直しをさせる（広く使われている方法だが GitHub の仕様に依存する）。
+  - Supabase の Variables が未設定でもこのジョブは動く。Supabase への通信（`ping` ジョブ）が失敗しても影響しない。
+  - 効かなくなった場合も、無効にされる前に GitHub からメールが届くので、Actions の画面で **Enable workflow** を押せば戻る。手順は [`docs/supabase-setup.md`](./supabase-setup.md)。
 - pgTAP（`supabase/tests/06_keepalive.test.sql`）で、anon が実行できること・true を返すこと・anon のテーブル権限が増えていないことを確かめる。
 
 ### 9.16 実装の順番（第2段階）
