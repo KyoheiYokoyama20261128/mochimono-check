@@ -1,0 +1,34 @@
+name: Database tests
+
+# pgTAP tests for the Supabase migrations (design.md 9.14)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/db-test.yml'
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/db-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pgtap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      # Starts only the Postgres container and applies supabase/migrations
+      - run: supabase db start
+      - run: supabase test db
