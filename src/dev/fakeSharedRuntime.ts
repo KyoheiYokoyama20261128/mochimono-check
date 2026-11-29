@@ -17,7 +17,7 @@ import type { Membership } from '../application/household/HouseholdGateway';
 import { HouseholdService } from '../application/household/HouseholdService';
 import { SerialExecutor } from '../application/SerialExecutor';
 import { SharedSessionController } from '../application/SharedSessionController';
-import { createLocalRepository, type AppRuntime, type Services } from '../composition';
+import { createLocalRepository, createSoundServices, type AppRuntime, type Services } from '../composition';
 import type { Checklist } from '../domain/checklist/Checklist';
 import type { HouseholdId, Member } from '../domain/household/Member';
 import { BrowserBackupFileGateway } from '../infrastructure/backup/BackupFileGateway';
@@ -166,6 +166,7 @@ export function createFakeAppRuntime(): AppRuntime {
   const share = new BrowserTextShareGateway();
   const lifecycle = new BrowserLifecycle();
   const backupFiles = new BrowserBackupFileGateway();
+  const sound = createSoundServices(window.localStorage);
 
   const myHousehold = (): HouseholdId => {
     const id = householdGateway.householdId();
@@ -239,6 +240,7 @@ export function createFakeAppRuntime(): AppRuntime {
           backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
           clock,
           backupFiles,
+          sound,
           shared: { membership: m, household, auth, session, connection, share },
         };
       },

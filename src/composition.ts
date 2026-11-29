@@ -7,6 +7,7 @@ import { SerialExecutor } from './application/SerialExecutor';
 import type { AuthService } from './application/auth/AuthService';
 import type { HouseholdService } from './application/household/HouseholdService';
 import type { SharedSessionController } from './application/SharedSessionController';
+import type { SoundPlayer, SoundPreferenceStore } from './application/SoundFeedback';
 import type { ResumeEventSource } from './infrastructure/BrowserLifecycle';
 import type { ChecklistRepository } from './domain/checklist/ChecklistRepository';
 import type { Clock } from './domain/shared/Clock';
@@ -18,6 +19,8 @@ import {
   type StorageLike,
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
+import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
+import { WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
 import { SystemClock } from './infrastructure/SystemClock';
 import type { TextShareGateway } from './infrastructure/TextShareGateway';
@@ -30,8 +33,16 @@ export interface Services {
   clock: Clock;
   /** バックアップファイルの保存・選択（ブラウザ依存） */
   backupFiles: BackupFileGateway;
+  /** 効果音（design.md 4.6）。両モードで同じ。設定は端末ごと */
+  sound: SoundServices;
   /** 共有モードのときだけ。UI はこの有無で共有モードの表示（誰が・世帯・ログアウトなど）を出し分ける */
   shared?: SharedServices;
+}
+
+/** 効果音のプレーヤーと ON/OFF（design.md 4.6） */
+export interface SoundServices {
+  player: SoundPlayer;
+  preference: SoundPreferenceStore;
 }
 
 /** 共有モードで所属が決まったあとに UI が使うもの（design.md 9.10） */
@@ -66,6 +77,8 @@ export interface CreateServicesOptions {
   clock?: Clock;
   ids?: IdGenerator;
   backupFiles?: BackupFileGateway;
+  /** 既定は WebAudioSoundPlayer ＋ LocalSoundPreferenceStore（storage か window.localStorage） */
+  sound?: SoundServices;
 }
 
 export interface CreateAppRuntimeOptions extends CreateServicesOptions {
@@ -93,7 +106,23 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
     clock,
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
+    sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
   };
+}
+
+/** 効果音の組み立て（design.md 4.6）。共有モードでも同じ（所属が変わっても作り直さない） */
+export function createSoundServices(storage: SoundPreferenceStorageLike | null): SoundServices {
+  const preference = new LocalSoundPreferenceStore(storage);
+  return { player: new WebAudioSoundPlayer(preference), preference };
+}
+
+/** window.localStorage。使えない環境（テスト・アクセスが拒否された）では null */
+export function browserLocalStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 export function createLocalRepository(options: CreateServicesOptions, clock: Clock): LocalStorageChecklistRepository {

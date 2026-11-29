@@ -1,0 +1,23 @@
+/**
+ * 効果音（design.md 4.6）。実装はブラウザ依存なので infrastructure/sound に置く
+ * （WebAudioSoundPlayer / LocalSoundPreferenceStore）。
+ */
+
+/** 'check' = 持ち物をチェックした「ポン」、'ready' = そのチェックで準備OKになった「ピロリン」 */
+export type SoundKind = 'check' | 'ready';
+
+export interface SoundPlayer {
+  /**
+   * タップの処理の中で同期的に呼ぶ（iOS は AudioContext をユーザー操作の中でしか開始できない）。
+   * 保存を待つ前に呼び、保存に成功したら play する。効果音が OFF・使えない環境では何もしない。例外は投げない
+   */
+  prime(): void;
+  /** 効果音を鳴らす。OFF・使えない環境では何もしない。例外は投げない */
+  play(kind: SoundKind): void;
+}
+
+/** 効果音の ON/OFF（端末ごと。既定は ON） */
+export interface SoundPreferenceStore {
+  isEnabled(): boolean;
+  setEnabled(enabled: boolean): void;
+}

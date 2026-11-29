@@ -6,7 +6,14 @@ import type { Membership } from './application/household/HouseholdGateway';
 import { HouseholdService } from './application/household/HouseholdService';
 import { SerialExecutor } from './application/SerialExecutor';
 import { SharedSessionController } from './application/SharedSessionController';
-import { createLocalRepository, type CreateAppRuntimeOptions, type Services, type SharedRuntime } from './composition';
+import {
+  browserLocalStorage,
+  createLocalRepository,
+  createSoundServices,
+  type CreateAppRuntimeOptions,
+  type Services,
+  type SharedRuntime,
+} from './composition';
 import { BrowserBackupFileGateway } from './infrastructure/backup/BackupFileGateway';
 import { BrowserConnectionStatus } from './infrastructure/BrowserConnectionStatus';
 import { BrowserLifecycle } from './infrastructure/BrowserLifecycle';
@@ -51,6 +58,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const share = options.share ?? new BrowserTextShareGateway();
   const lifecycle = options.lifecycle ?? new BrowserLifecycle();
   const backupFiles = options.backupFiles ?? new BrowserBackupFileGateway();
+  const sound = options.sound ?? createSoundServices(options.storage ?? browserLocalStorage());
 
   return {
     session,
@@ -72,6 +80,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
         clock,
         backupFiles,
+        sound,
         shared: { membership, household, auth, session, connection, share },
       };
     },

@@ -3,6 +3,7 @@ import { Member } from './domain/household/Member';
 import { createAppRuntime, createServices } from './composition';
 import { InMemoryChecklistRepository } from './infrastructure/repository/InMemoryChecklistRepository';
 import { STORAGE_KEY } from './infrastructure/repository/LocalStorageChecklistRepository';
+import { SOUND_ENABLED_KEY } from './infrastructure/sound/LocalSoundPreferenceStore';
 
 class MemoryStorage {
   readonly data = new Map<string, string>();
@@ -30,6 +31,21 @@ describe('createServices', () => {
     expect(c.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!).checklists[0].name).toBe('保育園');
     expect((await backupService.exportAll()).fileName).toMatch(/^mochimono-check-backup-\d{8}-\d{4}\.json$/);
+  });
+
+  it('効果音の ON/OFF は storage（端末）に保存される。既定は ON', () => {
+    const storage = new MemoryStorage();
+    const { sound } = createServices({ storage, eventSource: noEvents });
+    expect(sound.preference.isEnabled()).toBe(true);
+    sound.preference.setEnabled(false);
+    expect(storage.getItem(SOUND_ENABLED_KEY)).toBe('false');
+    expect(createServices({ storage, eventSource: noEvents }).sound.preference.isEnabled()).toBe(false);
+    // Web Audio の無い環境でも例外を投げない
+    expect(() => {
+      sound.preference.setEnabled(true);
+      sound.player.prime();
+      sound.player.play('check');
+    }).not.toThrow();
   });
 
   it('リポジトリを差し替えられる', async () => {
@@ -74,6 +90,8 @@ describe('createAppRuntime', () => {
     expect(services.shared?.membership).toBe(membership);
     expect(services.shared?.session).toBe(shared.session);
     expect(services.shared?.household).toBe(shared.household);
+    // 効果音は所属が変わっても同じもの（端末ごとの設定）
+    expect(shared.createHouseholdServices(membership).sound).toBe(services.sound);
     expect(await services.checklistService.takeSkippedDataReport()).toBeNull();
     // ローカルのリストは読むだけ（空）
     expect(await shared.household.localChecklistCount()).toBe(0);
