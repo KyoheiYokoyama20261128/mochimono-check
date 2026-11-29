@@ -38,7 +38,7 @@
 | pants | ズボン | [カラーパンツ・ズボン・ボトムスのイラスト](https://www.irasutoya.com/2013/05/blog-post_7868.html) |
 | long-sleeve | 長袖 | [子供服のイラスト（動物）](https://www.irasutoya.com/2014/01/blog-post_8543.html) |
 | socks | 靴下 | [男の子の靴下のイラスト（車）](https://www.irasutoya.com/2017/06/blog-post_55.html) |
-| underpants | パンツ | [男性用下着のイラスト](https://www.irasutoya.com/2016/06/blog-post_84.html)（2 点のうちトランクスだけを切り抜き） |
+| underpants | パンツ | [男性用下着のイラスト](https://www.irasutoya.com/2016/06/blog-post_84.html)（2 点のうち白いブリーフだけを切り抜き。以前はトランクスを使っていた。線が淡いので、アプリでは明るいタイルの上に表示する） |
 | dirty-clothes-bag | 汚れ物袋 | [レジ袋のイラスト](https://www.irasutoya.com/2014/05/blog-post_394.html) |
 | loop-towel | ループタオル | [タオル掛けのイラスト](https://www.irasutoya.com/2016/05/blog-post_880.html)（ループタオルのイラストが無いため、掛けたタオルで代用） |
 | cup-bag | コップ袋 | [巾着のイラスト](https://www.irasutoya.com/2017/05/blog-post_35.html) |
