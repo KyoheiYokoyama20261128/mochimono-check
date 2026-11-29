@@ -1,6 +1,13 @@
 import { DomainError, ItemNotFoundError, ValidationError } from './errors';
 import { Item, type ItemId, type ItemSnapshot } from './Item';
-import { normalizeName, toTime, toTimeOrNull, validateId, validateMemberIdOrNull } from './validation';
+import {
+  NAME_MAX_LENGTH,
+  normalizeName,
+  toTime,
+  toTimeOrNull,
+  validateId,
+  validateMemberIdOrNull,
+} from './validation';
 import type { MemberId } from '../household/Member';
 
 export type ChecklistId = string;
@@ -27,6 +34,19 @@ export interface ActionRecord {
 export const SORT_ORDER_STEP = 1000;
 
 const CHECKLIST_NAME_LABEL = 'リスト名';
+
+/** 複製の既定の名前の末尾（5.5） */
+export const DUPLICATE_NAME_SUFFIX = 'のコピー';
+
+/**
+ * 複製の既定の名前（5.5）。「旅行」→「旅行のコピー」。
+ * リスト名の上限（30文字、コードポイント単位で数える）に収まるよう、元の名前の末尾を切り詰める
+ */
+export function defaultDuplicateName(name: string): string {
+  const suffixLength = [...DUPLICATE_NAME_SUFFIX].length;
+  const base = [...name.trim()].slice(0, NAME_MAX_LENGTH - suffixLength).join('');
+  return `${base}${DUPLICATE_NAME_SUFFIX}`;
+}
 
 /**
  * チェック済みかの判定（6.1）。
@@ -209,6 +229,23 @@ export class Checklist {
       if (checkedAt !== null && checkedAt.getTime() > lastResetAtMs) lastResetAtMs = checkedAt.getTime();
     }
     return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by') }, now);
+  }
+
+  /**
+   * 複製（5.5）。持ち物の名前・数量・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
+   * ID はリスト・持ち物とも新しく採番（newItemId を持ち物の数だけ呼ぶ）。チェック・リセットはすべて無し（「誰が」も null）。
+   * createdAt / updatedAt はリスト・持ち物とも now。名前は create と同じルールで検証する
+   */
+  duplicate(params: { newId: ChecklistId; newName: string; newItemId: () => ItemId }, now: Date): Checklist {
+    const t = toTime(now, 'now');
+    const id = validateId(params.newId);
+    const name = normalizeName(params.newName, CHECKLIST_NAME_LABEL);
+    const items = this.items.map((item) =>
+      Item.create({ id: params.newItemId(), name: item.name, quantity: item.quantity, sortOrder: item.sortOrder }, now),
+    );
+    const ids = new Set(items.map((i) => i.id));
+    if (ids.size !== items.length) throw new DomainError('持ち物の ID が重複しています');
+    return new Checklist(id, name, items, null, null, t, t);
   }
 
   // ---- 問い合わせ ----

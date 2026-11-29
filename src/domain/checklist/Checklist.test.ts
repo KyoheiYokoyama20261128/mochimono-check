@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Checklist, type ChecklistSnapshot } from './Checklist';
+import { Checklist, defaultDuplicateName, type ChecklistSnapshot } from './Checklist';
 import { DomainError, ItemNotFoundError, ValidationError } from './errors';
 
 /** 2026-11-28 07:00 UTC から minutes 分後 */
@@ -563,6 +563,142 @@ describe('誰がチェック／リセットしたか（9.6）', () => {
     const base = withItems().toSnapshot();
     const items = base.items.map((i) => (i.id === 'a' ? { ...i, checkedBy: 'm1' } : i));
     expect(() => Checklist.restore({ ...base, items })).toThrow(expect.objectContaining({ field: 'checkedBy' }));
+  });
+});
+
+describe('duplicate（5.5）', () => {
+  function counter(prefix = 'n'): () => string {
+    let n = 0;
+    return () => `${prefix}${++n}`;
+  }
+
+  /** a, c をチェック → リセット → b をチェック（チェック・リセット・誰がが入ったリスト） */
+  function used(): Checklist {
+    return withItems()
+      .toggleItem('a', at(10), 'm1')
+      .toggleItem('c', at(11), 'm2')
+      .reset(at(12), 'm1')
+      .toggleItem('b', at(13), 'm2');
+  }
+
+  it('持ち物の名前・数量・並び順をコピーし、ID は全部新しい', () => {
+    const source = withItems().moveItem('c', 0, at(4)); // c, a, b（sortOrder 0, 1000, 2000）
+    const copy = source.duplicate({ newId: 'c2', newName: '保育園のコピー', newItemId: counter() }, at(20));
+    expect(copy.id).toBe('c2');
+    expect(copy.name).toBe('保育園のコピー');
+    expect(copy.items.map((i) => [i.name, i.quantity, i.sortOrder])).toEqual(
+      source.items.map((i) => [i.name, i.quantity, i.sortOrder]),
+    );
+    expect(ids(copy)).toEqual(['n1', 'n2', 'n3']);
+    expect(orders(copy)).toEqual(orders(source));
+  });
+
+  it('ID はすべて元と異なり、重ならない', () => {
+    const source = withItems();
+    const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
+    const all = [copy.id, ...ids(copy)];
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) expect([source.id, ...ids(source)]).not.toContain(id);
+  });
+
+  it('元がチェック済み・リセット済みでも、すべて未チェック・リセットなし・誰がも null', () => {
+    const source = used();
+    expect(source.checkedCount()).toBe(1);
+    const copy = source.duplicate({ newId: 'c2', newName: '保育園', newItemId: counter() }, at(20));
+    expect(copy.checkedCount()).toBe(0);
+    expect(copy.isReady()).toBe(false);
+    expect(copy.lastResetAt).toBeNull();
+    expect(copy.lastResetBy).toBeNull();
+    expect(copy.lastReset()).toBeNull();
+    expect(copy.lastCheckedAt()).toBeNull();
+    for (const item of copy.items) {
+      expect(item.checkedAt).toBeNull();
+      expect(item.checkedBy).toBeNull();
+    }
+  });
+
+  it('createdAt / updatedAt はリスト・持ち物とも now', () => {
+    const copy = used().duplicate({ newId: 'c2', newName: '保育園', newItemId: counter() }, at(20));
+    expect(copy.createdAt).toEqual(at(20));
+    expect(copy.updatedAt).toEqual(at(20));
+    for (const item of copy.items) {
+      expect(item.createdAt).toEqual(at(20));
+      expect(item.updatedAt).toEqual(at(20));
+    }
+  });
+
+  it('元のリストは変わらない', () => {
+    const source = used();
+    const before = source.toSnapshot();
+    source.duplicate({ newId: 'c2', newName: '保育園', newItemId: counter() }, at(20));
+    expect(source.toSnapshot()).toEqual(before);
+  });
+
+  it('複製したリストはチェックでき、元のリストに影響しない', () => {
+    const source = withItems();
+    const copy = source.duplicate({ newId: 'c2', newName: '旅行', newItemId: counter() }, at(20));
+    const checked = copy.toggleItem('n1', at(21));
+    expect(checked.isItemChecked('n1')).toBe(true);
+    expect(source.checkedCount()).toBe(0);
+  });
+
+  it('持ち物0件のリストも複製できる（採番は呼ばない）', () => {
+    const newItemId = counter();
+    const copy = empty().duplicate({ newId: 'c2', newName: '空', newItemId }, at(20));
+    expect(copy.items).toEqual([]);
+    expect(copy.name).toBe('空');
+    expect(newItemId()).toBe('n1');
+  });
+
+  it('名前は create と同じく検証する（前後の空白を除去、空・31文字以上は ValidationError）', () => {
+    const source = withItems();
+    const dup = (newName: string) => source.duplicate({ newId: 'c2', newName, newItemId: counter() }, at(20));
+    expect(dup('  旅行 ').name).toBe('旅行');
+    expect(dup('a'.repeat(30)).name).toHaveLength(30);
+    expect(() => dup('   ')).toThrow(ValidationError);
+    expect(() => dup('a'.repeat(31))).toThrow(ValidationError);
+    expect(dup(source.name).name).toBe('保育園'); // 元と同じ名前も許す
+  });
+
+  it('不正な ID・日時は ValidationError、採番した持ち物の ID が重なれば DomainError', () => {
+    const source = withItems();
+    expect(() => source.duplicate({ newId: ' ', newName: 'x', newItemId: counter() }, at(20))).toThrow(ValidationError);
+    expect(() => source.duplicate({ newId: 'c2', newName: 'x', newItemId: () => '' }, at(20))).toThrow(ValidationError);
+    expect(() => source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, new Date(NaN))).toThrow(
+      ValidationError,
+    );
+    expect(() => source.duplicate({ newId: 'c2', newName: 'x', newItemId: () => 'same' }, at(20))).toThrow(DomainError);
+  });
+
+  it('スナップショットの往復で同じになる', () => {
+    const copy = used().duplicate({ newId: 'c2', newName: '保育園', newItemId: counter() }, at(20));
+    expect(Checklist.restore(copy.toSnapshot()).toSnapshot()).toEqual(copy.toSnapshot());
+  });
+});
+
+describe('defaultDuplicateName（5.5）', () => {
+  it('「〇〇のコピー」', () => {
+    expect(defaultDuplicateName('旅行')).toBe('旅行のコピー');
+    expect(defaultDuplicateName('旅行のコピー')).toBe('旅行のコピーのコピー');
+  });
+
+  it('30文字に収まるよう元の名前を切り詰める（26文字まで）', () => {
+    expect(defaultDuplicateName('あ'.repeat(26))).toBe(`${'あ'.repeat(26)}のコピー`);
+    expect(defaultDuplicateName('あ'.repeat(27))).toBe(`${'あ'.repeat(26)}のコピー`);
+    const long = 'い'.repeat(30);
+    expect([...defaultDuplicateName(long)]).toHaveLength(30);
+    expect(defaultDuplicateName(long)).toBe(`${'い'.repeat(26)}のコピー`);
+  });
+
+  it('文字数はコードポイントで数える（絵文字を途中で切らない）。結果はリスト名として有効', () => {
+    const name = '🎒'.repeat(30); // 30コードポイント・60 UTF-16 単位
+    const result = defaultDuplicateName(name);
+    expect(result).toBe(`${'🎒'.repeat(26)}のコピー`);
+    expect(() => Checklist.create({ id: 'c', name: result, now: at(0) })).not.toThrow();
+  });
+
+  it('前後の空白は除く', () => {
+    expect(defaultDuplicateName(' 旅行 ')).toBe('旅行のコピー');
   });
 });
 

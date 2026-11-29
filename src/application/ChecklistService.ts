@@ -80,6 +80,23 @@ export class ChecklistService {
     return this.modify(id, (c, now) => c.reset(now, this.members.currentMemberId()));
   }
 
+  /**
+   * リストの複製（design.md 5.5）。元のリストを読み、持ち物をコピーした新しいリストを保存して返す。
+   * 元のリストは保存しない。元が無ければ ChecklistNotFoundError、名前が不正なら ValidationError
+   */
+  duplicateChecklist(id: ChecklistId, newName: string): Promise<Checklist> {
+    return this.serial.run(async () => {
+      const source = await this.repo.findById(id);
+      if (source === null) throw new ChecklistNotFoundError(id);
+      const copy = source.duplicate(
+        { newId: this.ids.generate(), newName, newItemId: () => this.ids.generate() },
+        this.clock.now(),
+      );
+      await this.repo.save(copy);
+      return copy;
+    });
+  }
+
   /** リポジトリの変更通知を中継する。戻り値は購読解除関数 */
   subscribe(listener: (event: ChecklistChangeEvent) => void): () => void {
     return this.repo.subscribe(listener);

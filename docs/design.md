@@ -14,6 +14,7 @@
 - 更新: 2026-11-28 リセット時刻を「now と全持ち物の checkedAt の最大値」に変更。相手の端末の時計が進んでいる・時計を戻した後のチェックがリセットで外れない問題への対処（6.1・9.6、8.1）
 - 更新: 2026-11-28 レビュー指摘への対応（9.3・9.4・9.5・9.9・9.11・8.1）。リスト・持ち物の書き込みを RPC だけにし（直接の INSERT / UPDATE を禁止、書き込み RPC を `SECURITY DEFINER` にして世帯を関数内で確かめる）、`checked_by` / `last_reset_by` は呼び出した本人のときだけ受け付ける。空白だけの名前を DB でも拒否。招待コードの試行回数の確認をユーザーごとに直列化。新規登録を止めたときのログインのエラー表示。「共有に移す」の記録をアカウントごとに分ける。Realtime の DELETE 通知の扱いを明記。マイグレーション `20261128000500_review_fixes.sql` を追加
 - 更新: 2026-11-28 Supabase 無料プランの一時停止（1週間使われないと Paused）を防ぐため、GitHub Actions で2日おきに Supabase へ通信する `keepalive.yml` と、そのための関数 `public.keepalive()`（マイグレーション `20261128000600_keepalive.sql`）を追加（9.15、8.1）。GitHub が60日間動きのないリポジトリの定期実行を止める仕様への対策として、同じワークフローが自分自身を「有効にする」API を2日おきに呼ぶ。Supabase の実際の画面に合わせ、メール文面の編集には独自の SMTP が必須である点を反映（`docs/supabase-setup.md`）
+- 更新: 2026-11-29 リストの複製（Q11）を実装。`Checklist.duplicate` と既定の名前 `defaultDuplicateName`、`ChecklistService.duplicateChecklist`、リスト設定（S4）の「このリストを複製」と複製シート（D5）。共有モードは既存の `save_checklist`（upsert）で保存でき、DB の変更はなし（5.5・2.2・2.3・4.1・4.2・8.1）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -210,11 +211,14 @@ mochimono-check/
 | `isReady(): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
 | `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
 | `reset(now): Checklist` | 全チェックを外す（`lastResetAt = max(now, 全持ち物の checkedAt)`、6.1） |
+| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
 
 > 自動リセットを廃止したため、判定系メソッド（`isItemChecked` / `isReady` 等）は `now` を必要としない。
+
+> 複製の既定の名前は `defaultDuplicateName(name)`（同じファイルの関数、5.5）。
 
 > 第2段階で `toggleItem(itemId, now, by)` / `reset(now, by)` に操作者を足し、`lastChecked()` / `lastReset()` / `checkOf()` を追加する（9.6）。
 
@@ -281,6 +285,7 @@ export class ChecklistService {
   moveItem(id: ChecklistId, itemId: ItemId, toIndex: number): Promise<Checklist>;
   toggleItem(id: ChecklistId, itemId: ItemId): Promise<Checklist>;
   reset(id: ChecklistId): Promise<Checklist>;
+  duplicateChecklist(id: ChecklistId, newName: string): Promise<Checklist>; // 5.5
   subscribe(listener: () => void): () => void; // リポジトリの変更通知を中継
 }
 ```
@@ -390,7 +395,7 @@ export class NewerDataVersionError extends Error {}
 | S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
 | S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
 | S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
-| S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの削除 |
+| S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの複製（5.5）、リストの削除 |
 | S5 | アプリ設定 | `#/settings` | バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
 | D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）を入力 |
@@ -398,6 +403,7 @@ export class NewerDataVersionError extends Error {}
 | S6 | 招待コード（第2段階） | `#/settings/invite` | 招待コードの発行・表示・共有（9.12） |
 | A1, A2, H1〜H3, M1, E1 | ログイン・世帯の準備など（第2段階） | （ルーターの外のゲート） | 9.12 |
 | D4 | 表示名の変更シート（第2段階） | （S5上のシート） | 9.12 |
+| D5 | リストの複製シート | （S4上のシート） | 新しいリストの名前を入力（既定「旅行のコピー」）。5.5 |
 
 ### 4.2 画面遷移
 
@@ -409,12 +415,15 @@ export class NewerDataVersionError extends Error {}
     │ 「＋作成」│作成完了→S3へ            「⚙」  └──────── 完了/戻る ───────────┘
     │  ▼    │                             ▼
     │ (D1 作成シート)                 [S4 リスト設定] ──削除確定──▶ [S1]
+    │                                      │
+    │                              「このリストを複製」→(D5 複製シート)──複製──▶ [新しいリストの S2]
    「⚙」
     ▼
    [S5 アプリ設定] ──復元確定──▶ [S1]
 ```
 
 - 新規作成後は、そのリストの S3（持ち物編集）へ遷移する（空のリストでチェック画面を見せても意味がないため）。
+- 複製後は、新しいリストの S2（チェック画面）へ遷移する（持ち物が入っているのですぐ使える。5.5）。
 - S2 は「使う」画面、S3/S4 は「整える」画面として分ける。チェック中の誤操作（うっかり削除・並べ替え）を防ぐため。
 
 ### 4.3 最終チェック日時の表示
@@ -574,16 +583,23 @@ items              (id uuid pk, household_id, checklist_id fk, name text, quanti
   - 記録がない（`null`）場合は名前を省略して日時のみ表示。
 - 第1段階の UI コンポーネント（`LastCheckedLabel` など）は、名前を任意の引数として受け取れる形にしておき、第2段階で中身を差し替えずに済むようにする。
 
-### 5.5 リストの複製（将来、Q11 回答）
+### 5.5 リストの複製（Q11 回答、2026-11-29 実装）
 
-「旅行」リストを旅行ごとに使い回すなどのために、将来リストの複製機能を入れる。今の設計で次のように実現できる（第1段階では作らない）。
+「旅行」リストを旅行ごとに使い回すなどのために、リストを複製できる。データ形式（localStorage・バックアップ・Supabase のテーブル）の変更は不要。
 
-- ドメイン: `Checklist.duplicate(params: { newId, newName, itemIds: () => ItemId }, now): Checklist`
-  - 持ち物の名前・数量・並び順をコピーし、**ID は全部新しく採番**、チェック状態はすべて未チェック（`checkedAt = null`、`lastResetAt = null`）、`createdAt/updatedAt = now`。
-  - ID 採番はドメインで行わず、関数として外から渡す（`now` と同じ考え方）。
-- アプリケーション: `ChecklistService.duplicateChecklist(id, newName)`。
-- UI: リスト設定（S4）に「このリストを複製」ボタン。既定の名前は「旅行のコピー」。
-- データ形式の変更は不要。
+- ドメイン: `Checklist.duplicate(params: { newId, newName, newItemId: () => ItemId }, now): Checklist`
+  - 持ち物の名前・数量・並び順（`sortOrder` の値をそのまま）をコピーし、**ID は全部新しく採番**する（リスト・持ち物とも）。
+  - チェック状態はすべて未チェック（`checkedAt = null`、`checkedBy = null`）、`lastResetAt = null`、`lastResetBy = null`。元のリストがチェック済み・リセット済みでも同じ。
+  - `createdAt / updatedAt = now`（リスト・持ち物とも）。元のリストは変わらない（イミュータブル）。
+  - 名前は `create` と同じルールで検証する（1〜30文字、前後の空白を除く）。不正なら `ValidationError`。元と同じ名前も許す（リスト名の重複はもともと許している）。
+  - ID 採番はドメインで行わず、関数として外から渡す（`now` と同じ考え方）。採番した ID が重なったら `DomainError`。
+  - 「誰が」は記録しない（チェックもリセットもしていない新しいリストなので、`by` を受け取らない）。
+- 既定の名前: `defaultDuplicateName(name)` → `「${name}のコピー」`（例「旅行のコピー」）。30文字に収まるよう、元の名前の末尾をコードポイント単位で切り詰める（名前の文字数の数え方 `normalizeName` と同じ）。ドメインの純粋な関数（`Checklist.ts`）。
+- アプリケーション: `ChecklistService.duplicateChecklist(id, newName): Promise<Checklist>`。他の変更操作と同じ `SerialExecutor` の中で「元のリストを取得 → `duplicate`（`Clock` と `IdGenerator` を使う）→ 新しいリストを保存」。元のリストが無ければ `ChecklistNotFoundError`。元のリストは保存しない。
+- 共有モード: 新しいリストはリポジトリのキャッシュに無いので、既存の差分保存（9.9）がそのまま `save_checklist` の `mode: 'upsert'`・全持ち物で1トランザクションに保存する。RPC・テーブル・RLS の変更はなし（新しいマイグレーションも不要）。相手の端末には Realtime の通知で届く。
+- UI: リスト設定（S4）の名前のカードと削除（危険な操作）の間に「リストの複製」カードと「このリストを複製」ボタン。押すと複製シート（D5、`Modal` の sheet）を開く。タイトル「リストを複製」、名前の入力欄（既定 `defaultDuplicateName`）、説明「持ち物と並び順をコピーします。チェックはすべて外れた状態になります。」、「キャンセル」「複製する」。名前の `ValidationError` は入力欄の下に出す。
+  - 複製したら新しいリストのチェック画面（S2）へ進み（作成と同じく `replaceWithParent`、「戻る」で一覧）、「『旅行』を複製しました」と一度だけ知らせる（バックアップ復元の件数と同じく、履歴の state で受け取り、履歴からは消す）。
+  - 確認ダイアログは出さない（取り消したければ新しいリストを削除すればよく、元のデータは変わらないため）。
 
 ### 5.6 ログインと世帯への招待（第2段階、Q15 回答）
 
@@ -735,7 +751,9 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 定期実行が60日で止められないよう、ワークフロー自身が enable の API を呼ぶ | 利用者は普段リポジトリを触らず、アプリを使ってもリポジトリの「動き」にならないため。空のコミットを定期的に積む方法より履歴が汚れず、公開（deploy.yml）も走らない | 止まる前のメールで手動で再開、定期的な空コミット |
 | 一時停止の防止は GitHub Actions の定期実行で `keepalive()` を呼ぶ | 無料プランは1週間通信がないと Paused になり、長期休みのあとにアプリが使えなくなるため。費用がかからず、利用者の操作も要らない。中身を返さない専用の関数にし、anon に許すのはこの関数の実行だけにする（9.15） | 有料プラン（月25ドル）、気づいたら管理画面で Restore |
 | 第2段階のログインはメールの6桁コード、招待は招待コード入力 | Q15。iPhone ではメール内のリンクが Safari 本体で開き、ホーム画面版にログイン状態が渡らないため。コード入力ならアプリ内で完結する（5.6） | マジックリンク、Apple でサインイン |
-| 複製は将来機能として、ID採番を外から渡す `duplicate` を想定 | Q11。データ形式の変更なしで追加できる | テンプレートを別エンティティとして持つ |
+| 複製は ID 採番を外から渡す `Checklist.duplicate` で、チェックはすべて外した新しいリストを作る（2026-11-29 実装） | Q11。データ形式・DB の変更なしで追加できる。共有モードは新しいリストとして既存の upsert で保存できる（5.5） | テンプレートを別エンティティとして持つ、チェック状態もコピーする |
+| 複製の既定の名前は「〇〇のコピー」で、30文字を超えるなら元の名前を切り詰める | そのまま「複製する」を押しても検証で失敗しないようにする。文字数はリスト名の検証と同じくコードポイントで数える（5.5） | 末尾に「(2)」などの番号、空欄にして入力させる |
+| 複製後は新しいリストの S2 へ進み、確認ダイアログは出さない | すぐ使えるのはチェック画面。元のリストは変わらず、不要なら新しいリストを消せばよい（5.5） | S1 に戻る、S3 へ進む、確認ダイアログ |
 | 共有モードは環境変数（`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`）があるときだけ（9.10） | テスト・開発・未設定のビルドは第1段階のまま動く。第2段階を少しずつ main に入れられる | 設定画面で切り替える、ブランチを分ける |
 | 保存は前回読んだ内容との差分を RPC `save_checklist` で1トランザクション（9.4, 9.9） | 行単位の後勝ちを守る（相手が同時にチェックした別の持ち物を古い値で上書きしない）。リスト行と持ち物が中途半端に保存されない | 集約全体を毎回 upsert（相手の変更を消す）、行ごとに別々の API 呼び出し |
 | 相手が削除したリストへの保存はエラー（復活させない）、削除した持ち物へのチェックは復活を許す | リストが持ち物1つだけで復活するのは不自然。持ち物は最後の操作が勝つ（後勝ち）で十分 | どちらも復活／どちらもエラー |

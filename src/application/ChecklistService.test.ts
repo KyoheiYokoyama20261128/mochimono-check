@@ -157,6 +157,90 @@ describe('ChecklistService', () => {
   });
 });
 
+describe('ChecklistService.duplicateChecklist（5.5）', () => {
+  async function setup() {
+    const repo = new InMemoryChecklistRepository();
+    const clock = new FixedClock(T0);
+    const service = new ChecklistService(
+      repo,
+      clock,
+      new SequentialIdGenerator(),
+      new SerialExecutor(),
+      new FixedCurrentMemberProvider('m-papa'),
+    );
+    const { id } = await service.createChecklist('旅行'); // id-1
+    await service.addItem(id, '着替え', 3); // id-2
+    await service.addItem(id, '水着', 1); // id-3
+    const c = await service.addItem(id, 'タオル', 2); // id-4
+    clock.advanceMinutes(10);
+    await service.toggleItem(id, c.items[0]!.id);
+    await service.reset(id);
+    clock.advanceMinutes(1);
+    await service.toggleItem(id, c.items[2]!.id);
+    clock.advanceMinutes(60);
+    return { repo, clock, service, id };
+  }
+
+  it('注入した ID・時刻で新しいリストを保存し、チェックはすべて外れている', async () => {
+    const { clock, service, id } = await setup();
+    const copy = await service.duplicateChecklist(id, ' 旅行のコピー ');
+    expect(copy.id).toBe('id-5');
+    expect(copy.items.map((i) => i.id)).toEqual(['id-6', 'id-7', 'id-8']);
+    expect(copy.name).toBe('旅行のコピー');
+    expect(copy.items.map((i) => i.label)).toEqual(['着替え ×3', '水着', 'タオル ×2']);
+    expect(copy.checkedCount()).toBe(0);
+    expect(copy.lastReset()).toBeNull();
+    expect(copy.createdAt).toEqual(clock.now());
+    expect((await service.get('id-5'))?.toSnapshot()).toEqual(copy.toSnapshot());
+    expect((await service.listAll()).map((c) => c.name)).toEqual(['旅行', '旅行のコピー']);
+  });
+
+  it('元のリストは変わらない（保存もしない）', async () => {
+    const { repo, service, id } = await setup();
+    const before = (await service.get(id))!.toSnapshot();
+    const save = vi.spyOn(repo, 'save');
+    await service.duplicateChecklist(id, '旅行2');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]![0].id).not.toBe(id);
+    expect((await service.get(id))!.toSnapshot()).toEqual(before);
+  });
+
+  it('同じリストを2回複製すると別々のリストになる', async () => {
+    const { service, id } = await setup();
+    const a = await service.duplicateChecklist(id, '旅行のコピー');
+    const b = await service.duplicateChecklist(id, '旅行のコピー');
+    expect(a.id).not.toBe(b.id);
+    expect(await service.listAll()).toHaveLength(3);
+  });
+
+  it('元のリストが無ければ ChecklistNotFoundError、名前が不正なら ValidationError。どちらも保存しない', async () => {
+    const { service, id } = await setup();
+    await expect(service.duplicateChecklist('none', 'x')).rejects.toBeInstanceOf(ChecklistNotFoundError);
+    await expect(service.duplicateChecklist(id, '  ')).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.duplicateChecklist(id, 'a'.repeat(31))).rejects.toBeInstanceOf(ValidationError);
+    expect(await service.listAll()).toHaveLength(1);
+  });
+
+  it('他の変更操作と順番に実行される（直前の追加の後の内容を複製する）', async () => {
+    const { service, id } = await setup();
+    const source = (await service.get(id))!;
+    const [added, copy] = await Promise.all([
+      service.addItem(id, '帽子', 1),
+      service.duplicateChecklist(id, 'コピー'),
+    ]);
+    expect(added.items).toHaveLength(source.items.length + 1);
+    expect(copy.items.map((i) => i.name)).toEqual([...source.items.map((i) => i.name), '帽子']);
+  });
+
+  it('保存すると変更が通知される', async () => {
+    const { service, id } = await setup();
+    const events: ChecklistChangeEvent[] = [];
+    service.subscribe((e) => events.push(e));
+    const copy = await service.duplicateChecklist(id, 'コピー');
+    expect(events).toEqual([{ type: 'saved', id: copy.id }]);
+  });
+});
+
 describe('ChecklistService: 誰がチェック／リセットしたか（9.8）', () => {
   async function setup(members?: CurrentMemberProvider) {
     const repo = new InMemoryChecklistRepository();
