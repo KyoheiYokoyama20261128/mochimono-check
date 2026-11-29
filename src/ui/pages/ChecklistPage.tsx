@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
@@ -10,6 +10,7 @@ import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
+import { checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
 import { useChecklist } from '../hooks/useChecklist';
@@ -49,7 +50,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared } = useServices();
+  const { checklistService, shared, sound } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -57,18 +58,30 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const id = checklist.id;
+  // タップしたときに画面に出ていたリスト（効果音の判定用。toggle を作り直さないよう ref で持つ）
+  const shownRef = useRef(checklist);
+  useEffect(() => {
+    shownRef.current = checklist;
+  }, [checklist]);
 
-  // 保存後の再描画は subscribe の通知で行う（ここでは再取得しない）
+  // 保存後の再描画は subscribe の通知で行う（ここでは再取得しない）。
+  // 効果音は自分のタップの保存が成功したときだけ（design.md 4.6）。iOS ではタップの処理の中で同期的に prime する
   const toggle = useCallback(
     (itemId: string) => {
+      sound.player.prime();
+      const before = shownRef.current;
       checklistService.toggleItem(id, itemId).then(
-        () => setError(null),
+        (after) => {
+          setError(null);
+          const kind = checkFeedback(before, after, itemId);
+          if (kind !== null) sound.player.play(kind);
+        },
         (e: unknown) => {
           if (!leaveIfGone(e)) setError(errorMessage(e));
         },
       );
     },
-    [checklistService, id, leaveIfGone],
+    [checklistService, id, leaveIfGone, sound],
   );
 
   const reset = async () => {

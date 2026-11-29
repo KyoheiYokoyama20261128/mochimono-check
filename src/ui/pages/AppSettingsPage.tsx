@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import type { SoundServices } from '../../composition';
 import { useNavigate } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
@@ -11,7 +12,7 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 /** S5 アプリ設定（バックアップの書き出し・復元。共有モードでは世帯・共有に移す・アカウントも） */
 export function AppSettingsPage() {
-  const { backupService, backupFiles, shared } = useServices();
+  const { backupService, backupFiles, shared, sound } = useServices();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -62,6 +63,8 @@ export function AppSettingsPage() {
 
         {shared && <HouseholdSection shared={shared} />}
         {shared && <LocalUploadSection shared={shared} />}
+
+        <SoundSection sound={sound} />
 
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
@@ -122,5 +125,36 @@ export function AppSettingsPage() {
         onCancel={() => setPending(null)}
       />
     </div>
+  );
+}
+
+/** 「効果音」: チェックしたときに音を鳴らすかの切り替え（端末ごと・既定 ON。design.md 4.6） */
+function SoundSection({ sound }: { sound: SoundServices }) {
+  const [enabled, setEnabled] = useState(() => sound.preference.isEnabled());
+  const inputId = useId();
+
+  const change = (next: boolean) => {
+    sound.preference.setEnabled(next);
+    setEnabled(next);
+  };
+
+  return (
+    <section className="card" aria-labelledby="sound-title">
+      <h2 id="sound-title" className="card__title">
+        効果音
+      </h2>
+      <label className="switch-row" htmlFor={inputId}>
+        <span className="switch-row__label">チェックしたときに音を鳴らす</span>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={enabled}
+          onChange={(e) => change(e.currentTarget.checked)}
+        />
+      </label>
+      <p className="card__text">iPhone のマナーモード（消音）中は鳴りません。</p>
+    </section>
   );
 }
