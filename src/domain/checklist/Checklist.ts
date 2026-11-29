@@ -1,5 +1,5 @@
 import { DomainError, ItemNotFoundError, ValidationError } from './errors';
-import { Item, type ItemId, type ItemSnapshot } from './Item';
+import { Item, type ItemIconId, type ItemId, type ItemSnapshot } from './Item';
 import {
   NAME_MAX_LENGTH,
   normalizeName,
@@ -144,8 +144,8 @@ export class Checklist {
     return this.copy({ name: normalized }, now);
   }
 
-  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000） */
-  addItem(params: { id: ItemId; name: string; quantity?: number }, now: Date): Checklist {
+  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000）。icon は省略時 null（5.7） */
+  addItem(params: { id: ItemId; name: string; quantity?: number; icon?: ItemIconId | null }, now: Date): Checklist {
     if (this.items.some((i) => i.id === params.id)) {
       throw new DomainError(`持ち物の ID が重複しています（${params.id}）`);
     }
@@ -155,12 +155,20 @@ export class Checklist {
     return this.copy({ items: [...this.items, item] }, now);
   }
 
-  /** 持ち物の名前・数量を変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新） */
-  updateItem(itemId: ItemId, changes: { name?: string; quantity?: number }, now: Date): Checklist {
+  /**
+   * 持ち物の名前・数量・アイコンを変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新）。
+   * undefined の項目は変えない。icon: null はアイコンなしにする（5.7）
+   */
+  updateItem(
+    itemId: ItemId,
+    changes: { name?: string; quantity?: number; icon?: ItemIconId | null },
+    now: Date,
+  ): Checklist {
     const current = this.getItem(itemId);
     let next = current;
     if (changes.name !== undefined) next = next.withName(changes.name, now);
     if (changes.quantity !== undefined) next = next.withQuantity(changes.quantity, now);
+    if (changes.icon !== undefined) next = next.withIcon(changes.icon, now);
     if (next === current) return this;
     return this.replaceItem(next);
   }
@@ -232,7 +240,7 @@ export class Checklist {
   }
 
   /**
-   * 複製（5.5）。持ち物の名前・数量・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
+   * 複製（5.5）。持ち物の名前・数量・アイコン・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
    * ID はリスト・持ち物とも新しく採番（newItemId を持ち物の数だけ呼ぶ）。チェック・リセットはすべて無し（「誰が」も null）。
    * createdAt / updatedAt はリスト・持ち物とも now。名前は create と同じルールで検証する
    */
@@ -241,7 +249,10 @@ export class Checklist {
     const id = validateId(params.newId);
     const name = normalizeName(params.newName, CHECKLIST_NAME_LABEL);
     const items = this.items.map((item) =>
-      Item.create({ id: params.newItemId(), name: item.name, quantity: item.quantity, sortOrder: item.sortOrder }, now),
+      Item.create(
+        { id: params.newItemId(), name: item.name, quantity: item.quantity, icon: item.icon, sortOrder: item.sortOrder },
+        now,
+      ),
     );
     const ids = new Set(items.map((i) => i.id));
     if (ids.size !== items.length) throw new DomainError('持ち物の ID が重複しています');

@@ -136,7 +136,14 @@ export function createFakeAppRuntime(): AppRuntime {
     last_reset_by: papa.id,
     created_at: created,
     updated_at: t(7, 30),
-    items: ['着替え', 'タオル', '水筒', '連絡帳'].map((name, i) => ({
+    items: (
+      [
+        ['着替え', 'long-sleeve'],
+        ['タオル', 'loop-towel'],
+        ['水筒', 'water-bottle'],
+        ['連絡帳', null],
+      ] as const
+    ).map(([name, icon], i) => ({
       id: `dev-item-${i + 1}`,
       household_id: otherId,
       checklist_id: 'dev-list-1',
@@ -145,6 +152,7 @@ export function createFakeAppRuntime(): AppRuntime {
       sort_order: i,
       checked_at: i < 2 ? t(7, 30 - i * 5) : null,
       checked_by: i < 2 ? papa.id : null,
+      icon,
       created_at: created,
       updated_at: t(7, 30),
     })),

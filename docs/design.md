@@ -17,6 +17,7 @@
 - 更新: 2026-11-29 リストの複製（Q11）を実装。`Checklist.duplicate` と既定の名前 `defaultDuplicateName`、`ChecklistService.duplicateChecklist`、リスト設定（S4）の「このリストを複製」と複製シート（D5）。共有モードは既存の `save_checklist`（upsert）で保存でき、DB の変更はなし（5.5・2.2・2.3・4.1・4.2・8.1）
 - 更新: 2026-11-29 効果音を追加。持ち物をチェックしたら「ポン」、そのチェックで準備OKになったら代わりに「ピロリン」。外したとき・リセット・相手の変更では鳴らさない。保存に成功してから鳴らす。アプリの設定（S5）に端末ごとの「効果音」ON/OFF（既定 ON、localStorage）。音声ファイルは使わず Web Audio API で合成（4.6・1章・4.1・8.1・9.12）
 - 更新: 2026-11-29 準備OKの「ピロリン」を合成音から利用者が用意した音声ファイル `public/sounds/junbi-ok.mp3` に変更（「ポン」は合成のまま）。最初の `prime()` で読み込んで decode し、読み込み前・失敗時は従来の合成音で代用。固定の音量 `READY_SAMPLE_GAIN = 0.18`。オフラインでも鳴るよう Service Worker のキャッシュに mp3 を追加（4.6・2章・8.1）
+- 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -73,6 +74,7 @@ mochimono-check/
 ├── README.md
 ├── docs/
 │   ├── design.md                 # 本書
+│   ├── item-icons.md             # 持ち物アイコンの出典・利用規約・追加手順（5.7）
 │   └── supabase-setup.md         # （第2段階）Supabase・GitHub の設定手順（利用者向け）
 ├── supabase/                     # （第2段階）`npx supabase init` で作成
 │   ├── config.toml               # ローカル開発・テスト用の設定
@@ -85,6 +87,7 @@ mochimono-check/
 ├── vitest.config.ts              # （vite.config.ts に統合してもよい）
 ├── public/
 │   ├── icons/                    # PWA用アイコン (192, 512, apple-touch-icon 180)
+│   ├── item-icons/               # 持ち物アイコンの画像 <id>.png（256×256、いらすとや。5.7）
 │   └── favicon.svg
 ├── .github/
 │   └── workflows/
@@ -164,6 +167,7 @@ mochimono-check/
         │   ├── useChecklists.ts         # 一覧の購読
         │   ├── useChecklist.ts          # 1リストの購読
         │   └── useNow.ts                # 日付変化・アプリ復帰を検知して「今日/昨日」表示を更新
+        ├── item-icons/                  # 持ち物アイコンの一覧 catalog.json と、ID → 画像 URL・名前からの候補（5.7）
         ├── (第2段階) shared/            # ログイン・世帯の準備などのゲート画面（9.12）
         ├── ServiceContext.tsx           # サービスを Context で配布
         └── styles/
@@ -206,8 +210,8 @@ mochimono-check/
 | `static create(params: { id, name, now }): Checklist` | 新規作成。名前をバリデーション |
 | `static restore(snapshot): Checklist` | 保存データからの復元（バリデーションのみ、時刻は更新しない） |
 | `rename(name, now): Checklist` | 名前変更 |
-| `addItem(params: { id, name, quantity }, now): Checklist` | 末尾に持ち物を追加 |
-| `updateItem(itemId, changes: { name?, quantity? }, now): Checklist` | 持ち物の名前・数量を変更 |
+| `addItem(params: { id, name, quantity, icon? }, now): Checklist` | 末尾に持ち物を追加（`icon` は省略時 `null`、5.7） |
+| `updateItem(itemId, changes: { name?, quantity?, icon? }, now): Checklist` | 持ち物の名前・数量・アイコンを変更（`icon: null` でアイコンなしに） |
 | `removeItem(itemId, now): Checklist` | 持ち物を削除 |
 | `moveItem(itemId, toIndex, now): Checklist` | 並べ替え（指定位置へ移動） |
 | `toggleItem(itemId, now): Checklist` | 消し込み／解除の切り替え |
@@ -216,7 +220,7 @@ mochimono-check/
 | `isReady(): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
 | `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
 | `reset(now): Checklist` | 全チェックを外す（`lastResetAt = max(now, 全持ち物の checkedAt)`、6.1） |
-| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
+| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・アイコン・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
@@ -229,13 +233,14 @@ mochimono-check/
 
 #### `Item`（エンティティ）
 
-責務: 持ち物1件。名前・数量のバリデーションと、チェック時刻の保持。
+責務: 持ち物1件。名前・数量・アイコン ID のバリデーションと、チェック時刻の保持。
 
 | プロパティ | 型 | 説明 |
 |---|---|---|
 | `id` | `ItemId`（string） | UUID |
 | `name` | `string` | 1〜30文字、前後空白除去 |
 | `quantity` | `number` | 1〜99 の整数。1のときは UI で「×1」を表示しない |
+| `icon` | `ItemIconId \| null`（string） | アイコンの ID（例 `tshirt`）。なしは `null`。形式（英小文字・数字・`-` の1〜40文字）だけを検証し、一覧にあるかは見ない（5.7） |
 | `sortOrder` | `number` | 並び順（小さいほど上）。5.2参照 |
 | `checkedAt` | `Date \| null` | 最後にチェックした時刻。未チェックなら `null` |
 | `createdAt` | `Date` | |
@@ -244,7 +249,7 @@ mochimono-check/
 | メソッド | 説明 |
 |---|---|
 | `static create(params, now): Item` | |
-| `withName(name, now): Item` / `withQuantity(q, now): Item` | 値を変えた新インスタンス |
+| `withName(name, now): Item` / `withQuantity(q, now): Item` / `withIcon(icon, now): Item` | 値を変えた新インスタンス（同じ値なら自身を返す） |
 | `check(now): Item` / `uncheck(now): Item` | `checkedAt` を設定／`null` に |
 | `get label(): string` | 「着替え ×3」のような表示文字列（数量1なら名前のみ） |
 
@@ -284,8 +289,8 @@ export class ChecklistService {
   createChecklist(name: string): Promise<Checklist>;
   renameChecklist(id: ChecklistId, name: string): Promise<Checklist>;
   deleteChecklist(id: ChecklistId): Promise<void>;
-  addItem(id: ChecklistId, name: string, quantity: number): Promise<Checklist>;
-  updateItem(id: ChecklistId, itemId: ItemId, changes: { name?: string; quantity?: number }): Promise<Checklist>;
+  addItem(id: ChecklistId, name: string, quantity: number, icon?: ItemIconId | null): Promise<Checklist>; // icon は 5.7
+  updateItem(id: ChecklistId, itemId: ItemId, changes: { name?: string; quantity?: number; icon?: ItemIconId | null }): Promise<Checklist>;
   removeItem(id: ChecklistId, itemId: ItemId): Promise<Checklist>;
   moveItem(id: ChecklistId, itemId: ItemId, toIndex: number): Promise<Checklist>;
   toggleItem(id: ChecklistId, itemId: ItemId): Promise<Checklist>;
@@ -398,12 +403,12 @@ export class NewerDataVersionError extends Error {}
 | # | 画面 | URL（ハッシュ） | 主な内容 |
 |---|---|---|---|
 | S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
-| S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
-| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
+| S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域。チェック印の右に持ち物のアイコン、5.7）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
+| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量/アイコンの編集（行に小さなアイコン）（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
 | S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの複製（5.5）、リストの削除 |
 | S5 | アプリ設定 | `#/settings` | 効果音の ON/OFF（4.6）、バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
-| D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）を入力 |
+| D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）、アイコン（選ぶとシートの中がアイコン選択に切り替わる、5.7）を入力 |
 | D3 | 確認ダイアログ | （各画面上） | 削除・リセット・復元の確認 |
 | S6 | 招待コード（第2段階） | `#/settings/invite` | 招待コードの発行・表示・共有（9.12） |
 | A1, A2, H1〜H3, M1, E1 | ログイン・世帯の準備など（第2段階） | （ルーターの外のゲート） | 9.12 |
@@ -446,7 +451,7 @@ export class NewerDataVersionError extends Error {}
 - 主要ボタン（作成・追加・リセット・編集）は**画面下部の固定バー**に置く。`env(safe-area-inset-bottom)` を考慮。
 - リセットは確認ダイアログを出す（誤タップで全部外れるのを防ぐ）。
 - 戻るボタンは左上に置くが、iOS の端スワイプでも戻れるよう履歴（ハッシュ）を正しく積む。
-- チェック済みの行は取り消し線＋薄い色＋チェックアイコン。色だけに頼らない。
+- チェック済みの行は取り消し線＋薄い色＋チェックアイコン。色だけに頼らない。持ち物のアイコン（5.7）はチェック済みで少し薄くする。
 - 「準備OK」は画面上部に大きく表示し、軽いアニメーション（`prefers-reduced-motion` に配慮）。
 - チェックしても持ち物の**位置は動かさない**（Q3。誤タップ防止）。
 - 持ち物・リストの削除は確認ダイアログを出す（Q4）。
@@ -589,6 +594,7 @@ export interface ItemDtoV1 {
 }
 ```
 
+- 上は第1段階（v1）の形。現在は v3: v2 でリストに `lastResetBy`、持ち物に `checkedBy`（9.7）、v3 で持ち物に `icon`（5.7）を足した。
 - localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避し、退避できたら本体を読めたリストだけで書き直す（退避できなければ本体は書き換えない）。
   - 読み飛ばしたことは利用者にも知らせる。リポジトリが `takeSkippedDataReport()` で1回だけ報告し、リスト一覧（S1）に「読み込めないデータがありました（バックアップ済み）」と表示する（退避できなかったときは「（バックアップ済み）」を付けない）。報告は1回の起動につき1回まで。
 - **`schemaVersion` がアプリの対応より新しい**（新しいバージョンのアプリで保存した後、古いキャッシュのアプリが起動した等）ときは、壊れたデータとは扱わない。退避も書き直しもせず、読み込み・保存・削除・全置き換えをすべて `NewerDataVersionError` で拒否する（古いアプリで新しいデータを上書きしないため）。画面には「新しいバージョンのデータです。アプリを再読み込みしてください」と「再読み込み」ボタンを出す。
@@ -683,6 +689,48 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 
 #### 第1段階データの引き継ぎ
 最初に世帯を作った人の端末にある localStorage のリストを、世帯のデータとしてアップロードする（「この端末のリストを共有に移す」）。データ形式は 5.2 と 5.3 が1対1対応しているため、Mapper の変換だけで済む。
+
+### 5.7 持ち物のアイコン（2026-11-29 追加）
+
+字が読めない 2〜5 歳の子どもでも「何を持っていくか」が分かり、自分でチェックできるよう、持ち物ごとにイラストのアイコンを付けられる。画像は `public/item-icons/<id>.png`（いらすとや、256×256・背景透過。出典・規約・追加手順は `docs/item-icons.md`）。
+
+#### データ
+- ドメイン: `Item.icon: ItemIconId | null`（`ItemIconId` は `string` の別名。`domain/checklist/Item.ts`）。アイコンなしは `null`。
+  - 検証は**形式だけ**: `/^[a-z0-9-]{1,40}$/`（違えば `ValidationError`、field: `icon`）。アイコンの一覧にあるかは見ない。新しい版のアプリで足したアイコンを古い版で開いても、値を消さずに残すため（表示できないアイコンは何も出さない）。
+  - `Item.create(params: { …, icon? })`（省略時 `null`）、`withIcon(icon, now)`（同じ値なら自身を返す。変えたら持ち物の `updatedAt = now`）、`ItemSnapshot.icon`、`restore` で検証。
+  - `Checklist.addItem({ id, name, quantity?, icon? }, now)`、`updateItem(itemId, { name?, quantity?, icon? }, now)`（`icon: undefined` は変えない、`icon: null` はアイコンなしにする）。名前・数量と同じく持ち物の更新で、リストの `updatedAt` は変えない。
+  - `duplicate`（5.5）はアイコンもコピーする。
+- アプリケーション: `ChecklistService.addItem(id, name, quantity, icon = null)`、`updateItem(id, itemId, { name?, quantity?, icon? })`。
+- 保存形式 **v3**（localStorage・バックアップ。5.2・9.7）: `ItemDtoV3 = ItemDtoV2 & { icon: string | null }`。`CURRENT_SCHEMA_VERSION = 3`、`MIGRATIONS[2]` で v2 → v3（持ち物に `icon: null` を足す。壊れたリスト・持ち物はそのまま残し、Mapper の検証で読み飛ばす）。v1・v2 のデータ・バックアップは移行して読める。v3 では `icon` キーは必須（値は `null` か文字列）。
+- Supabase: `items.icon text null`、CHECK `icon is null or icon ~ '^[a-z0-9-]{1,40}$'`（ドメインと同じ形式）。マイグレーション `supabase/migrations/20261129000700_item_icons.sql` で列を足し、`save_checklist` / `replace_all_checklists` / `import_checklists` を `create or replace`（中身は 0500 と同じで `icon` を足しただけ。`SECURITY DEFINER`・`search_path = ''`・世帯の絞り込み・「誰が」の扱い・権限はそのまま）。
+  - **古いアプリとの互換**: アプリを公開してしばらくは、相手の iPhone がキャッシュの古いアプリ（`icon` を知らない）のまま動くことがある。古いアプリの `save_checklist` は持ち物の JSON に `icon` キーを入れない。そのとき保存済みのアイコンを `null` で消さないよう、**`icon` キーが無い持ち物は保存済みの `icon` を残す**（新しい行なら `null`）。キーがあれば（`null` でも）その値にする。`replace_all_checklists`（復元）・`import_checklists`（取り込み）は全置き換え・新規の追加なので、キーが無ければ `null`。
+  - 古いアプリは `icon` 列を select しないので読み込みは今までどおり動く。新しいアプリは `icon` を select するので、**マイグレーションを先に適用してからアプリを公開する**（逆だと読み込みが失敗する。`docs/supabase-setup.md`）。
+  - 行の型 `ItemRow.icon`、`ITEM_COLUMNS` に `icon`、`SupabaseRowMapper` で読み書き（行に `icon` キーが無ければ `null` として読む）、差分（9.9）はアイコンの違いも持ち物の変更として送る。
+  - RLS・Realtime は変更なし（`items` の行の変更として届く）。
+
+#### アイコンの一覧（カタログ）
+- `src/ui/item-icons/catalog.json`: `[{ id, label, file, source, title }]`（表示順）。アプリが import して使う（画像は `public/item-icons/` のまま）。UI 層の表示用データで、ドメインは一覧を知らない。
+- `src/ui/item-icons/itemIcons.ts`（純粋な関数）:
+  - `ITEM_ICONS`: 一覧（`{ id, label, file }`）。
+  - `itemIconOf(id: string | null): { id, label, url } | null` — 一覧に無い・`null` なら `null`。URL は `import.meta.env.BASE_URL + 'item-icons/' + file`。
+  - `suggestItemIcon(name: string): ItemIconId | null` — 前後の空白を除いた名前がラベルと**完全に一致**すればそのアイコン（「Tシャツ」→ `tshirt`）。
+- 画像はビルドの `dist/item-icons/` に入り、Service Worker のプリキャッシュ（`png`、4.5）でオフラインでも出る（31 枚で約 0.6 MB）。
+
+#### 画面
+- **S2 チェック画面の行**: `[チェック印] [アイコン 56px] [名前・「7:30 パパ」]`。アイコンは名前の補助なので `alt=""`（読み上げは今までどおり名前）。行全体がタップ領域のまま。チェック済みは取り消し線＋チェック印（今までどおり）に加え、アイコンを少し薄く（不透明度 0.55）。アイコンが無い・一覧に無い持ち物は今までどおり（空きを作らない）。
+- **S3 編集画面の行**: 名前の前に小さなアイコン（32px）。
+- **D2 持ち物の追加・編集シート**: 数量の下に「アイコン」欄。今のアイコン（小さな画像＋名前）か「なし」と「選ぶ」を表示したボタン。押すとシートの中がアイコン選択に切り替わる（シートを重ねない。名前・数量の入力は保たれる）。
+  - アイコン選択: タイトル「アイコンを選ぶ」、スクロールできるグリッド（iPhone の幅で4列、タイルは 64px 以上、画像の下に名前）。先頭は「なし」。選んでいるタイルを枠と色で強調。`role="radiogroup"` と各タイル `role="radio"`・`aria-checked`・名前のラベル。タイルを押すと選んで元の入力に戻る。「戻る」で選ばずに戻る。
+  - 追加のときは、入力した名前が一覧のラベルと完全に一致したら、そのアイコンを自動で選ぶ（`suggestItemIcon`）。利用者が自分でアイコン（「なし」を含む）を選んだ後は自動で変えない。続けて追加するときは「なし」に戻る。編集のときは自動で選ばない。
+- **ダークモード**: 画像は背景透過で黒い線が見えにくくなるため、アイコンは常に明るい角丸のタイル（`#ffffff` 系の固定色）の上に置く。
+- 業務ルールは持たない（アイコンの検証はドメイン、表示に使う一覧・候補は UI の純粋な関数）。
+
+#### テスト
+- ドメイン: `create` の省略時 `null`・指定、形式違反（大文字・空白・41文字・空文字）は `ValidationError`、一覧に無い ID も受け付ける、`withIcon`（同じ値は自身、`null` にできる、`updatedAt`）、`updateItem` の `icon: undefined`／`null`、`duplicate` がアイコンをコピー、`restore`。
+- アプリケーション: `addItem` / `updateItem` でアイコンが保存される。
+- 保存形式: v2 → v3（`icon: null`）、v1 → v3、v3 の往復、`icon` キーが無い・文字列でない・形式違反の v3 は読み飛ばす、v2 のバックアップを読める、v4 は `NewerSchemaVersionError`。
+- Supabase: 行の往復、差分（アイコンだけの変更で1行）。pgTAP `supabase/tests/07_item_icons.test.sql`: 列と CHECK、アイコン付きの保存、`null` への変更、`icon` キーの無い持ち物で保存済みのアイコンが残る（新しい行は `null`）、復元・取り込みでアイコンが入る、不正な形式は拒否、RLS は変わらない。
+- UI: `itemIconOf`（一覧に無い ID・`null` → `null`、URL）、`suggestItemIcon`（完全一致・前後の空白・一致しない）。
 
 ---
 
@@ -829,6 +877,12 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 「共有に移す」は追加（同じ ID は飛ばす）で、ローカルは消さない | 何度押しても安全。Safari 本体とホーム画面版の両方から移せる。失敗しても元データが残る | 全置き換え、移したらローカルを消す |
 | 自分ひとり・リスト0件の世帯からは招待で移れる | 間違えて「新しく世帯を作る」を押した人を救う。データを失う心配がない場合に限る | 退出機能を作る、移れない |
 | ログアウトはこの端末だけ | 1台でログアウトしても他の端末（相手ではなく自分の別端末）は使い続けられる | 全端末からログアウト |
+| 持ち物のアイコンは ID の文字列（`Item.icon`）で持ち、画像と一覧は UI 層（`src/ui/item-icons/`）に置く。ドメインは形式だけ検証する（2026-11-29） | 画像・名前は表示の都合で、業務ルールではない。一覧にあるかまで検証すると、新しい版で足したアイコンが古い版で「壊れたデータ」になり読み飛ばされる（5.7） | 画像そのもの（data URL）を保存する、ドメインで一覧を持つ |
+| アイコンはいらすとやの固定の画像から選ぶ。写真の撮影・自由な画像は使わない | 子どもに分かりやすい絵柄がそろう。データが小さく、Supabase に画像を置かずに済む（Storage・容量・RLS が不要）（5.7） | カメラで撮った写真、絵文字 |
+| `save_checklist` は持ち物の JSON に `icon` キーが無ければ保存済みのアイコンを残す | 公開後しばらくは相手の iPhone が古いアプリのまま動き、`icon` を送らない。キーの有無で区別すれば、古いアプリのチェックで新しいアプリが付けたアイコンが消えない（5.7） | 無ければ `null`（古いアプリが触るたびにアイコンが消える）、別の RPC に分ける |
+| アイコン選択はシートを重ねず、同じシートの中身を切り替える | `<dialog>` を重ねるとフォーカス・スクロールの扱いが複雑になり、iPhone の画面では狭い。名前・数量の入力も保たれる（5.7） | 別のシート・全画面のページ |
+| 追加のとき、名前が一覧のラベルと完全に一致したらアイコンを自動で選ぶ | 「Tシャツ」と打てばアイコンも付き、手間が減る。完全一致だけにして思わぬアイコンが付かないようにする。自分で選んだ後は変えない（5.7） | 部分一致・あいまい検索、自動では選ばない |
+| アイコンはダークモードでも明るいタイルの上に表示する | 透過 PNG の黒い線が暗い背景で見えなくなるため（5.7） | ダーク用の画像を別に用意する |
 | anon key は GitHub の Variables（Secrets ではない） | 公開してよい鍵で、どのみちビルドした JS に入る。守りは RLS | Secrets（意味がなく、ログで値が見えないだけ） |
 
 ### 8.2 迷った点・確認したい点
@@ -1149,6 +1203,7 @@ grant select, insert, update, delete on table public.checklists, public.items to
 - 読み込み（`select`）とリストの削除（`delete`）は Data API から直接、RLS の下で行う。作成・更新・全置き換え・取り込みは 9.4 の RPC で行う。
 - **`20261128000500_review_fixes.sql` で `checklists` / `items` の `insert` / `update` の権限と、そのポリシー（`*_insert` / `*_update`）を外した**（`select` / `delete` は残す）。直接書けると `checked_by` / `last_reset_by` に同じ世帯の別のメンバーを入れられるため。書き込み RPC はそれに合わせて `SECURITY DEFINER` にし、どの文も呼び出した人の世帯（`household_members.user_id = auth.uid()`）に絞る（9.4）。
 - `(select private.my_household_id())` と括弧で囲むのは、行ごとではなく1回だけ評価させるため（Supabase 推奨の書き方）。
+- 2026-11-29: `20261129000700_item_icons.sql` で `items` に `icon text`（null 可、CHECK `icon is null or icon ~ '^[a-z0-9-]{1,40}$'`）を足した（5.7）。RLS・権限は変更なし。
 
 ### 9.4 RPC（関数）と原子性
 
@@ -1440,6 +1495,8 @@ to authenticated;
 - 招待コードは 31^6 ≒ 8.9億通り。有効期限24時間・最新1つだけ有効・失敗は1時間10回までなので総当たりは現実的でない。`get_byte % 31` のわずかな偏りは問題にしない。
 - 世帯の人数上限は10人（夫婦＋祖父母などを想定した安全弁）。
 
+> 2026-11-29: `20261129000700_item_icons.sql` で `items.icon` を足し、この3つの書き込み RPC を `create or replace` した（5.7）。`save_checklist` は持ち物の JSON に `icon` キーが無ければ保存済みの `icon` を残す（古いアプリとの互換）。
+
 #### レビュー指摘への対応（`supabase/migrations/20261128000500_review_fixes.sql`）
 上の SQL は当初の版。適用済みのファイルは書き換えず、次の変更を新しいマイグレーションで `create or replace` する。
 - **書き込み RPC を `SECURITY DEFINER` に**（`save_checklist` / `replace_all_checklists` / `import_checklists`）。直接の INSERT / UPDATE を禁止したため（9.3）。RLS は効かなくなるので、世帯は関数の中で確かめる。
@@ -1585,6 +1642,7 @@ export interface ActionRecord { at: Date; by: MemberId | null }
 
 ### 9.7 保存形式 v2（localStorage・バックアップ）
 
+- （2026-11-29 に v3 へ。持ち物の `icon`、5.7。以下は v2 を足したときの内容）
 - `CURRENT_SCHEMA_VERSION = 2`。localStorage のキーは **`mochimono-check:v1` のまま**（キー名の v1 は保存場所の世代で、`schemaVersion` とは別。キーを変えると移行前のデータが見つからなくなる）。
 - `ChecklistDto.ts`: `StorageRootV2` / `ChecklistDtoV2`（`lastResetBy: string | null` を追加）/ `ItemDtoV2`（`checkedBy: string | null` を追加）。`StorageRoot` などの別名は V2 を指す。V1 の型は移行のテスト用に残す。
 - `migrations.ts`: `MIGRATIONS[1]` を追加。
@@ -1811,7 +1869,8 @@ createClient(config.url, config.anonKey, {
 export interface ChecklistRow { id: string; household_id: string; name: string; last_reset_at: string | null;
   last_reset_by: string | null; created_at: string; updated_at: string }
 export interface ItemRow { id: string; household_id: string; checklist_id: string; name: string; quantity: number;
-  sort_order: number; checked_at: string | null; checked_by: string | null; created_at: string; updated_at: string }
+  sort_order: number; checked_at: string | null; checked_by: string | null; icon: string | null; // icon は 5.7
+  created_at: string; updated_at: string }
 export interface ChecklistWithItemsRow extends ChecklistRow { items: ItemRow[] }
 
 export const SupabaseRowMapper = {
@@ -1838,6 +1897,7 @@ export interface SaveChecklistPayload {
 export function diffChecklist(base: Checklist | null, next: Checklist, householdId: string): SaveChecklistPayload | null;
 ```
 
+- 持ち物の `icon` の違いも持ち物の変更として送る（5.7）。
 - リスト行の変更: `name` / `lastResetAt` / `lastResetBy` / `updatedAt` のどれかが違えば `'update'`、同じなら `'items_only'`。
 - 持ち物: base に無い、またはスナップショットのどれかの値が違うものを `upsertItems`、base にあって next に無いものを `deleteItemIds`。
 - テスト: 新規、チェック1件だけ（`items_only`・1行）、名前変更（`update`・持ち物0行）、持ち物の削除（`update`＋削除1件）、並べ替えの振り直し（変わった行だけ）、変更なし → `null`。
@@ -1861,7 +1921,7 @@ export interface RemoteChangeHandlers {
 }
 ```
 
-- 取得は `from('checklists').select('id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at, items(id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, created_at, updated_at)')` に `.eq('household_id', id).order('created_at').order('id')`（1件は `.eq('id', id).maybeSingle()`）。
+- 取得は `from('checklists').select('id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at, items(id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, icon, created_at, updated_at)')` に `.eq('household_id', id).order('created_at').order('id')`（1件は `.eq('id', id).maybeSingle()`）。
 - 失敗は `errors.ts` の `RemoteCallError { kind: 'network' | 'server'; code: string | null; message: string }` にして投げる。
   - `network`: `fetch` の `TypeError`（Chrome「Failed to fetch」、Safari「Load failed」）、`navigator.onLine === false`、HTTP ステータス 0
   - `server`: それ以外。PostgREST のエラーの `code`（`P0001` / `23505` など）と `message`（9.4 のコード）を持つ

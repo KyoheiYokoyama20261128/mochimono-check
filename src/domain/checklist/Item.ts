@@ -4,6 +4,7 @@ import {
   normalizeName,
   toTime,
   toTimeOrNull,
+  validateIconIdOrNull,
   validateId,
   validateMemberIdOrNull,
   validateQuantity,
@@ -11,6 +12,9 @@ import {
 } from './validation';
 
 export type ItemId = string;
+
+/** 持ち物アイコンの ID（例 'tshirt'）。画像と一覧は UI 層が持つ（design.md 5.7） */
+export type ItemIconId = string;
 
 /** 永続化用のプレーンな値（Date はコピー） */
 export interface ItemSnapshot {
@@ -21,6 +25,8 @@ export interface ItemSnapshot {
   checkedAt: Date | null;
   /** チェックした人（第2段階）。未チェック・記録なしは null */
   checkedBy: MemberId | null;
+  /** アイコン（5.7）。なしは null */
+  icon: ItemIconId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -31,6 +37,8 @@ export interface CreateItemParams {
   /** 省略時は 1 */
   quantity?: number;
   sortOrder: number;
+  /** 省略時は null（アイコンなし） */
+  icon?: ItemIconId | null;
 }
 
 const ITEM_NAME_LABEL = '持ち物の名前';
@@ -49,6 +57,8 @@ export class Item {
     private readonly checkedAtMs: number | null,
     /** チェックした人。未チェック・記録なし（第1段階のデータ・ローカルモード）は null */
     readonly checkedBy: MemberId | null,
+    /** アイコンの ID（5.7）。形式だけ検証し、一覧にあるかは見ない。なしは null */
+    readonly icon: ItemIconId | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -64,6 +74,7 @@ export class Item {
       validateSortOrder(params.sortOrder),
       null,
       null,
+      validateIconIdOrNull(params.icon ?? null),
       t,
       t,
     );
@@ -83,6 +94,7 @@ export class Item {
       validateSortOrder(snapshot.sortOrder),
       checkedAtMs,
       checkedBy,
+      validateIconIdOrNull(snapshot.icon),
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -120,6 +132,13 @@ export class Item {
     return this.copy({ quantity: q }, now);
   }
 
+  /** アイコンを変えた新インスタンス（null でアイコンなし）。値が同じなら自身を返す */
+  withIcon(icon: ItemIconId | null, now: Date): Item {
+    const next = validateIconIdOrNull(icon);
+    if (next === this.icon) return this;
+    return this.copy({ icon: next }, now);
+  }
+
   /** 並び順を変えた新インスタンス（Checklist の並べ替えから使う）。値が同じなら自身を返す */
   withSortOrder(sortOrder: number, now: Date): Item {
     const s = validateSortOrder(sortOrder);
@@ -145,6 +164,7 @@ export class Item {
       sortOrder: this.sortOrder,
       checkedAt: this.checkedAt,
       checkedBy: this.checkedBy,
+      icon: this.icon,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
@@ -157,6 +177,7 @@ export class Item {
       sortOrder: number;
       checkedAtMs: number | null;
       checkedBy: MemberId | null;
+      icon: ItemIconId | null;
     }>,
     now: Date,
   ): Item {
@@ -167,6 +188,7 @@ export class Item {
       changes.sortOrder ?? this.sortOrder,
       changes.checkedAtMs !== undefined ? changes.checkedAtMs : this.checkedAtMs,
       changes.checkedBy !== undefined ? changes.checkedBy : this.checkedBy,
+      changes.icon !== undefined ? changes.icon : this.icon,
       this.createdAtMs,
       toTime(now, 'now'),
     );

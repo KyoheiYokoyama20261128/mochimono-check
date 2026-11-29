@@ -52,6 +52,21 @@ export function validateSortOrder(sortOrder: unknown): number {
   return sortOrder;
 }
 
+/** 持ち物アイコンの ID の形式（英小文字・数字・ハイフンの1〜40文字。design.md 5.7） */
+export const ITEM_ICON_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
+
+/**
+ * 持ち物アイコンの ID（null か ITEM_ICON_ID_PATTERN に合う文字列）を検証する。
+ * 一覧にあるかは見ない（新しい版で足したアイコンを古い版でも消さずに残すため）
+ */
+export function validateIconIdOrNull(icon: unknown): string | null {
+  if (icon === null) return null;
+  if (typeof icon !== 'string' || !ITEM_ICON_ID_PATTERN.test(icon)) {
+    throw new ValidationError('アイコンが不正です', 'icon');
+  }
+  return icon;
+}
+
 /** 「誰が」の ID（null か空でない文字列）を検証する */
 export function validateMemberIdOrNull(id: unknown, field: string): string | null {
   if (id === null) return null;

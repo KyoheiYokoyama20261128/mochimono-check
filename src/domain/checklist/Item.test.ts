@@ -166,6 +166,7 @@ describe('Item.restore / toSnapshot', () => {
     sortOrder: 1500.5,
     checkedAt: new Date('2026-11-28T12:10:00.000Z'),
     checkedBy: 'm1',
+    icon: 'tshirt',
     createdAt: T0,
     updatedAt: new Date('2026-11-28T12:10:00.000Z'),
   };
@@ -189,6 +190,13 @@ describe('Item.restore / toSnapshot', () => {
     expect(() => Item.restore({ ...snapshot, sortOrder: Number.POSITIVE_INFINITY })).toThrow(ValidationError);
   });
 
+  it('restore は icon を検証する（null か形式に合う文字列。一覧に無い ID も残す）', () => {
+    expect(Item.restore({ ...snapshot, icon: null }).icon).toBeNull();
+    expect(Item.restore({ ...snapshot, icon: 'future-icon-2' }).icon).toBe('future-icon-2');
+    expect(() => Item.restore({ ...snapshot, icon: 'T-Shirt' })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, icon: undefined as unknown as null })).toThrow(ValidationError);
+  });
+
   it('restore は checkedBy を検証する（null か空でない文字列）', () => {
     expect(Item.restore({ ...snapshot, checkedBy: null }).checkedBy).toBeNull();
     expect(() => Item.restore({ ...snapshot, checkedBy: '' })).toThrow(ValidationError);
@@ -201,5 +209,53 @@ describe('Item.restore / toSnapshot', () => {
       expect.objectContaining({ field: 'checkedBy' }),
     );
     expect(Item.restore({ ...snapshot, checkedAt: null, checkedBy: null }).checkedAt).toBeNull();
+  });
+});
+
+describe('Item のアイコン（5.7）', () => {
+  it('create: 省略時は null、指定するとその ID', () => {
+    expect(make().icon).toBeNull();
+    expect(Item.create({ id: 'i1', name: 'Tシャツ', sortOrder: 1000, icon: 'tshirt' }, T0).icon).toBe('tshirt');
+    expect(Item.create({ id: 'i1', name: 'Tシャツ', sortOrder: 1000, icon: null }, T0).icon).toBeNull();
+  });
+
+  it('一覧に無い ID でも形式が合えば受け付ける（新しい版のアイコンを消さない）', () => {
+    expect(Item.create({ id: 'i1', name: 'a', sortOrder: 1, icon: 'new-icon-99' }, T0).icon).toBe('new-icon-99');
+    expect(Item.create({ id: 'i1', name: 'a', sortOrder: 1, icon: 'a'.repeat(40) }, T0).icon).toHaveLength(40);
+  });
+
+  it.each(['', 'Tshirt', 'tシャツ', 't shirt', 't_shirt', 'a'.repeat(41), ' tshirt'])(
+    '形式に合わない %j は ValidationError（field: icon）',
+    (icon) => {
+      expect(() => Item.create({ id: 'i1', name: 'a', sortOrder: 1, icon }, T0)).toThrow(
+        expect.objectContaining({ field: 'icon' }),
+      );
+    },
+  );
+
+  it('withIcon は新しいインスタンスを返し、updatedAt を now にする。元は変わらない', () => {
+    const item = make();
+    const next = item.withIcon('socks', T1);
+    expect(next.icon).toBe('socks');
+    expect(next.updatedAt).toEqual(T1);
+    expect(next.createdAt).toEqual(T0);
+    expect(item.icon).toBeNull();
+  });
+
+  it('withIcon は同じ値なら自身を返し、null でアイコンなしにできる', () => {
+    const item = make().withIcon('socks', T1);
+    expect(item.withIcon('socks', T1)).toBe(item);
+    const cleared = item.withIcon(null, T1);
+    expect(cleared.icon).toBeNull();
+    const plain = make();
+    expect(plain.withIcon(null, T1)).toBe(plain);
+    expect(() => item.withIcon('BAD', T1)).toThrow(ValidationError);
+  });
+
+  it('チェックしてもアイコンは残る', () => {
+    const item = make().withIcon('socks', T0).check(T1);
+    expect(item.icon).toBe('socks');
+    expect(item.uncheck(T1).icon).toBe('socks');
+    expect(item.toSnapshot().icon).toBe('socks');
   });
 });

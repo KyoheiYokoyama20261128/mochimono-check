@@ -27,6 +27,7 @@ function sameItemRow(a: ItemRow, b: ItemRow): boolean {
     a.sort_order === b.sort_order &&
     a.checked_at === b.checked_at &&
     a.checked_by === b.checked_by &&
+    a.icon === b.icon &&
     a.created_at === b.created_at &&
     a.updated_at === b.updated_at
   );

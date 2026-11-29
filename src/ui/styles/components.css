@@ -1064,3 +1064,179 @@
     transition: none;
   }
 }
+
+/* ---- 持ち物のアイコン（design.md 5.7） ---- */
+/* 透過 PNG の線がダークモードでも見えるよう、色のモードに関係なく明るいタイルの上に置く */
+.item-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+
+.item-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.item-icon--large {
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+.item-icon--small {
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.item-icon--tile {
+  width: 52px;
+  height: 52px;
+  padding: 2px;
+  border-radius: 10px;
+}
+
+/* チェック済みの行ではアイコンを少し薄く（取り消し線・チェック印は今までどおり） */
+.check-row--checked .check-row__picture {
+  opacity: 0.55;
+}
+
+/* アイコン「なし」の表示（点線の枠） */
+.icon-none {
+  display: inline-block;
+  flex: none;
+  border: 2px dashed var(--color-border);
+}
+
+.icon-none--small {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.icon-none--tile {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+}
+
+/* D2 の「アイコン」欄 */
+.icon-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+  text-align: left;
+  font-size: 17px;
+}
+
+.icon-field:active {
+  background: var(--color-surface-pressed);
+}
+
+.icon-field__value {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.icon-field__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-accent);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.icon-field__action svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* アイコン選択 */
+.icon-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.icon-picker__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.icon-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: var(--space-2);
+}
+
+.icon-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 64px;
+  min-height: 88px;
+  padding: 6px 2px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+}
+
+.icon-tile:active {
+  background: var(--color-surface-pressed);
+}
+
+.icon-tile--selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.icon-tile__label {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.icon-tile--selected .icon-tile__label {
+  font-weight: 800;
+}
+
+.icon-tile {
+  position: relative;
+}
+
+/* 選択中は色だけでなくチェック印でも示す */
+.icon-tile__check {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  color: var(--color-accent);
+}

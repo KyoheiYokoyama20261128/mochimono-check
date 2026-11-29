@@ -84,6 +84,23 @@ describe('ChecklistService', () => {
     expect((await service.get(id))?.items.map((i) => i.name)).toEqual(['c', 'b']);
   });
 
+  it('addItem / updateItem でアイコンを保存する（5.7）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    await service.addItem(id, 'Tシャツ', 2, 'tshirt');
+    const c = await service.addItem(id, '連絡帳', 1);
+    const [shirt, book] = c.items.map((i) => i.id);
+    expect(c.items.map((i) => i.icon)).toEqual(['tshirt', null]);
+
+    await service.updateItem(id, book!, { icon: 'contact-book' });
+    await service.updateItem(id, shirt!, { icon: null });
+    const stored = await service.get(id);
+    expect(stored?.items.map((i) => i.icon)).toEqual([null, 'contact-book']);
+
+    const saveSpy = vi.spyOn(repo, 'save');
+    await expect(service.updateItem(id, book!, { icon: 'Bad Icon' })).rejects.toBeInstanceOf(ValidationError);
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
   it('deleteChecklist（存在しなくてもエラーにしない）', async () => {
     const { id } = await service.createChecklist('保育園');
     await service.deleteChecklist(id);

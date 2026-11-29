@@ -8,7 +8,7 @@ const at = (m: number) => new Date(Date.UTC(2026, 10, 28, 7, 0) + m * 60_000);
 
 function sample(): Checklist {
   return Checklist.create({ id: 'c1', name: '保育園', now: at(0) })
-    .addItem({ id: 'i1', name: '着替え', quantity: 3 }, at(1))
+    .addItem({ id: 'i1', name: '着替え', quantity: 3, icon: 'long-sleeve' }, at(1))
     .addItem({ id: 'i2', name: '連絡帳', quantity: 1 }, at(2))
     .toggleItem('i1', at(3), 'm1')
     .reset(at(4), 'm2')
@@ -35,6 +35,7 @@ function serverRow(): ChecklistWithItemsRow {
         sort_order: 2000,
         checked_at: null,
         checked_by: null,
+        icon: null,
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T06:01:00+00:00',
       },
@@ -47,6 +48,7 @@ function serverRow(): ChecklistWithItemsRow {
         sort_order: 1000,
         checked_at: '2026-11-28T07:30:00.5+00:00',
         checked_by: 'm1',
+        icon: 'long-sleeve',
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T07:30:00.5+00:00',
       },
@@ -72,6 +74,21 @@ describe('SupabaseRowMapper', () => {
     expect(c.items.map((i) => i.id)).toEqual(['i1', 'i2']);
     expect(c.checkOf('i1')).toEqual({ at: new Date('2026-11-28T07:30:00.500Z'), by: 'm1' });
     expect(c.items[1]?.checkedBy).toBeNull();
+    expect(c.items.map((i) => i.icon)).toEqual(['long-sleeve', null]);
+  });
+
+  it('icon を書く。行に icon のキーが無ければ null として読む（5.7）', () => {
+    const c = sample();
+    expect(SupabaseRowMapper.toChecklistWithItemsRow(c, 'h1').items.map((i) => i.icon)).toEqual(['long-sleeve', null]);
+    const row = serverRow();
+    const withoutIcon = {
+      ...row,
+      items: row.items.map(({ icon: _omit, ...rest }) => {
+        void _omit;
+        return rest;
+      }),
+    };
+    expect(SupabaseRowMapper.fromRow(withoutIcon).items.map((i) => i.icon)).toEqual([null, null]);
   });
 
   it('toChecklistRow / toItemRow は toISOString の UTC 形式で書く', () => {
@@ -106,6 +123,14 @@ describe('SupabaseRowMapper', () => {
     ['checked_by が文字列でない', () => {
       const row = serverRow();
       return { ...row, items: [{ ...row.items[0]!, checked_by: 1 }] };
+    }],
+    ['icon が文字列でない', () => {
+      const row = serverRow();
+      return { ...row, items: [{ ...row.items[0]!, icon: 1 }] };
+    }],
+    ['icon の形式が違う', () => {
+      const row = serverRow();
+      return { ...row, items: [{ ...row.items[0]!, icon: 'Long Sleeve' }] };
     }],
     ['数量が範囲外（業務ルール違反）', () => {
       const row = serverRow();

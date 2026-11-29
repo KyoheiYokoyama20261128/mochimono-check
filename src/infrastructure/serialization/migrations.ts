@@ -1,7 +1,7 @@
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
 
 /** 現在の保存形式のバージョン。形式を変えたら上げて、MIGRATIONS に移行処理を足す */
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 type RawRoot = Record<string, unknown>;
 
@@ -31,6 +31,21 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
                   ? c.items.map((i: unknown) => (isRecord(i) ? { ...i, checkedBy: null } : i))
                   : c.items,
               }
+            : c,
+        )
+      : root.checklists,
+  }),
+  /**
+   * v2 → v3（5.7）: 持ち物に icon を null（アイコンなし）で足す。
+   * 壊れたリスト・持ち物はそのまま残し、ChecklistMapper の検証で1件ずつ読み飛ばす
+   */
+  2: (root) => ({
+    ...root,
+    schemaVersion: 3,
+    checklists: Array.isArray(root.checklists)
+      ? root.checklists.map((c: unknown) =>
+          isRecord(c) && Array.isArray(c.items)
+            ? { ...c, items: c.items.map((i: unknown) => (isRecord(i) ? { ...i, icon: null } : i)) }
             : c,
         )
       : root.checklists,

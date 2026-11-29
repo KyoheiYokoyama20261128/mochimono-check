@@ -5,7 +5,7 @@ import type {
   SkippedDataReport,
 } from '../domain/checklist/ChecklistRepository';
 import { ChecklistNotFoundError } from '../domain/checklist/errors';
-import type { ItemId } from '../domain/checklist/Item';
+import type { ItemIconId, ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
 import { NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
@@ -56,11 +56,17 @@ export class ChecklistService {
     return this.serial.run(() => this.repo.delete(id));
   }
 
-  addItem(id: ChecklistId, name: string, quantity: number): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity }, now));
+  /** icon は持ち物のアイコン（design.md 5.7）。省略時はアイコンなし */
+  addItem(id: ChecklistId, name: string, quantity: number, icon: ItemIconId | null = null): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity, icon }, now));
   }
 
-  updateItem(id: ChecklistId, itemId: ItemId, changes: { name?: string; quantity?: number }): Promise<Checklist> {
+  /** undefined の項目は変えない。icon: null はアイコンなしにする */
+  updateItem(
+    id: ChecklistId,
+    itemId: ItemId,
+    changes: { name?: string; quantity?: number; icon?: ItemIconId | null },
+  ): Promise<Checklist> {
     return this.modify(id, (c, now) => c.updateItem(itemId, changes, now));
   }
 
