@@ -1,9 +1,9 @@
-# 持ち物アイコン（`public/item-icons/`）
+# 持ち物アイコン（`public/item-icons/`・`src/ui/item-icons/catalog.json`）
 
 持ち物の行に表示するためのイラストアイコン集。字が読めない 2〜5 歳の子どもでも「何を持っていくか」が分かるように、保育園の持ち物を中心に用意した。
 
 - 置き場所: `public/item-icons/<id>.png`
-- 一覧: `public/item-icons/catalog.json`（表示順に並んだ配列）
+- 一覧: `src/ui/item-icons/catalog.json`（表示順に並んだ配列）。アプリが import してアイコン選択に使う（`src/ui/item-icons/itemIcons.ts`、design.md 5.7）。画像は `public/` に置いたまま、URL は `import.meta.env.BASE_URL + 'item-icons/' + file`
 - 形式: 256×256 の PNG、背景透過、物が中央・周囲に約 8% の余白、縦横比は元のまま。1 枚あたりおおむね 40 KB 以下
 
 ## 出典と利用規約
@@ -25,8 +25,8 @@
 { "id": "tshirt", "label": "Tシャツ", "file": "tshirt.png", "source": "<いらすとやの記事URL>", "title": "<記事タイトル>" }
 ```
 
-- `id`: kebab-case。アイコンの識別子（ファイル名と同じ）
-- `label`: 日本語の表示名（アイコン選択画面などで使う）
+- `id`: kebab-case。アイコンの識別子（ファイル名と同じ）。持ち物の `icon` として保存されるので、**一度使い始めた ID は変えない・消さない**（一覧から消すと、その持ち物はアイコンなしと同じ表示になる）。形式は英小文字・数字・`-` の1〜40文字
+- `label`: 日本語の表示名（アイコン選択画面で使う。持ち物の名前がこれと完全に一致すると、追加のときに自動で選ばれる）
 - `file`: `public/item-icons/` からの相対パス
 - `source` / `title`: 出典のいらすとや記事
 
@@ -77,7 +77,7 @@
    - 縦横比を保って 256×256 の約 84%（215px 四方）に収まるよう縮小し、透明な 256×256 の中央に置く。背景が白い画像は無理に透過にせず白のままにする
    - `optimize=True` で保存し、40 KB を超えるときは 256 色に減色（`quantize(256, method=FASTOCTREE)`）して見た目を確認する
 4. `public/item-icons/<id>.png` に置く。`id` は英小文字の kebab-case
-5. `catalog.json` に `{ id, label, file, source, title }` を追加する（表示したい位置に入れる）
+5. `src/ui/item-icons/catalog.json` に `{ id, label, file, source, title }` を追加する（表示したい位置に入れる）
 6. この文書の一覧表に 1 行追加する
 7. 全アイコンを並べた一覧画像を作るなどして、ほかのアイコンと並べて違和感がないか確認する
 
