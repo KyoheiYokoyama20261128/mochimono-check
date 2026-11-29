@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  READY_SAMPLE_GAIN,
   SOUNDS,
   soundDuration,
   WebAudioSoundPlayer,
+  type AudioBufferLike,
   type AudioContextLike,
   type AudioParamLike,
   type AudioSessionLike,
+  type BufferSourceLike,
   type GainLike,
   type OscillatorLike,
   type WebAudioEnvironment,
@@ -51,6 +54,23 @@ class FakeOscillator implements OscillatorLike {
   }
 }
 
+class FakeBufferSource implements BufferSourceLike {
+  buffer: AudioBufferLike | null = null;
+  connectedTo: unknown = null;
+  startedAt: number | null = null;
+  connect(destination: unknown) {
+    this.connectedTo = destination;
+  }
+  start(when: number) {
+    this.startedAt = when;
+  }
+}
+
+const DECODED = { kind: 'decoded-buffer' };
+
+/** decodeAudioData の振る舞い: promise（新しいブラウザ）、callback（古い Safari）、失敗、終わらない */
+type DecodeMode = 'promise' | 'callback' | 'reject' | 'callback-error' | 'throw' | 'pending';
+
 class FakeContext implements AudioContextLike {
   state = 'suspended';
   currentTime = 10;
@@ -59,6 +79,9 @@ class FakeContext implements AudioContextLike {
   rejectResume = false;
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];
+  readonly sources: FakeBufferSource[] = [];
+  readonly decoded: ArrayBuffer[] = [];
+  decodeMode: DecodeMode = 'promise';
   resume() {
     this.resumeCalls++;
     if (this.rejectResume) return Promise.reject(new Error('NotAllowedError'));
@@ -75,23 +98,75 @@ class FakeContext implements AudioContextLike {
     this.gains.push(g);
     return g;
   }
+  createBufferSource() {
+    const s = new FakeBufferSource();
+    this.sources.push(s);
+    return s;
+  }
+  decodeAudioData(data: ArrayBuffer, success?: (buffer: AudioBuffer) => void, error?: (e: DOMException) => void) {
+    this.decoded.push(data);
+    const buffer = DECODED as unknown as AudioBuffer;
+    switch (this.decodeMode) {
+      case 'promise':
+        return Promise.resolve(buffer);
+      case 'callback':
+        success?.(buffer);
+        return undefined;
+      case 'reject':
+        // 新しいブラウザは Promise の拒否とエラーのコールバックの両方を使う
+        error?.(new DOMException('bad data', 'EncodingError'));
+        return Promise.reject(new DOMException('bad data', 'EncodingError'));
+      case 'callback-error':
+        error?.(new DOMException('bad data', 'EncodingError'));
+        return undefined;
+      case 'throw':
+        throw new TypeError('not an ArrayBuffer');
+      case 'pending':
+        return new Promise<AudioBuffer>(() => {});
+    }
+  }
 }
 
-function setup(options: { enabled?: boolean; context?: FakeContext | null; session?: AudioSessionLike } = {}) {
+const SAMPLE_URL = '/mochimono-check/sounds/junbi-ok.mp3';
+const SAMPLE_DATA = new ArrayBuffer(8);
+
+/** 読み込みと decode の Promise をすべて進める */
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+function setup(
+  options: {
+    enabled?: boolean;
+    context?: FakeContext | null;
+    session?: AudioSessionLike;
+    /** 既定は SAMPLE_URL。null なら音声ファイルを使わない */
+    sampleUrl?: string | null;
+    fetch?: (url: string) => Promise<ArrayBuffer>;
+  } = {},
+) {
   let enabled = options.enabled ?? true;
   const context = options.context === undefined ? new FakeContext() : options.context;
   let created = 0;
+  const fetched: string[] = [];
   const env: WebAudioEnvironment = {
     createContext: () => {
       created++;
       return context;
     },
     audioSession: () => options.session,
+    fetchArrayBuffer: (url) => {
+      fetched.push(url);
+      return options.fetch ? options.fetch(url) : Promise.resolve(SAMPLE_DATA);
+    },
   };
-  const player = new WebAudioSoundPlayer({ isEnabled: () => enabled }, env);
+  const player = new WebAudioSoundPlayer({ isEnabled: () => enabled }, env, {
+    readySampleUrl: options.sampleUrl === undefined ? SAMPLE_URL : options.sampleUrl,
+  });
   return {
     player,
     context,
+    fetched,
     created: () => created,
     setEnabled: (v: boolean) => {
       enabled = v;
@@ -168,8 +243,8 @@ describe('WebAudioSoundPlayer', () => {
     expect(osc!.frequency.calls[0]).toEqual(['set', 880, osc!.startedAt]);
   });
 
-  it('ready は上がっていく4つの音（ピロリン）を順に予約する', () => {
-    const { player, context } = setup();
+  it('音声ファイルがまだ読み込めていない ready は、上がっていく4つの合成音（ピロリン）を順に予約する', () => {
+    const { player, context } = setup({ sampleUrl: null });
     player.prime();
     player.play('ready');
     const oscs = context!.oscillators;
@@ -227,6 +302,9 @@ describe('WebAudioSoundPlayer', () => {
       audioSession: () => {
         throw new Error('boom');
       },
+      fetchArrayBuffer: () => {
+        throw new Error('fetch');
+      },
     };
     const player = new WebAudioSoundPlayer({ isEnabled: () => true }, throwing);
     expect(() => player.prime()).not.toThrow();
@@ -234,7 +312,7 @@ describe('WebAudioSoundPlayer', () => {
 
     const context = new FakeContext();
     context.rejectResume = true;
-    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined });
+    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA) });
     expect(() => p2.prime()).not.toThrow();
     await Promise.resolve(); // resume の拒否が未処理のまま残らない
     context.createOscillator = () => {
@@ -248,9 +326,162 @@ describe('WebAudioSoundPlayer', () => {
           throw new Error('storage');
         },
       },
-      { createContext: () => new FakeContext(), audioSession: () => undefined },
+      { createContext: () => new FakeContext(), audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA) },
     );
     expect(() => p3.prime()).not.toThrow();
     expect(() => p3.play('check')).not.toThrow();
+  });
+});
+
+describe('WebAudioSoundPlayer の準備OKの音声ファイル', () => {
+  function expectSynthReady(context: FakeContext) {
+    expect(context.sources).toHaveLength(0);
+    expect(context.oscillators).toHaveLength(4);
+    expect(context.oscillators.every((o) => o.type === 'triangle')).toBe(true);
+  }
+
+  it('最初の prime で1回だけ fetch・decode する', async () => {
+    const { player, context, fetched } = setup();
+    expect(fetched).toEqual([]); // 作っただけでは読み込まない
+    player.prime();
+    expect(fetched).toEqual([SAMPLE_URL]);
+    player.prime();
+    await flush();
+    player.prime();
+    expect(fetched).toEqual([SAMPLE_URL]);
+    expect(context!.decoded).toEqual([SAMPLE_DATA]);
+  });
+
+  it('OFF なら読み込まない（ON にしてからの prime で読み込む）', async () => {
+    const { player, fetched, setEnabled } = setup({ enabled: false });
+    player.prime();
+    player.play('ready');
+    await flush();
+    expect(fetched).toEqual([]);
+    setEnabled(true);
+    player.prime();
+    expect(fetched).toEqual([SAMPLE_URL]);
+  });
+
+  it('prime せずに play しただけでは読み込まない', async () => {
+    const { player, context, fetched } = setup();
+    player.play('ready');
+    await flush();
+    expect(fetched).toEqual([]);
+    expectSynthReady(context!);
+  });
+
+  it('URL が無ければ読み込まず合成音を使う', async () => {
+    const { player, context, fetched } = setup({ sampleUrl: null });
+    player.prime();
+    await flush();
+    player.play('ready');
+    expect(fetched).toEqual([]);
+    expectSynthReady(context!);
+  });
+
+  it.each<DecodeMode>(['promise', 'callback'])('読み込めたら ready はバッファを GainNode（%s）を通して鳴らす', async (mode) => {
+    const context = new FakeContext();
+    context.decodeMode = mode;
+    const { player } = setup({ context });
+    player.prime();
+    await flush();
+    player.play('ready');
+    expect(context.oscillators).toHaveLength(0);
+    expect(context.sources).toHaveLength(1);
+    const [source] = context.sources;
+    const [gain] = context.gains;
+    expect(source!.buffer).toBe(DECODED);
+    expect(source!.startedAt).toBeCloseTo(10.01);
+    expect(source!.connectedTo).toBe(gain);
+    expect(gain!.connectedTo).toBe(context.destination);
+    expect(gain!.gain.calls).toEqual([['set', READY_SAMPLE_GAIN, source!.startedAt]]);
+  });
+
+  it('音量の定数は控えめ（ファイルのピーク −1.4 dBFS をポンのピーク 0.16 前後にそろえる）', () => {
+    const peak = 10 ** (-1.4 / 20) * READY_SAMPLE_GAIN;
+    expect(peak).toBeGreaterThan(0.12);
+    expect(peak).toBeLessThanOrEqual(0.17);
+  });
+
+  it('decode が終わる前の ready は合成音で代用する', async () => {
+    const context = new FakeContext();
+    context.decodeMode = 'pending';
+    const { player } = setup({ context });
+    player.prime();
+    await flush();
+    player.play('ready');
+    expectSynthReady(context);
+  });
+
+  it('fetch がまだ終わらない間の ready は合成音で代用する', () => {
+    const { player, context } = setup({ fetch: () => new Promise(() => {}) });
+    player.prime();
+    player.play('ready');
+    expectSynthReady(context!);
+  });
+
+  it('fetch に失敗したら合成音で代用し、再読み込みしない', async () => {
+    const { player, context, fetched } = setup({ fetch: () => Promise.reject(new TypeError('Failed to fetch')) });
+    player.prime();
+    await flush();
+    player.prime();
+    await flush();
+    player.play('ready');
+    expect(fetched).toHaveLength(1);
+    expect(context!.decoded).toHaveLength(0);
+    expectSynthReady(context!);
+  });
+
+  it('fetch が同期的に例外を投げても投げない', () => {
+    const { player, context } = setup({
+      fetch: () => {
+        throw new Error('sync');
+      },
+    });
+    expect(() => player.prime()).not.toThrow();
+    player.play('ready');
+    expectSynthReady(context!);
+  });
+
+  it.each<DecodeMode>(['reject', 'callback-error', 'throw'])('decode に失敗（%s）したら合成音で代用する', async (mode) => {
+    const context = new FakeContext();
+    context.decodeMode = mode;
+    const { player } = setup({ context });
+    expect(() => player.prime()).not.toThrow();
+    await flush();
+    player.play('ready');
+    expectSynthReady(context);
+  });
+
+  it('読み込めていても check はこれまでどおり合成のポン', async () => {
+    const { player, context } = setup();
+    player.prime();
+    await flush();
+    player.play('check');
+    expect(context!.sources).toHaveLength(0);
+    expect(context!.oscillators).toHaveLength(1);
+    expect(context!.oscillators[0]!.type).toBe('sine');
+    expect(context!.oscillators[0]!.frequency.calls[0]).toEqual(['set', 880, 10.01]);
+  });
+
+  it('OFF にしたら読み込み済みでも鳴らさない', async () => {
+    const { player, context, setEnabled } = setup();
+    player.prime();
+    await flush();
+    setEnabled(false);
+    player.play('ready');
+    expect(context!.sources).toHaveLength(0);
+    expect(context!.oscillators).toHaveLength(0);
+  });
+
+  it('バッファの再生で例外が出ても投げない', async () => {
+    const { player, context } = setup();
+    player.prime();
+    await flush();
+    context!.createBufferSource = () => {
+      throw new Error('InvalidStateError');
+    };
+    expect(() => player.play('ready')).not.toThrow();
   });
 });
