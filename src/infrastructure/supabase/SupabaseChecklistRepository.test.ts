@@ -155,6 +155,50 @@ describe('SupabaseChecklistRepository', () => {
       api.remove('c1');
       await expect(service.toggleItem('c1', 'c1-i1')).rejects.toBeInstanceOf(ChecklistNotFoundError);
     });
+
+    it('複製したリスト（キャッシュに無い新しいリスト）は upsert で全持ち物を1回で送る（5.5）', async () => {
+      const { api, repo, events, listen } = setup();
+      listen();
+      const service = new ChecklistService(
+        repo,
+        new FixedClock(at(30)),
+        new SequentialIdGenerator('new'),
+        new SerialExecutor(),
+        new FixedCurrentMemberProvider('m1'),
+      );
+      // 元のリストはチェック・リセット済み
+      await repo.save(sample().toggleItem('c1-i1', at(5), 'm1').reset(at(6), 'm2').toggleItem('c1-i2', at(7), 'm2'));
+      await repo.findAll();
+      const originalRows = await api.fetchOne('c1');
+      api.savedPayloads.length = 0;
+
+      const copy = await service.duplicateChecklist('c1', 'リストc1のコピー');
+
+      expect(api.savedPayloads).toHaveLength(1);
+      const payload = api.savedPayloads[0]!;
+      expect(payload.mode).toBe('upsert');
+      expect(payload.deleteItemIds).toEqual([]);
+      expect(payload.checklist).toMatchObject({
+        id: 'new-1',
+        household_id: 'h1',
+        name: 'リストc1のコピー',
+        last_reset_at: null,
+        last_reset_by: null,
+        created_at: at(30).toISOString(),
+        updated_at: at(30).toISOString(),
+      });
+      expect(payload.upsertItems.map((i) => [i.id, i.checklist_id, i.name, i.quantity, i.sort_order])).toEqual([
+        ['new-2', 'new-1', '着替え', 3, 1000],
+        ['new-3', 'new-1', '連絡帳', 1, 2000],
+      ]);
+      for (const item of payload.upsertItems) {
+        expect(item).toMatchObject({ checked_at: null, checked_by: null, created_at: at(30).toISOString() });
+      }
+      // 保存した内容が読み戻せ、元のリストはサーバーでも変わらない
+      expect((await repo.findById('new-1'))?.toSnapshot()).toEqual(copy.toSnapshot());
+      expect(await api.fetchOne('c1')).toEqual(originalRows);
+      expect(events).toContainEqual({ type: 'saved', id: 'new-1' });
+    });
   });
 
   describe('オフライン', () => {
