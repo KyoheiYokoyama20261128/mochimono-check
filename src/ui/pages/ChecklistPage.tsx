@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -17,7 +17,7 @@ import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
-import { FORWARD } from '../navigation';
+import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
@@ -25,13 +25,30 @@ import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 export function ChecklistPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
+  const duplicatedFrom = useDuplicatedFromNotice();
   const leaving = useLeaveWhenListGone(id, state);
   if (leaving) return <div className="page" aria-busy="true" />;
   if (state.status !== 'ready' || state.data === null) return <ChecklistLoadFallback state={state} />;
-  return <ChecklistView checklist={state.data} />;
+  return <ChecklistView checklist={state.data} duplicatedFrom={duplicatedFrom} />;
 }
 
-function ChecklistView({ checklist }: { checklist: Checklist }) {
+/**
+ * 複製してこの画面に来たときの複製元の名前（design.md 5.5）。履歴の state で受け取り、画面の state に移してから
+ * 履歴からは消す（戻る・再読み込みで「複製しました」がまた出ないように。一覧画面の復元件数と同じ）
+ */
+function useDuplicatedFromNotice(): string | undefined {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navState = location.state as NavState | null;
+  const [duplicatedFrom] = useState(() => navState?.duplicatedFrom);
+  useEffect(() => {
+    if (navState?.duplicatedFrom === undefined) return;
+    void navigate(location.pathname, { replace: true, state: { ...navState, duplicatedFrom: undefined } satisfies NavState });
+  }, [navState, location.pathname, navigate]);
+  return duplicatedFrom;
+}
+
+function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
   const { checklistService, shared } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
@@ -88,6 +105,11 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
         }
       />
       <main className="page__content">
+        {duplicatedFrom !== undefined && (
+          <p className="notice" role="status">
+            「{duplicatedFrom}」を複製しました
+          </p>
+        )}
         <ReadyBanner ready={ready} />
         <section className="check-summary" aria-label="チェックの状況">
           <Progress checked={checkedCount} total={total} />

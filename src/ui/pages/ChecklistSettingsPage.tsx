@@ -2,17 +2,19 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { TrashIcon } from '../components/icons';
+import { DuplicateChecklistSheet } from '../components/DuplicateChecklistSheet';
+import { CopyIcon, TrashIcon } from '../components/icons';
 import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
+import type { NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
-/** S4 リスト設定（名前の変更・リストの削除） */
+/** S4 リスト設定（名前の変更・リストの複製・リストの削除） */
 export function ChecklistSettingsPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
@@ -33,6 +35,7 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
 
   const rename = async (e: FormEvent) => {
     e.preventDefault();
@@ -57,6 +60,14 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
     await checklistService.deleteChecklist(id);
     // 削除の通知で useLeaveWhenListGone も一覧へ移動する。履歴に残ったこのリストの画面へ「戻る」で戻っても一覧に置き換わる
     void navigate('/', { replace: true });
+  };
+
+  const duplicated = (copy: Checklist) => {
+    setDuplicating(false);
+    // 持ち物が入っているのですぐ使えるチェック画面へ。「戻る」で一覧（作成と同じ）。複製したことを一度だけ知らせる
+    void navigate(`/lists/${copy.id}`, {
+      state: { replaceWithParent: true, duplicatedFrom: checklist.name } satisfies NavState,
+    });
   };
 
   return (
@@ -88,6 +99,17 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
           </button>
         </form>
 
+        <section className="card" aria-labelledby="duplicate-title">
+          <h2 id="duplicate-title" className="card__title">
+            リストの複製
+          </h2>
+          <p className="card__text">持ち物と並び順が同じ新しいリストを作ります。旅行ごとに使い回すときなどに。</p>
+          <button type="button" className="button button--secondary" onClick={() => setDuplicating(true)}>
+            <CopyIcon />
+            このリストを複製
+          </button>
+        </section>
+
         <section className="card danger-zone" aria-labelledby="danger-zone-title">
           <h2 id="danger-zone-title" className="card__title">
             リストの削除
@@ -99,6 +121,13 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
           </button>
         </section>
       </main>
+
+      <DuplicateChecklistSheet
+        open={duplicating}
+        source={checklist}
+        onClose={() => setDuplicating(false)}
+        onDuplicated={duplicated}
+      />
 
       <ConfirmDialog
         open={confirmingDelete}

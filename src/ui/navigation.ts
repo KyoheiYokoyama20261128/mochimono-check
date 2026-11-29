@@ -11,6 +11,8 @@ export interface NavState {
   replaceWithParent?: boolean;
   /** バックアップから復元したリストの件数（一覧画面で知らせる） */
   restoredCount?: number;
+  /** 複製元のリスト名（複製してできたリストのチェック画面で知らせる。design.md 5.5） */
+  duplicatedFrom?: string;
 }
 export const FORWARD: NavState = { canGoBack: true };
 
