@@ -1,0 +1,84 @@
+# 持ち物アイコン（`public/item-icons/`）
+
+持ち物の行に表示するためのイラストアイコン集。字が読めない 2〜5 歳の子どもでも「何を持っていくか」が分かるように、保育園の持ち物を中心に用意した。
+
+- 置き場所: `public/item-icons/<id>.png`
+- 一覧: `public/item-icons/catalog.json`（表示順に並んだ配列）
+- 形式: 256×256 の PNG、背景透過、物が中央・周囲に約 8% の余白、縦横比は元のまま。1 枚あたりおおむね 40 KB 以下
+
+## 出典と利用規約
+
+すべて **いらすとや**（https://www.irasutoya.com/ ）のイラストを使っている。各アイコンの元記事は下の表と `catalog.json` の `source` に記録してある。
+
+いらすとやの利用規約（要点）:
+
+- 個人・非商用での利用は無料（この家庭用アプリは非商用）
+- 加工してよい（このリポジトリでは切り抜き・縮小・余白の調整・減色をしている）
+- 素材そのものを主体とした再配布（素材集として配る等）は不可
+- 著作権はいらすとや（みふねたかし）に帰属し、放棄されていない
+
+規約は変わることがあるので、使い方を広げるとき（商用利用、素材の配布など）は https://www.irasutoya.com/p/terms.html を確認すること。
+
+## `catalog.json` の形式
+
+```json
+{ "id": "tshirt", "label": "Tシャツ", "file": "tshirt.png", "source": "<いらすとやの記事URL>", "title": "<記事タイトル>" }
+```
+
+- `id`: kebab-case。アイコンの識別子（ファイル名と同じ）
+- `label`: 日本語の表示名（アイコン選択画面などで使う）
+- `file`: `public/item-icons/` からの相対パス
+- `source` / `title`: 出典のいらすとや記事
+
+## アイコン一覧
+
+| id | ラベル | 出典 |
+| --- | --- | --- |
+| tshirt | Tシャツ | [男の子のシャツのイラスト（車）](https://www.irasutoya.com/2017/06/blog-post_76.html) |
+| pants | ズボン | [カラーパンツ・ズボン・ボトムスのイラスト](https://www.irasutoya.com/2013/05/blog-post_7868.html) |
+| long-sleeve | 長袖 | [子供服のイラスト（動物）](https://www.irasutoya.com/2014/01/blog-post_8543.html) |
+| socks | 靴下 | [男の子の靴下のイラスト（車）](https://www.irasutoya.com/2017/06/blog-post_55.html) |
+| underpants | パンツ | [男性用下着のイラスト](https://www.irasutoya.com/2016/06/blog-post_84.html)（2 点のうちトランクスだけを切り抜き） |
+| dirty-clothes-bag | 汚れ物袋 | [レジ袋のイラスト](https://www.irasutoya.com/2014/05/blog-post_394.html) |
+| loop-towel | ループタオル | [タオル掛けのイラスト](https://www.irasutoya.com/2016/05/blog-post_880.html)（ループタオルのイラストが無いため、掛けたタオルで代用） |
+| cup-bag | コップ袋 | [巾着のイラスト](https://www.irasutoya.com/2017/05/blog-post_35.html) |
+| cup | コップ | [コップのイラスト](https://www.irasutoya.com/2013/12/blog-post_3814.html) |
+| hat | 帽子 | [黄色い通学帽のイラスト（ハット）](https://www.irasutoya.com/2018/06/blog-post_275.html) |
+| indoor-shoes | 上履き | [青い上履きのイラスト](https://www.irasutoya.com/2014/04/blog-post_2054.html) |
+| vest | ベスト | [ダウンベストのイラスト](https://www.irasutoya.com/2016/06/blog-post_232.html) |
+| outdoor-shoes | 外靴 | [スニーカーのイラスト（靴）](https://www.irasutoya.com/2013/02/blog-post_17.html) |
+| shorts | 半ズボン | [ハーフパンツのイラスト](https://www.irasutoya.com/2020/08/blog-post_54.html) |
+| jacket | 上着 | [ダウンジャケットのイラスト](https://www.irasutoya.com/2014/06/blog-post_5664.html) |
+| raincoat | レインコート | [レインコート・カッパのイラスト](https://www.irasutoya.com/2015/09/blog-post_117.html) |
+| rain-boots | 長靴 | [黄色い長靴のイラスト](https://www.irasutoya.com/2015/03/blog-post_72.html) |
+| swimsuit | 水着 | [スクール水着のイラスト](https://www.irasutoya.com/2016/06/blog-post_471.html) |
+| diaper | おむつ | [おむつのイラスト](https://www.irasutoya.com/2013/05/blog-post_2887.html) |
+| bib | スタイ | [よだれかけ・スタイのイラスト](https://www.irasutoya.com/2016/05/blog-post_634.html) |
+| apron | エプロン | [エプロンのイラスト](https://www.irasutoya.com/2015/01/blog-post_47.html) |
+| lunch-box | お弁当箱 | [お弁当のイラスト「お弁当箱」](https://www.irasutoya.com/2012/11/blog-post_2949.html) |
+| water-bottle | 水筒 | [水筒のイラスト](https://www.irasutoya.com/2014/09/blog-post_367.html) |
+| handkerchief | ハンカチ | [ハンカチのイラスト](https://www.irasutoya.com/2013/11/blog-post_8.html) |
+| bath-towel | バスタオル | [お風呂のイラスト「バスタオル」](https://www.irasutoya.com/2012/12/blog-post_9985.html) |
+| nap-futon | お昼寝布団 | [布団のイラスト](https://www.irasutoya.com/2013/01/blog-post_7105.html) |
+| toothbrush | 歯ブラシ | [歯ブラシのイラスト](https://www.irasutoya.com/2013/04/blog-post_4808.html) |
+| mask | マスク | [布マスクのイラスト（正面）](https://www.irasutoya.com/2020/04/blog-post_257.html) |
+| tissues | ティッシュ | [ポケットティッシュのイラスト](https://www.irasutoya.com/2015/08/blog-post_451.html) |
+| backpack | リュック | [リュックサックのイラスト](https://www.irasutoya.com/2014/01/blog-post_1406.html) |
+| contact-book | 連絡帳 | [れんらく帳のイラスト](https://www.irasutoya.com/2017/07/blog-post_957.html) |
+
+## 新しいアイコンの追加手順
+
+1. いらすとやで探す（`https://www.irasutoya.com/search?q=<キーワード>`）。小さく表示しても子どもが分かるものを選ぶ
+   - 白（透明）背景に物が 1 つだけ、人物が入っていないもの
+   - 子ども用の版（「男の子の〜」「子供服の〜」など）があればそちらを優先
+2. 記事ページのイラスト画像（`blogger.googleusercontent.com` や `*.bp.blogspot.com` の URL）を保存する。URL 中の `/s400/` や `/s800/` で大きさを指定できる
+3. 加工する（Python + Pillow の例）
+   - 透明部分（透過でない画像は白に近い部分）を除いて余白を詰める
+   - 縦横比を保って 256×256 の約 84%（215px 四方）に収まるよう縮小し、透明な 256×256 の中央に置く。背景が白い画像は無理に透過にせず白のままにする
+   - `optimize=True` で保存し、40 KB を超えるときは 256 色に減色（`quantize(256, method=FASTOCTREE)`）して見た目を確認する
+4. `public/item-icons/<id>.png` に置く。`id` は英小文字の kebab-case
+5. `catalog.json` に `{ id, label, file, source, title }` を追加する（表示したい位置に入れる）
+6. この文書の一覧表に 1 行追加する
+7. 全アイコンを並べた一覧画像を作るなどして、ほかのアイコンと並べて違和感がないか確認する
+
+いらすとやへのアクセスは必要な分だけ、1 件ずつ間隔をあけて行うこと。
