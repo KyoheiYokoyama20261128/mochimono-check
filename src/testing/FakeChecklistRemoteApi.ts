@@ -103,7 +103,9 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
     for (const item of payload.upsertItems) {
       const current = this.items.get(item.id);
       if (current !== undefined && current.checklist_id !== id) continue;
-      this.items.set(item.id, { ...clone(item), checklist_id: id, household_id: householdId });
+      // 本物と同じく、icon キーの無い持ち物（古いアプリ）は保存済みのアイコンを残す（5.7）
+      const icon = 'icon' in item ? item.icon : (current?.icon ?? null);
+      this.items.set(item.id, { ...clone(item), icon, checklist_id: id, household_id: householdId });
     }
   }
 

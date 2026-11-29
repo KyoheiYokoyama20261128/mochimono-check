@@ -566,6 +566,52 @@ describe('誰がチェック／リセットしたか（9.6）', () => {
   });
 });
 
+describe('アイコン（5.7）', () => {
+  it('addItem で icon を指定できる。省略時は null', () => {
+    const c = empty()
+      .addItem({ id: 'a', name: 'Tシャツ', icon: 'tshirt' }, at(1))
+      .addItem({ id: 'b', name: '連絡帳' }, at(2));
+    expect(c.getItem('a').icon).toBe('tshirt');
+    expect(c.getItem('b').icon).toBeNull();
+    expect(() => empty().addItem({ id: 'a', name: 'x', icon: 'NG' }, at(1))).toThrow(ValidationError);
+  });
+
+  it('updateItem で icon を変更・null にできる。リストの updatedAt は変えない', () => {
+    const c = withItems();
+    const withIcon = c.updateItem('a', { icon: 'long-sleeve' }, at(10));
+    expect(withIcon.getItem('a').icon).toBe('long-sleeve');
+    expect(withIcon.getItem('a').updatedAt).toEqual(at(10));
+    expect(withIcon.updatedAt).toEqual(c.updatedAt);
+    const cleared = withIcon.updateItem('a', { icon: null }, at(11));
+    expect(cleared.getItem('a').icon).toBeNull();
+    expect(cleared.getItem('a').updatedAt).toEqual(at(11));
+  });
+
+  it('updateItem: icon が undefined なら変えない、同じ値なら自身を返す', () => {
+    const c = withItems().updateItem('a', { icon: 'socks' }, at(10));
+    expect(c.updateItem('a', { name: 'くつした' }, at(11)).getItem('a').icon).toBe('socks');
+    expect(c.updateItem('a', { icon: 'socks' }, at(11))).toBe(c);
+    expect(withItems().updateItem('a', { icon: null }, at(11)).getItem('a').updatedAt).toEqual(at(1));
+  });
+
+  it('名前・数量・アイコンを一度に変更できる', () => {
+    const c = withItems().updateItem('a', { name: '靴下', quantity: 2, icon: 'socks' }, at(10));
+    expect(c.getItem('a').label).toBe('靴下 ×2');
+    expect(c.getItem('a').icon).toBe('socks');
+  });
+
+  it('不正な icon は ValidationError で、元のリストは変わらない', () => {
+    const c = withItems();
+    expect(() => c.updateItem('a', { icon: 'Socks' }, at(10))).toThrow(ValidationError);
+    expect(c.getItem('a').icon).toBeNull();
+  });
+
+  it('toSnapshot → restore でアイコンが残る', () => {
+    const c = withItems().updateItem('b', { icon: 'contact-book' }, at(10));
+    expect(Checklist.restore(c.toSnapshot()).getItem('b').icon).toBe('contact-book');
+  });
+});
+
 describe('duplicate（5.5）', () => {
   function counter(prefix = 'n'): () => string {
     let n = 0;
@@ -591,6 +637,12 @@ describe('duplicate（5.5）', () => {
     );
     expect(ids(copy)).toEqual(['n1', 'n2', 'n3']);
     expect(orders(copy)).toEqual(orders(source));
+  });
+
+  it('アイコンもコピーする（5.7）', () => {
+    const source = withItems().updateItem('a', { icon: 'tshirt' }, at(4)).updateItem('c', { icon: 'loop-towel' }, at(4));
+    const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
+    expect(copy.items.map((i) => i.icon)).toEqual(['tshirt', null, 'loop-towel']);
   });
 
   it('ID はすべて元と異なり、重ならない', () => {

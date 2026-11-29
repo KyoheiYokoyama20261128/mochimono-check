@@ -21,6 +21,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     sortOrder: requireNumber(raw, 'sortOrder', path),
     checkedAt: parseDateOrNull(raw, 'checkedAt', path),
     checkedBy: requireStringOrNull(raw, 'checkedBy', path),
+    icon: requireStringOrNull(raw, 'icon', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -45,6 +46,7 @@ export const ChecklistMapper = {
           sortOrder: i.sortOrder,
           checkedAt: i.checkedAt?.toISOString() ?? null,
           checkedBy: i.checkedBy,
+          icon: i.icon,
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),

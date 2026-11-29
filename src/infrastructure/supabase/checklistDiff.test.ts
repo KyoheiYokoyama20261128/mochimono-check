@@ -29,6 +29,21 @@ describe('diffChecklist', () => {
     expect(p?.deleteItemIds).toEqual([]);
   });
 
+  it('アイコンの変更は items_only・その1行（5.7）', () => {
+    const b = base();
+    const p = diffChecklist(b, b.updateItem('i3', { icon: 'loop-towel' }, at(10)), 'h1');
+    expect(p?.mode).toBe('items_only');
+    expect(p?.upsertItems).toHaveLength(1);
+    expect(p?.upsertItems[0]).toMatchObject({ id: 'i3', icon: 'loop-towel' });
+  });
+
+  it('updatedAt が同じでも icon が違えば送る', () => {
+    const b = base();
+    const snap = b.toSnapshot();
+    const next = Checklist.restore({ ...snap, items: snap.items.map((i) => (i.id === 'i1' ? { ...i, icon: 'tshirt' } : i)) });
+    expect(diffChecklist(b, next, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
+  });
+
   it('名前変更なら update・持ち物0行', () => {
     const b = base();
     const p = diffChecklist(b, b.rename('旅行', at(10)), 'h1');

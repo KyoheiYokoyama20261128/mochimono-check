@@ -54,6 +54,19 @@ describe('SupabaseChecklistRepository', () => {
       expect(await repo.findById('none')).toBeNull();
     });
 
+    it('アイコンを保存して読み込める。icon を送らない古いアプリの保存でも消えない（5.7）', async () => {
+      const { api, repo } = setup();
+      const c = sample().updateItem('c1-i1', { icon: 'tshirt' }, at(5));
+      await repo.save(c);
+      expect((await repo.findById('c1'))?.getItem('c1-i1').icon).toBe('tshirt');
+      // 古いアプリ: icon キーの無い持ち物の行を送る
+      const payload = api.savedPayloads.at(-1)!;
+      const oldItem: Record<string, unknown> = { ...payload.upsertItems[0]!, name: 'シャツ' };
+      delete oldItem.icon;
+      await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [oldItem as never] });
+      expect(api.items.get('c1-i1')).toMatchObject({ name: 'シャツ', icon: 'tshirt' });
+    });
+
     it('findAll は作成日時順。読めない行は読み飛ばして警告する', async () => {
       const { api, repo } = setup();
       api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c2', 10), 'h1'));

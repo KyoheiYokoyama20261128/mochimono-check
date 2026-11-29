@@ -1,5 +1,22 @@
-// 保存形式の型（design.md 5.2・9.7）。localStorage とバックアップファイルで共用する。
-// 現在はスキーマ v2。v1 の型は移行（migrations.ts）のテスト用に残す。
+// 保存形式の型（design.md 5.2・9.7・5.7）。localStorage とバックアップファイルで共用する。
+// 現在はスキーマ v3。v1・v2 の型は移行（migrations.ts）のテスト用に残す。
+
+// ---- v3（持ち物のアイコン。5.7） ----
+
+export interface StorageRootV3 {
+  schemaVersion: 3;
+  exportedAt?: string; // バックアップファイルのみ
+  checklists: ChecklistDtoV3[];
+}
+
+export interface ChecklistDtoV3 extends Omit<ChecklistDtoV2, 'items'> {
+  items: ItemDtoV3[];
+}
+
+export interface ItemDtoV3 extends ItemDtoV2 {
+  /** アイコンの ID（例 'tshirt'）。なしは null */
+  icon: string | null;
+}
 
 // ---- v2（第2段階: 誰がチェック／リセットしたか） ----
 
@@ -60,6 +77,6 @@ export interface ItemDtoV1 {
 }
 
 /** 現在の保存形式 */
-export type StorageRoot = StorageRootV2;
-export type ChecklistDto = ChecklistDtoV2;
-export type ItemDto = ItemDtoV2;
+export type StorageRoot = StorageRootV3;
+export type ChecklistDto = ChecklistDtoV3;
+export type ItemDto = ItemDtoV3;
