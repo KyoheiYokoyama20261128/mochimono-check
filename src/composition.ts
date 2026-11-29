@@ -20,7 +20,7 @@ import {
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
 import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
-import { WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
+import { browserAudioEnvironment, WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
 import { SystemClock } from './infrastructure/SystemClock';
 import type { TextShareGateway } from './infrastructure/TextShareGateway';
@@ -110,10 +110,14 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   };
 }
 
+/** 準備OKの音声ファイル（public/sounds/junbi-ok.mp3。GitHub Pages では /mochimono-check/ の下） */
+const READY_SAMPLE_URL = `${import.meta.env.BASE_URL}sounds/junbi-ok.mp3`;
+
 /** 効果音の組み立て（design.md 4.6）。共有モードでも同じ（所属が変わっても作り直さない） */
 export function createSoundServices(storage: SoundPreferenceStorageLike | null): SoundServices {
   const preference = new LocalSoundPreferenceStore(storage);
-  return { player: new WebAudioSoundPlayer(preference), preference };
+  const player = new WebAudioSoundPlayer(preference, browserAudioEnvironment(), { readySampleUrl: READY_SAMPLE_URL });
+  return { player, preference };
 }
 
 /** window.localStorage。使えない環境（テスト・アクセスが拒否された）では null */

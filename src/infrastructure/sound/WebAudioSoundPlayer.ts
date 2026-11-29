@@ -1,7 +1,8 @@
 import type { SoundKind, SoundPlayer } from '../../application/SoundFeedback';
 
 /*
- * Web Audio API で効果音を合成して鳴らす（design.md 4.6）。音声ファイルは使わない。
+ * Web Audio API で効果音を鳴らす（design.md 4.6）。ポンは合成、準備OKは音声ファイル（mp3）を再生し、
+ * 読み込み前・失敗時は合成音で代用する。
  * テストで偽物を渡せるよう、使う部分だけの型を定義する（本物の AudioContext はそのまま当てはまる）
  */
 
@@ -24,6 +25,15 @@ export interface GainLike {
   connect(destination: unknown): unknown;
 }
 
+/** decode した音声（中身は使わず、そのまま AudioBufferSourceNode に渡すだけ） */
+export type AudioBufferLike = object;
+
+export interface BufferSourceLike {
+  buffer: AudioBufferLike | null;
+  connect(destination: unknown): unknown;
+  start(when: number): void;
+}
+
 export interface AudioContextLike {
   /** 'suspended' | 'running' | 'closed'（iOS は 'interrupted' もある） */
   readonly state: string;
@@ -32,6 +42,13 @@ export interface AudioContextLike {
   resume(): Promise<void>;
   createOscillator(): OscillatorLike;
   createGain(): GainLike;
+  createBufferSource(): BufferSourceLike;
+  /** 古い Safari はコールバック形式だけで、戻り値は undefined */
+  decodeAudioData(
+    data: ArrayBuffer,
+    success?: (buffer: AudioBuffer) => void,
+    error?: (error: DOMException) => void,
+  ): Promise<AudioBufferLike> | undefined;
 }
 
 /** Safari 16.4 以降の navigator.audioSession */
@@ -44,6 +61,13 @@ export interface WebAudioEnvironment {
   createContext(): AudioContextLike | null;
   /** navigator.audioSession。無い環境では undefined */
   audioSession(): AudioSessionLike | undefined;
+  /** 音声ファイルを読み込む。失敗したら拒否する */
+  fetchArrayBuffer(url: string): Promise<ArrayBuffer>;
+}
+
+export interface WebAudioSoundPlayerOptions {
+  /** 準備OKの音声ファイルの URL（composition.ts が BASE_URL から作る）。null なら合成音だけ */
+  readySampleUrl?: string | null;
 }
 
 type AudioContextConstructor = new () => AudioContextLike;
@@ -59,6 +83,11 @@ export function browserAudioEnvironment(): WebAudioEnvironment {
     audioSession() {
       if (typeof navigator === 'undefined') return undefined;
       return (navigator as Navigator & { audioSession?: AudioSessionLike }).audioSession;
+    },
+    async fetchArrayBuffer(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
     },
   };
 }
@@ -78,7 +107,14 @@ const ATTACK = 0.008;
 const SILENT = 0.0001;
 const START_DELAY = 0.01;
 
-/** ピロリンの音（C6・E6・G6・C7 を 70ms ずつずらして上がる） */
+/**
+ * 準備OKの音声ファイルを鳴らす音量（GainNode の値）。ファイルは実測でピーク −1.4 dBFS・RMS −17.2 dB。
+ * 0.18 倍でピーク 約 −16.3 dBFS（≈0.15、ポンのピーク ≈0.16 とそろう）・RMS 約 −32 dB（合成のピロリンとほぼ同じ）。
+ * ファイルを差し替えたら測り直す（design.md 4.6）
+ */
+export const READY_SAMPLE_GAIN = 0.18;
+
+/** ピロリンの合成音（音声ファイルが使えないときの代用）（C6・E6・G6・C7 を 70ms ずつずらして上がる） */
 const READY_NOTES = [1046.5, 1318.5, 1568, 2093];
 
 export const SOUNDS: Readonly<Record<SoundKind, readonly Tone[]>> = {
@@ -105,17 +141,25 @@ export function soundDuration(kind: SoundKind): number {
 export class WebAudioSoundPlayer implements SoundPlayer {
   private context: AudioContextLike | null = null;
   private unavailable = false;
+  /** 準備OKの音声ファイル。最初の prime で読み込み始め、失敗したらその起動の間は合成音を使う */
+  private sample: { state: 'idle' | 'loading' | 'failed' } | { state: 'loaded'; buffer: AudioBufferLike } = { state: 'idle' };
+  private readonly readySampleUrl: string | null;
 
   constructor(
     private readonly preference: { isEnabled(): boolean },
     private readonly env: WebAudioEnvironment = browserAudioEnvironment(),
-  ) {}
+    options: WebAudioSoundPlayerOptions = {},
+  ) {
+    this.readySampleUrl = options.readySampleUrl ?? null;
+  }
 
   prime(): void {
     try {
       if (!this.preference.isEnabled()) return;
       const context = this.ensureContext();
-      if (context !== null) this.resume(context);
+      if (context === null) return;
+      this.resume(context);
+      this.loadSample(context);
     } catch {
       // 鳴らせなくてもチェック自体には影響させない
     }
@@ -128,6 +172,10 @@ export class WebAudioSoundPlayer implements SoundPlayer {
       if (context === null) return;
       if (context.state !== 'running') this.resume(context);
       const start = context.currentTime + START_DELAY;
+      if (kind === 'ready' && this.sample.state === 'loaded') {
+        this.playBuffer(context, this.sample.buffer, start);
+        return;
+      }
       for (const tone of SOUNDS[kind]) this.schedule(context, tone, start + tone.offset);
     } catch {
       // 同上
@@ -156,6 +204,46 @@ export class WebAudioSoundPlayer implements SoundPlayer {
   private resume(context: AudioContextLike): void {
     if (context.state === 'running') return;
     context.resume().catch(() => {});
+  }
+
+  /** 準備OKの音声ファイルを fetch して decode する（1回だけ）。例外も拒否も外に出さない */
+  private loadSample(context: AudioContextLike): void {
+    if (this.readySampleUrl === null || this.sample.state !== 'idle') return;
+    this.sample = { state: 'loading' };
+    const fail = () => {
+      this.sample = { state: 'failed' };
+    };
+    let fetched: Promise<ArrayBuffer>;
+    try {
+      fetched = this.env.fetchArrayBuffer(this.readySampleUrl);
+    } catch {
+      fail();
+      return;
+    }
+    fetched.then((data) => this.decode(context, data)).then(
+      (buffer) => {
+        this.sample = { state: 'loaded', buffer };
+      },
+      fail,
+    );
+  }
+
+  /** decodeAudioData をコールバック形式で呼ぶ（古い Safari は Promise を返さない）。返った Promise の結果も受け取るが、最初の1回だけ使う */
+  private decode(context: AudioContextLike, data: ArrayBuffer): Promise<AudioBufferLike> {
+    return new Promise<AudioBufferLike>((resolve, reject) => {
+      const returned = context.decodeAudioData(data, resolve, (error) => reject(error ?? new Error('decode failed')));
+      if (returned !== undefined && returned !== null && typeof returned.then === 'function') returned.then(resolve, reject);
+    });
+  }
+
+  private playBuffer(context: AudioContextLike, buffer: AudioBufferLike, at: number): void {
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    gain.gain.setValueAtTime(READY_SAMPLE_GAIN, at);
+    source.connect(gain);
+    gain.connect(context.destination);
+    source.start(at);
   }
 
   private schedule(context: AudioContextLike, tone: Tone, at: number): void {

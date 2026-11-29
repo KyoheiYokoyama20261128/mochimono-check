@@ -43,8 +43,8 @@ const config = {
         ],
       },
       workbox: {
-        // オフラインでも起動できるよう、ビルド成果物をすべてキャッシュする
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // オフラインでも起動できるよう、ビルド成果物をすべてキャッシュする（mp3 は準備OKの効果音。design.md 4.6）
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,mp3}'],
         navigateFallback: `${BASE}index.html`,
         cleanupOutdatedCaches: true,
       },
