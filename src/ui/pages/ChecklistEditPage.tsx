@@ -4,7 +4,8 @@ import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons';
-import { ItemEditorSheet, type ItemEditorTarget } from '../components/ItemEditorSheet';
+import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
+import { ItemIconImage } from '../components/ItemIconImage';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
@@ -14,7 +15,7 @@ import { useGoBack } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
-/** S3 持ち物の編集（整える画面）。追加・名前/数量の変更・削除・並べ替え */
+/** S3 持ち物の編集（整える画面）。追加・名前/数量/アイコンの変更・削除・並べ替え */
 export function ChecklistEditPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
@@ -33,9 +34,9 @@ function EditView({ checklist }: { checklist: Checklist }) {
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (target: ItemEditorTarget, values: { name: string; quantity: number }) => {
+  const submit = async (target: ItemEditorTarget, values: ItemEditorValues) => {
     try {
-      if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity);
+      if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity, values.icon);
       else await checklistService.updateItem(id, target.itemId, values);
     } catch (e) {
       if (leaveIfGone(e)) return;
@@ -90,9 +91,12 @@ function EditView({ checklist }: { checklist: Checklist }) {
                 <button
                   type="button"
                   className="edit-row__main"
-                  onClick={() => setEditor({ kind: 'edit', itemId: item.id, name: item.name, quantity: item.quantity })}
+                  onClick={() =>
+                    setEditor({ kind: 'edit', itemId: item.id, name: item.name, quantity: item.quantity, icon: item.icon })
+                  }
                   aria-label={`「${item.label}」を編集`}
                 >
+                  <ItemIconImage iconId={item.icon} size="small" />
                   <span className="edit-row__label">{item.label}</span>
                   <PencilIcon className="edit-row__pencil" />
                 </button>

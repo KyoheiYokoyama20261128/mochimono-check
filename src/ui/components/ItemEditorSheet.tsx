@@ -1,17 +1,30 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
+import { itemIconOf, suggestItemIcon } from '../item-icons/itemIcons';
+import { ChevronRightIcon } from './icons';
+import { IconPicker } from './IconPicker';
+import { ItemIconImage } from './ItemIconImage';
 import { Modal } from './Modal';
 import { QuantityStepper } from './QuantityStepper';
 import { TextField } from './TextField';
 
-export type ItemEditorTarget = { kind: 'add' } | { kind: 'edit'; itemId: string; name: string; quantity: number };
+export type ItemEditorTarget =
+  | { kind: 'add' }
+  | { kind: 'edit'; itemId: string; name: string; quantity: number; icon: string | null };
+
+export interface ItemEditorValues {
+  name: string;
+  quantity: number;
+  /** アイコンの ID（5.7）。なしは null */
+  icon: string | null;
+}
 
 interface Props {
   /** null なら閉じている */
   target: ItemEditorTarget | null;
   onClose: () => void;
   /** 保存。失敗したら例外を投げる（ValidationError は入力欄に表示する） */
-  onSubmit: (target: ItemEditorTarget, values: { name: string; quantity: number }) => Promise<void>;
+  onSubmit: (target: ItemEditorTarget, values: ItemEditorValues) => Promise<void>;
 }
 
 /** D2 持ち物の追加・編集シート。追加のときは続けて入力できるよう、保存後も開いたままにする */
@@ -41,12 +54,23 @@ function ItemForm({
   const isEdit = target.kind === 'edit';
   const [name, setName] = useState(isEdit ? target.name : '');
   const [quantity, setQuantity] = useState(isEdit ? target.quantity : 1);
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; quantity?: string }>({});
+  const [icon, setIcon] = useState<string | null>(isEdit ? target.icon : null);
+  // 追加のとき、利用者が自分でアイコンを選んだら、名前からの自動選択をやめる（5.7）
+  const [iconChosen, setIconChosen] = useState(isEdit);
+  const [picking, setPicking] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; quantity?: string; icon?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const iconButtonRef = useRef<HTMLButtonElement>(null);
   const quantityLabelId = useId();
+  const iconLabelId = useId();
+
+  const changeName = (value: string) => {
+    setName(value);
+    if (!iconChosen) setIcon(suggestItemIcon(value));
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,7 +79,7 @@ function ItemForm({
     setError(null);
     setAdded(null);
     try {
-      await onSubmit(target, { name, quantity });
+      await onSubmit(target, { name, quantity, icon });
       if (isEdit) {
         onClose();
         return;
@@ -64,15 +88,41 @@ function ItemForm({
       setAdded(name.trim());
       setName('');
       setQuantity(1);
+      setIcon(null);
+      setIconChosen(false);
       formRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     } catch (err) {
       const invalid = validationErrorOf(err);
       if (invalid?.field === 'name') setFieldErrors({ name: invalid.message });
       else if (invalid?.field === 'quantity') setFieldErrors({ quantity: invalid.message });
+      else if (invalid?.field === 'icon') setFieldErrors({ icon: invalid.message });
       else setError(errorMessage(err));
     }
     setBusy(false);
   };
+
+  const closePicker = () => {
+    setPicking(false);
+    // 描画し直した後に「アイコン」欄へフォーカスを戻す
+    requestAnimationFrame(() => iconButtonRef.current?.focus());
+  };
+
+  if (picking) {
+    return (
+      <IconPicker
+        titleId={titleId}
+        value={icon}
+        onSelect={(next) => {
+          setIcon(next);
+          setIconChosen(true);
+          closePicker();
+        }}
+        onBack={closePicker}
+      />
+    );
+  }
+
+  const current = itemIconOf(icon);
 
   return (
     <form ref={formRef} className="sheet-form" onSubmit={(e) => void submit(e)} noValidate>
@@ -82,7 +132,7 @@ function ItemForm({
       <TextField
         label="名前"
         value={name}
-        onChange={setName}
+        onChange={changeName}
         error={fieldErrors.name}
         placeholder="例：着替え"
         autoFocus={!isEdit}
@@ -95,6 +145,36 @@ function ItemForm({
         {fieldErrors.quantity && (
           <p className="form-error" role="alert">
             {fieldErrors.quantity}
+          </p>
+        )}
+      </div>
+      <div className="field">
+        <span id={iconLabelId} className="field__label">
+          アイコン
+        </span>
+        <button
+          ref={iconButtonRef}
+          type="button"
+          className="icon-field"
+          onClick={() => setPicking(true)}
+          aria-labelledby={`${iconLabelId} ${iconLabelId}-value`}
+        >
+          {current ? (
+            <ItemIconImage iconId={current.id} size="small" />
+          ) : (
+            <span className="icon-none icon-none--small" aria-hidden="true" />
+          )}
+          <span id={`${iconLabelId}-value`} className="icon-field__value">
+            {current ? current.label : 'なし'}
+          </span>
+          <span className="icon-field__action">
+            選ぶ
+            <ChevronRightIcon />
+          </span>
+        </button>
+        {fieldErrors.icon && (
+          <p className="form-error" role="alert">
+            {fieldErrors.icon}
           </p>
         )}
       </div>

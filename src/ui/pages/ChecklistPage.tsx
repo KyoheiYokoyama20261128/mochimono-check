@@ -155,6 +155,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
                 checked={checklist.isItemChecked(item.id)}
                 onToggle={toggle}
                 caption={captionOf(item.id)}
+                icon={item.icon}
               />
             ))}
           </ul>
