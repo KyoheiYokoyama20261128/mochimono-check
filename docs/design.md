@@ -15,6 +15,7 @@
 - 更新: 2026-11-28 レビュー指摘への対応（9.3・9.4・9.5・9.9・9.11・8.1）。リスト・持ち物の書き込みを RPC だけにし（直接の INSERT / UPDATE を禁止、書き込み RPC を `SECURITY DEFINER` にして世帯を関数内で確かめる）、`checked_by` / `last_reset_by` は呼び出した本人のときだけ受け付ける。空白だけの名前を DB でも拒否。招待コードの試行回数の確認をユーザーごとに直列化。新規登録を止めたときのログインのエラー表示。「共有に移す」の記録をアカウントごとに分ける。Realtime の DELETE 通知の扱いを明記。マイグレーション `20261128000500_review_fixes.sql` を追加
 - 更新: 2026-11-28 Supabase 無料プランの一時停止（1週間使われないと Paused）を防ぐため、GitHub Actions で2日おきに Supabase へ通信する `keepalive.yml` と、そのための関数 `public.keepalive()`（マイグレーション `20261128000600_keepalive.sql`）を追加（9.15、8.1）。GitHub が60日間動きのないリポジトリの定期実行を止める仕様への対策として、同じワークフローが自分自身を「有効にする」API を2日おきに呼ぶ。Supabase の実際の画面に合わせ、メール文面の編集には独自の SMTP が必須である点を反映（`docs/supabase-setup.md`）
 - 更新: 2026-11-29 リストの複製（Q11）を実装。`Checklist.duplicate` と既定の名前 `defaultDuplicateName`、`ChecklistService.duplicateChecklist`、リスト設定（S4）の「このリストを複製」と複製シート（D5）。共有モードは既存の `save_checklist`（upsert）で保存でき、DB の変更はなし（5.5・2.2・2.3・4.1・4.2・8.1）
+- 更新: 2026-11-29 効果音を追加。持ち物をチェックしたら「ポン」、そのチェックで準備OKになったら代わりに「ピロリン」。外したとき・リセット・相手の変更では鳴らさない。保存に成功してから鳴らす。アプリの設定（S5）に端末ごとの「効果音」ON/OFF（既定 ON、localStorage）。音声ファイルは使わず Web Audio API で合成（4.6・1章・4.1・8.1・9.12）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -116,6 +117,7 @@ mochimono-check/
     │   ├── ChecklistSerializer.ts       # JSON⇔ドメインの変換インターフェース（実装は infrastructure）
     │   ├── BackupService.test.ts
     │   ├── (第2段階) errors.ts / CurrentMemberProvider.ts / ConnectionStatus.ts / SharedSessionController.ts
+    │   ├── SoundFeedback.ts             # 効果音のインターフェース SoundPlayer / SoundPreferenceStore（4.6。実装は infrastructure/sound）
     │   ├── (第2段階) auth/              # AuthGateway（interface）・AuthService（9.8）
     │   └── (第2段階) household/         # HouseholdGateway（interface）・HouseholdService・LocalUploadStateStore（9.8）
     │
@@ -135,6 +137,7 @@ mochimono-check/
     │   ├── (第2段階) supabase/          # config・クライアント・行の型・Mapper・差分・RemoteApi・
     │   │                                #   SupabaseChecklistRepository・Auth/Household ゲートウェイ（9.9）
     │   ├── (第2段階) BrowserLifecycle.ts / BrowserConnectionStatus.ts / LocalUploadStateStorage.ts / TextShareGateway.ts
+    │   ├── sound/                       # 効果音（4.6）: WebAudioSoundPlayer.ts（Web Audio で合成）・LocalSoundPreferenceStore.ts（ON/OFF）
     │   ├── SystemClock.ts
     │   └── UuidGenerator.ts             # crypto.randomUUID()
     │
@@ -154,7 +157,8 @@ mochimono-check/
         │   ├── ConfirmDialog.tsx
         │   └── QuantityStepper.tsx
         ├── format/
-        │   └── formatRelativeDateTime.ts# 「今日 7:30」「昨日 21:10」「11/25 8:00」の整形（表示専用）
+        │   ├── formatRelativeDateTime.ts# 「今日 7:30」「昨日 21:10」「11/25 8:00」の整形（表示専用）
+        │   └── checkFeedback.ts         # タップの前後のリストから鳴らす効果音を決める（4.6。表示専用）
         ├── hooks/
         │   ├── useChecklists.ts         # 一覧の購読
         │   ├── useChecklist.ts          # 1リストの購読
@@ -396,7 +400,7 @@ export class NewerDataVersionError extends Error {}
 | S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域）。全部済むと「準備OK」バナー。下部に「リセット」「編集」 |
 | S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量の編集（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
 | S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストの複製（5.5）、リストの削除 |
-| S5 | アプリ設定 | `#/settings` | バックアップを書き出す／バックアップから復元する |
+| S5 | アプリ設定 | `#/settings` | 効果音の ON/OFF（4.6）、バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
 | D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）を入力 |
 | D3 | 確認ダイアログ | （各画面上） | 削除・リセット・復元の確認 |
@@ -454,6 +458,49 @@ export class NewerDataVersionError extends Error {}
 - iOS 用に `apple-touch-icon`（180×180）、`apple-mobile-web-app-capable` 等の meta を `index.html` に記述。
 - 起動時に `navigator.storage.persist()` を呼んで、データ削除されにくくする（効果は環境依存）。
 - **注意**: iPhone ではホーム画面に追加したアプリの localStorage は Safari 本体とは別領域。Safari で作ったデータを引き継ぐにはバックアップの書き出し→読み込みを使う。
+
+### 4.6 効果音（2026-11-29 追加）
+
+チェックしたことが目を離していても分かるよう、短い効果音を鳴らす。
+
+#### いつ鳴らすか
+| 操作 | 音 |
+|---|---|
+| 持ち物をタップしてチェックが付いた | 「ポン」（柔らかい短い音） |
+| そのチェックでリストが準備OKになった（`isReady()` が false → true） | 「ピロリン」（明るく上がる短い和音。ポンの**代わりに**鳴らす） |
+| チェックを外した | 鳴らさない |
+| リセット | 鳴らさない |
+| 相手（パートナー）の変更が届いた（Realtime・前面復帰の取り直し） | 鳴らさない（自分のタップだけ） |
+| 保存に失敗した（オフラインなど） | 鳴らさない |
+| 設定で「効果音」が OFF | 鳴らさない |
+
+- **保存に成功してから鳴らす**。楽観的更新はしない（8.1）ので、表示がチェック済みに変わるのとほぼ同時に鳴る。
+- どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReady`）だけを使う。
+  - `after.isItemChecked(itemId)` が false（外した）→ `null`
+  - `after.isReady()` かつ `!before.isReady()` → `'ready'`
+  - それ以外 → `'check'`
+  - `before` は**タップしたときに画面に出ていたリスト**、`after` は `toggleItem` が返した保存後のリスト。共有モードではサービスが保存の前に読み直すので、画面が古い（相手の変更がまだ届いていない）こともあるが、「付いたか外れたか」は保存後の `after` で判定するので、利用者が見ていた状態から「付けた／準備OKになった」ときに鳴る。数量付きの持ち物も1タップで全部チェックなので特別扱いしない。
+  - 置き場所の理由: 鳴らすかどうかは「画面にどう反応を返すか」の判断で、業務ルール（チェック・準備OKの定義）はドメインのメソッドに任せている。アプリケーション層は「取得→操作→保存」の段取りだけにする方針（CLAUDE.md）なので、表示専用の判断をまとめている `ui/format` に置く（`formatCheckCaption` や `resendCooldown` と同じ扱い）。
+- UI はリポジトリの変更通知（`subscribe`）では鳴らさない。鳴らすのは S2 のタップの処理（`toggleItem` の成功）だけなので、相手の変更・リセット・復元では構造的に鳴らない。
+
+#### 音の作り方
+- 音声ファイルは使わず、**Web Audio API**（`OscillatorNode` ＋ `GainNode` のエンベロープ）で合成する。ファイルの読み込み・キャッシュが要らず、オフラインでも鳴る。
+  - ポン: 正弦波 1つ。約 880Hz から 660Hz へ短く下げ、立ち上がり 8ms・指数で減衰（全体 約0.2秒）。
+  - ピロリン: 三角波で C6・E6・G6・C7 を 70ms ずつずらして重ねる上がりのアルペジオ（全体 約0.5秒）。
+  - 音量は控えめ（ピーク 0.15 前後）。音の頭は 0 から、終わりは 0.0001 まで下げてから止め、プツッという音（クリック）を出さない。合計 0.6 秒未満。
+- インターフェース `SoundPlayer { prime(): void; play(kind: 'check' | 'ready'): void }` と `SoundPreferenceStore { isEnabled(): boolean; setEnabled(enabled: boolean): void }` は `src/application/SoundFeedback.ts`（`ConnectionStatusSource` と同じく、ブラウザ依存の実装をインフラ層に置くためのインターフェース）。実装は `src/infrastructure/sound/`：
+  - `WebAudioSoundPlayer`: 効果音が OFF なら `prime` も `play` も何もしない（AudioContext も作らない）。Web Audio が無い・例外が出たときも何もしない（**例外を投げない**）。
+  - `LocalSoundPreferenceStore`: localStorage のキー `mochimono-check:sound-enabled` に `"true"` / `"false"`。無い・それ以外の値・読めない（例外）ときは **ON**。書けなかったときは警告だけにし、その起動の間は選んだ値を使う。
+- `Services.sound`（`{ player, preference }`）として `composition.ts` で組み立て、ローカルモード・共有モードの両方で同じものを使う（共有モードでは所属が変わっても作り直さない）。
+
+#### iPhone（iOS Safari・ホーム画面版）の注意
+- AudioContext は**ユーザー操作の中で作る・再開する**必要がある。S2 のタップの処理で、保存を待つ前に**同期的に** `player.prime()`（作成または `resume()`）を呼び、保存に成功したら `play()` する。保存の後（await の後）ではユーザー操作の扱いが切れているため。電話の着信などで `interrupted` / `suspended` になっても、次のタップの `prime()` で再開する。
+- `navigator.audioSession.type = 'ambient'`（Safari 16.4 以降）があれば、AudioContext を作る前に設定する。ほかのアプリの音楽を止めずに重ねて鳴り、**消音（マナーモード）スイッチ中は鳴らない**。無い環境では何もしない。
+- iPhone の Safari はバイブレーション（`navigator.vibrate`）に対応していないので使わない。
+
+#### 設定（S5 アプリの設定）
+- 「効果音」のカードに切り替えスイッチ「チェックしたときに音を鳴らす」（`<input type="checkbox" role="switch">` をラベルで包み、行全体 48px 以上をタップ領域にする）と、注意書き「iPhone のマナーモード（消音）中は鳴りません。」。
+- 端末ごとの設定（世帯で共有しない）。既定は ON。ローカルモード・共有モードのどちらにも出す。置き場所はバックアップのカードの前（共有モードでは「世帯」「この端末のリストを共有に移す」の後）。
 
 ---
 
@@ -754,6 +801,11 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 複製は ID 採番を外から渡す `Checklist.duplicate` で、チェックはすべて外した新しいリストを作る（2026-11-29 実装） | Q11。データ形式・DB の変更なしで追加できる。共有モードは新しいリストとして既存の upsert で保存できる（5.5） | テンプレートを別エンティティとして持つ、チェック状態もコピーする |
 | 複製の既定の名前は「〇〇のコピー」で、30文字を超えるなら元の名前を切り詰める | そのまま「複製する」を押しても検証で失敗しないようにする。文字数はリスト名の検証と同じくコードポイントで数える（5.5） | 末尾に「(2)」などの番号、空欄にして入力させる |
 | 複製後は新しいリストの S2 へ進み、確認ダイアログは出さない | すぐ使えるのはチェック画面。元のリストは変わらず、不要なら新しいリストを消せばよい（5.5） | S1 に戻る、S3 へ進む、確認ダイアログ |
+| 効果音（チェックで「ポン」、準備OKで「ピロリン」）を保存の成功後に鳴らす。外す・リセット・相手の変更では鳴らさない（2026-11-29） | 目を離していてもチェックが付いたと分かる。失敗したのに鳴ると「付いた」と誤解する。相手の変更で鳴ると、いつ鳴るか分からず驚かせる（4.6） | タップ直後に鳴らす、外したときも別の音、相手の変更でも鳴らす |
+| 効果音は音声ファイルを使わず Web Audio API で合成する | ファイルの読み込み・Service Worker のキャッシュが要らない。音量・長さをコードで調整できる（4.6） | mp3 などのファイルを `<audio>` で鳴らす |
+| 効果音の判定 `checkFeedback` は `ui/format` の純粋な関数、プレーヤーと設定はインターフェース（application）＋インフラの実装 | 業務ルールはドメインの問い合わせに任せ、表示専用の判断は UI 側に置く方針。ブラウザ依存（AudioContext・localStorage）はインフラに閉じ込め、テストでは偽物を使う（4.6） | アプリケーション層の `ChecklistService` が音の種類を返す、UI で直接 AudioContext を使う |
+| 効果音の ON/OFF は端末ごと（localStorage）・既定 ON | 音を鳴らしたいかは人・場面ごとに違い、夫婦で揃える必要がない。共有モードでも DB を変えずに済む（4.6） | 世帯で共有する設定、既定 OFF |
+| iOS では `navigator.audioSession.type = 'ambient'`、タップの処理で保存の前に `prime()` | iOS は AudioContext をユーザー操作の中でしか開始できない。ambient にすると音楽を止めず、消音スイッチにも従う（4.6） | 保存の後で AudioContext を作る（iOS で鳴らない）、`playback`（消音中も鳴る） |
 | 共有モードは環境変数（`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`）があるときだけ（9.10） | テスト・開発・未設定のビルドは第1段階のまま動く。第2段階を少しずつ main に入れられる | 設定画面で切り替える、ブランチを分ける |
 | 保存は前回読んだ内容との差分を RPC `save_checklist` で1トランザクション（9.4, 9.9） | 行単位の後勝ちを守る（相手が同時にチェックした別の持ち物を古い値で上書きしない）。リスト行と持ち物が中途半端に保存されない | 集約全体を毎回 upsert（相手の変更を消す）、行ごとに別々の API 呼び出し |
 | 相手が削除したリストへの保存はエラー（復活させない）、削除した持ち物へのチェックは復活を許す | リストが持ち物1つだけで復活するのは不自然。持ち物は最後の操作が勝つ（後勝ち）で十分 | どちらも復活／どちらもエラー |
@@ -1975,7 +2027,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - リストの画面（S2〜S4）の操作が `ChecklistNotFoundError` で失敗したら、`useLeaveOnListNotFound()` で一覧へ置き換える（エラーは出さない）。`ChecklistService` は保存の前に `findById` で読み直すので、相手が消したリストは保存の前に「無い」と分かり、その場合リポジトリの `deleted` 通知（9.9）は出ないため。
 
 #### 実装で決めた細部（9.16 ステップ9: 設定）
-- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。並びは「世帯」→「この端末のリストを共有に移す」→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階と同じ。
+- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。並びは「世帯」→「この端末のリストを共有に移す」→「効果音」（4.6、2026-11-29 追加）→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階の並びの先頭に「効果音」が加わるだけ。
 - 「世帯」のメンバー一覧は `useMembers()`。自分には「あなた」のバッジを付け、自分の表示名は `session` の状態（`updateMembership` 後の最新）から出す。一覧を読めていない間は自分だけを出す。
 - D4 で保存したら `household.renameMe` → `session.updateMembership(member)` → `useMembers().reload()`、「表示名を「◯◯」に変えました」。
 - 「この端末のリストを共有に移す」の結果の文言は `uploadResultMessage`: 「3件のリストを共有に移しました」「1件のリストを共有に移しました（2件はすでに共有済みでした）」、全部飛ばしたら「3件のリストはすべて共有済みでした」。ローカルは消さないので、移したあとも項目は残る（2回押しても重複しない）。
