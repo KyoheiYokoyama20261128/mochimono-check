@@ -16,6 +16,7 @@
 - 更新: 2026-11-28 Supabase 無料プランの一時停止（1週間使われないと Paused）を防ぐため、GitHub Actions で2日おきに Supabase へ通信する `keepalive.yml` と、そのための関数 `public.keepalive()`（マイグレーション `20261128000600_keepalive.sql`）を追加（9.15、8.1）。GitHub が60日間動きのないリポジトリの定期実行を止める仕様への対策として、同じワークフローが自分自身を「有効にする」API を2日おきに呼ぶ。Supabase の実際の画面に合わせ、メール文面の編集には独自の SMTP が必須である点を反映（`docs/supabase-setup.md`）
 - 更新: 2026-11-29 リストの複製（Q11）を実装。`Checklist.duplicate` と既定の名前 `defaultDuplicateName`、`ChecklistService.duplicateChecklist`、リスト設定（S4）の「このリストを複製」と複製シート（D5）。共有モードは既存の `save_checklist`（upsert）で保存でき、DB の変更はなし（5.5・2.2・2.3・4.1・4.2・8.1）
 - 更新: 2026-11-29 効果音を追加。持ち物をチェックしたら「ポン」、そのチェックで準備OKになったら代わりに「ピロリン」。外したとき・リセット・相手の変更では鳴らさない。保存に成功してから鳴らす。アプリの設定（S5）に端末ごとの「効果音」ON/OFF（既定 ON、localStorage）。音声ファイルは使わず Web Audio API で合成（4.6・1章・4.1・8.1・9.12）
+- 更新: 2026-11-29 準備OKの「ピロリン」を合成音から利用者が用意した音声ファイル `public/sounds/junbi-ok.mp3` に変更（「ポン」は合成のまま）。最初の `prime()` で読み込んで decode し、読み込み前・失敗時は従来の合成音で代用。固定の音量 `READY_SAMPLE_GAIN = 0.18`。オフラインでも鳴るよう Service Worker のキャッシュに mp3 を追加（4.6・2章・8.1）
 - 対象: 第1段階（ローカル保存・1端末、実装済み）と第2段階（夫婦共有・Supabase 保存、9章）。
 
 ---
@@ -137,7 +138,7 @@ mochimono-check/
     │   ├── (第2段階) supabase/          # config・クライアント・行の型・Mapper・差分・RemoteApi・
     │   │                                #   SupabaseChecklistRepository・Auth/Household ゲートウェイ（9.9）
     │   ├── (第2段階) BrowserLifecycle.ts / BrowserConnectionStatus.ts / LocalUploadStateStorage.ts / TextShareGateway.ts
-    │   ├── sound/                       # 効果音（4.6）: WebAudioSoundPlayer.ts（Web Audio で合成）・LocalSoundPreferenceStore.ts（ON/OFF）
+    │   ├── sound/                       # 効果音（4.6）: WebAudioSoundPlayer.ts（Web Audio で合成・準備OKは mp3 を再生）・LocalSoundPreferenceStore.ts（ON/OFF）
     │   ├── SystemClock.ts
     │   └── UuidGenerator.ts             # crypto.randomUUID()
     │
@@ -467,7 +468,7 @@ export class NewerDataVersionError extends Error {}
 | 操作 | 音 |
 |---|---|
 | 持ち物をタップしてチェックが付いた | 「ポン」（柔らかい短い音） |
-| そのチェックでリストが準備OKになった（`isReady()` が false → true） | 「ピロリン」（明るく上がる短い和音。ポンの**代わりに**鳴らす） |
+| そのチェックでリストが準備OKになった（`isReady()` が false → true） | 「ピロリン」（音声ファイル `junbi-ok.mp3`。ポンの**代わりに**鳴らす） |
 | チェックを外した | 鳴らさない |
 | リセット | 鳴らさない |
 | 相手（パートナー）の変更が届いた（Realtime・前面復帰の取り直し） | 鳴らさない（自分のタップだけ） |
@@ -484,12 +485,18 @@ export class NewerDataVersionError extends Error {}
 - UI はリポジトリの変更通知（`subscribe`）では鳴らさない。鳴らすのは S2 のタップの処理（`toggleItem` の成功）だけなので、相手の変更・リセット・復元では構造的に鳴らない。
 
 #### 音の作り方
-- 音声ファイルは使わず、**Web Audio API**（`OscillatorNode` ＋ `GainNode` のエンベロープ）で合成する。ファイルの読み込み・キャッシュが要らず、オフラインでも鳴る。
-  - ポン: 正弦波 1つ。約 880Hz から 660Hz へ短く下げ、立ち上がり 8ms・指数で減衰（全体 約0.2秒）。
-  - ピロリン: 三角波で C6・E6・G6・C7 を 70ms ずつずらして重ねる上がりのアルペジオ（全体 約0.5秒）。
-  - 音量は控えめ（ピーク 0.15 前後）。音の頭は 0 から、終わりは 0.0001 まで下げてから止め、プツッという音（クリック）を出さない。合計 0.6 秒未満。
+- ポンは **Web Audio API**（`OscillatorNode` ＋ `GainNode` のエンベロープ）で合成する。ファイルの読み込み・キャッシュが要らず、オフラインでも鳴る。
+  - ポン: 正弦波 1つ。約 880Hz から 660Hz へ短く下げ、立ち上がり 8ms・指数で減衰（全体 約0.2秒）。ピーク 0.16。音の頭は 0 から、終わりは 0.0001 まで下げてから止め、プツッという音（クリック）を出さない。
+- ピロリンは**利用者が用意した音声ファイル** `public/sounds/junbi-ok.mp3`（2026-11-29 変更。約1.34秒・モノラル 48kHz・128kbps・約22KB。公開の権利は利用者が確認済み）を `AudioBufferSourceNode` で鳴らす。
+  - 置き場所は `public/sounds/` で、ビルド後は `/mochimono-check/sounds/junbi-ok.mp3`。URL は `composition.ts` で `import.meta.env.BASE_URL + 'sounds/junbi-ok.mp3'` を作って `WebAudioSoundPlayer` に渡す（インフラは URL を知らず、テストでは偽物の fetch を使う）。
+  - **読み込みは遅延**: 最初の `prime()`（タップの処理の中）で AudioContext を作ったあと、fetch → `decodeAudioData` を始め、decode した `AudioBuffer` を覚えておく（読み込みは起動の間に1回だけ）。効果音が OFF のときは読み込まない（OFF のまま使う人には通信もしない）。
+  - `decodeAudioData` は古い Safari（14.1 未満）が Promise を返さないので、コールバック形式で呼び、Promise が返ればその拒否も握りつぶす（二重に結果を受け取らないよう最初の1回だけ使う）。
+  - **代用**: 鳴らす時点でまだ読み込み中・読み込みか decode に失敗した（オフラインで未キャッシュ、ファイルが無いなど）ときは、従来の合成音（三角波で C6・E6・G6・C7 を 70ms ずつずらして重ねる上がりのアルペジオ、ピーク 0.12、約0.5秒）を鳴らす。失敗したら同じ起動の間は再読み込みせず合成音を使う。例外は投げず、未処理の Promise の拒否も残さない。
+  - **音量**: バッファは `GainNode` を通し、固定の音量 `READY_SAMPLE_GAIN = 0.18`（名前付きの定数）で鳴らす。理由: ファイルは実測でピーク −1.4 dBFS（約0.85）・平均（RMS）−17.2 dB。0.18 倍するとピークは約 −16.3 dBFS（約0.15）、RMS は約 −32.1 dB になる。これまでの合成音はポンのピーク 約0.157（−16.1 dBFS）、合成のピロリンはピーク 約0.124（−18.1 dBFS）・鳴っている間の RMS 約 −32.2 dB（どちらも同じエンベロープで計算した値）。ピークをポン（0.16 前後）にそろえると、平均の大きさもほぼ合成のピロリンと同じになるため、聞こえる大きさが今までとほぼ変わらない値として 0.18 にした。ファイルを差し替えたときは、この値を測り直す。
+  - 長さはファイルのまま（約1.34秒）。ポンの「0.6秒未満」の目安は合成音だけに適用する。
+- **オフライン**: `vite.config.ts` の `workbox.globPatterns` に `mp3` を加え、Service Worker のプリキャッシュに `sounds/junbi-ok.mp3` を含める（4.5）。一度開けばオフラインでもファイルの音が鳴る。
 - インターフェース `SoundPlayer { prime(): void; play(kind: 'check' | 'ready'): void }` と `SoundPreferenceStore { isEnabled(): boolean; setEnabled(enabled: boolean): void }` は `src/application/SoundFeedback.ts`（`ConnectionStatusSource` と同じく、ブラウザ依存の実装をインフラ層に置くためのインターフェース）。実装は `src/infrastructure/sound/`：
-  - `WebAudioSoundPlayer`: 効果音が OFF なら `prime` も `play` も何もしない（AudioContext も作らない）。Web Audio が無い・例外が出たときも何もしない（**例外を投げない**）。
+  - `WebAudioSoundPlayer`: 効果音が OFF なら `prime` も `play` も何もしない（AudioContext も作らず、mp3 も読み込まない）。Web Audio が無い・例外が出たときも何もしない（**例外を投げない**）。
   - `LocalSoundPreferenceStore`: localStorage のキー `mochimono-check:sound-enabled` に `"true"` / `"false"`。無い・それ以外の値・読めない（例外）ときは **ON**。書けなかったときは警告だけにし、その起動の間は選んだ値を使う。
 - `Services.sound`（`{ player, preference }`）として `composition.ts` で組み立て、ローカルモード・共有モードの両方で同じものを使う（共有モードでは所属が変わっても作り直さない）。
 
@@ -802,7 +809,9 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 複製の既定の名前は「〇〇のコピー」で、30文字を超えるなら元の名前を切り詰める | そのまま「複製する」を押しても検証で失敗しないようにする。文字数はリスト名の検証と同じくコードポイントで数える（5.5） | 末尾に「(2)」などの番号、空欄にして入力させる |
 | 複製後は新しいリストの S2 へ進み、確認ダイアログは出さない | すぐ使えるのはチェック画面。元のリストは変わらず、不要なら新しいリストを消せばよい（5.5） | S1 に戻る、S3 へ進む、確認ダイアログ |
 | 効果音（チェックで「ポン」、準備OKで「ピロリン」）を保存の成功後に鳴らす。外す・リセット・相手の変更では鳴らさない（2026-11-29） | 目を離していてもチェックが付いたと分かる。失敗したのに鳴ると「付いた」と誤解する。相手の変更で鳴ると、いつ鳴るか分からず驚かせる（4.6） | タップ直後に鳴らす、外したときも別の音、相手の変更でも鳴らす |
-| 効果音は音声ファイルを使わず Web Audio API で合成する | ファイルの読み込み・Service Worker のキャッシュが要らない。音量・長さをコードで調整できる（4.6） | mp3 などのファイルを `<audio>` で鳴らす |
+| 効果音は Web Audio API で鳴らす。ポンは合成、ピロリンは利用者の用意した mp3（2026-11-29 変更。当初はどちらも合成） | ポンはファイルの読み込みが要らず音量・長さをコードで調整できる。ピロリンは利用者が気に入った音を使いたいという要望。ファイルも同じ AudioContext で鳴らせば iOS の prime・ambient の扱いが変わらない（4.6） | mp3 を `<audio>` で鳴らす（iOS で同時再生・音量の扱いが別になり、ambient に従わないことがある）、両方とも合成のまま |
+| ピロリンの mp3 は最初の `prime()` で fetch・decode して覚え、間に合わない・失敗したときは合成音で代用。音量は固定の `READY_SAMPLE_GAIN = 0.18` | 起動時に読むと効果音 OFF の人にも通信が発生する。読み込みを待つと鳴るのが遅れるので、待たずに合成音で鳴らす。0.18 はピークをポン（約0.16）にそろえ、平均の大きさも合成のピロリンとほぼ同じになる値（4.6） | 起動時に読み込む、読み込み完了まで待って鳴らす、ファイルを正規化し直す |
+| mp3 を Service Worker のプリキャッシュに含める（`globPatterns` に `mp3`） | 約22KB と小さく、オフラインでも同じ音で鳴らせる（4.6・4.5） | キャッシュしない（オフラインでは合成音） |
 | 効果音の判定 `checkFeedback` は `ui/format` の純粋な関数、プレーヤーと設定はインターフェース（application）＋インフラの実装 | 業務ルールはドメインの問い合わせに任せ、表示専用の判断は UI 側に置く方針。ブラウザ依存（AudioContext・localStorage）はインフラに閉じ込め、テストでは偽物を使う（4.6） | アプリケーション層の `ChecklistService` が音の種類を返す、UI で直接 AudioContext を使う |
 | 効果音の ON/OFF は端末ごと（localStorage）・既定 ON | 音を鳴らしたいかは人・場面ごとに違い、夫婦で揃える必要がない。共有モードでも DB を変えずに済む（4.6） | 世帯で共有する設定、既定 OFF |
 | iOS では `navigator.audioSession.type = 'ambient'`、タップの処理で保存の前に `prime()` | iOS は AudioContext をユーザー操作の中でしか開始できない。ambient にすると音楽を止めず、消音スイッチにも従う（4.6） | 保存の後で AudioContext を作る（iOS で鳴らない）、`playback`（消音中も鳴る） |
