@@ -59,15 +59,18 @@
 
 ## 追加機能（明日のアドバイス・園の資料・電車パレード）のルール
 詳細は `docs/design-advice.md`。
-- 園の資料・設定・アドバイスは既存のリストとは**別の localStorage キー**に保存する（`mochimono-check:school:v1` / `advice-settings:v1` / `advice:v1`）。既存の保存形式・バックアップ・Supabase テーブルは変えない。各キーに `schemaVersion` と migrations を持つ。PDF 本体・画像は保存しない
+- 園の資料（献立・予定）・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `school_documents` / `school_menus` / `school_events` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_school_document` / `delete_school_document` / `save_advice_settings` / `save_daily_advice`）
+- ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:school:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF 本体・画像はどちらのモードでも保存しない
+- 資料は資料単位で保存・削除する（同じ世帯・種類・期間は1件で置き換え、後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
+- アドバイスは世帯で1日1件。`saveIfAbsent` で先に保存された方を使う
 - 献立表は pdf.js の文字抽出＋ルール（`menuTableParser`）で読む。**AI は使わない**
 - おたより・年間予定はページ画像を中継サーバー経由で Gemini に読ませる。年は AI に決めさせず、利用者が選んだ月・年度から決める
 - 取り込み結果は必ず確認画面で一覧表示・修正してから保存する（読み取り結果を直接保存しない）。同じ種類・期間の資料は置き換え（確認ダイアログ）
 - 予定の絞り込み（`ClassProfile.isTargetOf`）: 対象が空なら表示。対象にクラス名・区分（乳児/幼児）・「各クラス」・「全体」のどれかが含まれれば表示。日付のない予定は「今月のお知らせ」
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールだけ
-- アドバイスは**日付ごとに1回だけ**生成して保存し、再表示では保存済みを使う。元になった天気・予定・給食の写し（`basis`）も保存して小さく表示する
+- アドバイスは**日付ごとに1回だけ**生成して保存し（共有モードは世帯で1件）、再表示では保存済みを使う。元になった天気・予定・給食の写し（`basis`）も保存して小さく表示する
 - **外部（Gemini）に送る内容は `AdviceContext.toExternalPayload(masker)` だけが作る**。天気・予定（種類と内容）・給食だけで、名前リストの語は「〇〇」に置き換える。送る項目を変えたらテストと設計書を同時に直す
-- 名前リスト・クラスは端末の設定（localStorage）にだけ置き、コード・リポジトリに書かない。地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値
+- 名前リスト・クラスは設定（共有モードは世帯の設定＝Supabase、ローカルモードは localStorage）にだけ置き、コード・Git リポジトリに書かない。地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値
 - 「明日」は端末ローカルの日付の翌日（`adviceTargetDate(now)`）。`now` は注入する
 - 天気の画面には必ず出典「天気データ：Open-Meteo」（CC BY 4.0）を表示する
 - 中継サーバー: Gemini の API キーは Workers のシークレットだけ（フロント・リポジトリ・ログに絶対に書かない）。許可オリジン以外は 403、1日の呼び出し上限（KV）、本文サイズ・ページ数の上限。リクエスト・応答の中身はログに出さない
