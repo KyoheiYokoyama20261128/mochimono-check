@@ -92,7 +92,7 @@ mochimono-check/
 │   ├── migrations/20261201000800_advice.sql        # アドバイスの設定・アドバイス（2.6）
 │   ├── migrations/20261201000900_info_sources.sql  # 登録した資料・項目（2.6）
 │   └── tests/08_advice.test.sql / 09_info_sources.test.sql  # pgTAP
-├── public/vehicles/                 # 電車パレードの画像（<id>.svg。仮の SVG を後で差し替え）
+├── public/vehicles/                 # 電車パレードの画像（<id>.png。いらすとやを加工。docs/vehicles.md）
 ├── tests/fixtures/                  # 実物の資料（コミットしない。.gitignore 済み）
 └── src/
     ├── config/
@@ -1006,20 +1006,20 @@ export interface VehicleConfig {
   accentColor?: string; // 2色目（かがやきの銅色の帯など。あれば）
 }
 export const VEHICLES: readonly VehicleConfig[] = [
-  { id: 'odakyu-line',   name: '小田急線',   kind: 'train', image: 'vehicles/odakyu-line.svg',   color: '#2288CC' },
-  { id: 'keio-line',     name: '京王線',     kind: 'train', image: 'vehicles/keio-line.svg',     color: '#DD0077' },
-  { id: 'kagayaki',      name: 'かがやき',   kind: 'train', image: 'vehicles/kagayaki.svg',      color: '#5AA9DC', accentColor: '#B87333' },
-  { id: 'hayabusa',      name: 'はやぶさ',   kind: 'train', image: 'vehicles/hayabusa.svg',      color: '#00895A', accentColor: '#E8457C' },
-  { id: 'komachi',       name: 'こまち',     kind: 'train', image: 'vehicles/komachi.svg',       color: '#C8102E' },
-  { id: 'sobu-line',     name: '総武線',     kind: 'train', image: 'vehicles/sobu-line.svg',     color: '#FFD400' },
-  { id: 'yamanote-line', name: '山手線',     kind: 'train', image: 'vehicles/yamanote-line.svg', color: '#9ACD32' },
-  { id: 'chuo-rapid',    name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.svg',    color: '#F15A22' },
-  { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.svg',    color: '#1E5AA8' },
-  { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.svg',      color: '#D6006F' },
+  { id: 'odakyu-line',   name: '小田急線',   kind: 'train', image: 'vehicles/odakyu-line.png',   color: '#2288CC' },
+  { id: 'keio-line',     name: '京王線',     kind: 'train', image: 'vehicles/keio-line.png',     color: '#DD0077' },
+  { id: 'kagayaki',      name: 'かがやき',   kind: 'train', image: 'vehicles/kagayaki.png',      color: '#5AA9DC', accentColor: '#B87333' },
+  { id: 'hayabusa',      name: 'はやぶさ',   kind: 'train', image: 'vehicles/hayabusa.png',      color: '#00895A', accentColor: '#E8457C' },
+  { id: 'komachi',       name: 'こまち',     kind: 'train', image: 'vehicles/komachi.png',       color: '#C8102E' },
+  { id: 'sobu-line',     name: '総武線',     kind: 'train', image: 'vehicles/sobu-line.png',     color: '#FFD400' },
+  { id: 'yamanote-line', name: '山手線',     kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32' },
+  { id: 'chuo-rapid',    name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png',    color: '#F15A22' },
+  { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.png',    color: '#1E5AA8' },
+  { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.png',      color: '#D6006F' },
 ];
 ```
   - **色は各路線のラインカラーに合わせる**（Q-A18 回答）。上の値は一般に使われているラインカラーを入れたもの。実装時に各社の路線図・駅の案内の色と見比べ、ずれていれば直す（色の値は事実の確認が要るので、実装のステップ 3 で確認する）。新幹線はラインカラーが無いので車体の帯の色、バスは車体の帯の色に近い色にする。`image` は `import.meta.env.BASE_URL` を前に付けて使う。
-- 仮の画像 `public/vehicles/<id>.svg`: 横長（例 240×80）。電車は「角を丸めた車体＋窓の列＋`color` の帯（`accentColor` があれば細い2本目の帯）＋車輪」、新幹線は先頭を長く尖らせた形、バスは「短い車体＋大きな窓＋`color` の帯＋車輪2つ」の単純な図形だけ。**会社のロゴ・マーク・文字・実在の写真は入れない**。後で同じファイル名で差し替えれば表示が変わる。
+- 画像 `public/vehicles/<id>.png`（**配置済み**）: **いらすとや**のイラストを、実物の車両の色に近づける加工（帯の色の置き換えなど）をしてリポジトリに入れた。高さ 112px・背景透過・先頭が左向き。出典・加工内容・手順は `docs/vehicles.md`。**会社のロゴ・マーク・実在の写真は入れない**（ロゴの入った絵は使わない）。後で同じファイル名で差し替えれば表示が変わる。
 - **線路と道路**: パレードの帯を上下2段にする。
   - 上段＝**線路**: 枕木（茶色の短い縦線のくり返し）と2本のレール（灰色の線）。電車（`kind: 'train'`）はここを走る。車輪がレールの上に乗る高さに合わせる。
   - 下段＝**道路**: 灰色のアスファルトの帯と、真ん中の白い破線（センターライン）。バス（`kind: 'bus'`）はここを走る。
@@ -1028,7 +1028,8 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - タップ: 各車両は `<button aria-label="{name}">`。タップすると車両の上に名前の吹き出しを 2秒表示（その間その車両だけ `animation-play-state: paused`）。吹き出しは `aria-live="polite"`。走っている車両は小さく速いので、タップ領域は画像より上下に広げる（高さ 48pt 以上）。
 - **視差効果を減らす**: `@media (prefers-reduced-motion: reduce)` でアニメーションを止め、線路の上に電車、道路の上にバスを並べた静止表示（横スクロール可、タップで名前）にする。CSS だけでなく `usePrefersReducedMotion` で JS 側の表示も切り替え、設定を途中で変えてもすぐ反映。
 - シートを閉じている間はアニメーションを止める（シートの中にだけあるので、閉じれば描画されない）。
-- 画像は Service Worker のキャッシュに入る（既存の `globPatterns` に svg が含まれる。png に差し替える場合もそのまま）。
+- 画像は Service Worker のキャッシュに入る（既存の `globPatterns` に png が含まれている）。
+- 画面のどこか（パレードの下など）に小さく「イラスト：いらすとや」と出す（いらすとやは表記不要としているが、出典を明らかにしておく）。
 
 ### 5.4 登録・確認 S9
 - 流れ: S8 の「＋ 登録」→ **登録の方法**を選ぶ（PDF／写真・画像／テキストを貼り付け／手入力）→ ファイル選択（`accept="application/pdf"` または `image/*`。写真は複数可、iPhone ではカメラで撮ることもできる）またはテキスト入力 → **対象期間**（既定は来月1か月。「1か月」「年度（4月〜翌3月）」「期間を指定」から選ぶ）と題名（任意）→「読み取る」→ 下書きの一覧 → 直す → 「保存」。
@@ -1104,7 +1105,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 | 0 | 準備：`.gitignore` に `tests/fixtures/`、本書と CLAUDE.md（済） | 実物を `tests/fixtures/` に置いても `git status` に出ない |
 | 1 | **ルール判定**：`DailyForecast`・`weatherCode`・`InfoEntry`/`AudienceKeywords`（項目は手で作ったデータ）・`AdviceTemplate`・`AdviceContext`・`Advice`・`WeatherAdvisor`・`RuleBasedAdvisor`・`adviceTargetDate`＋テスト、既定テンプレート `adviceTemplate.ts` | 4章のルールがテストで全部確かめられる（UI なし） |
 | 2 | **天気**：`WeatherGateway`・`OpenMeteoWeatherGateway`＋Mapper テスト、`AdviceRepository`・`AdviceSettingsRepository`（InMemory / LocalStorage / Supabase。マイグレーション `20261201000800_advice.sql`＋pgTAP）、`AdviceService`（advisor はルールだけ）＋テスト、S2 の `AdvicePanel`（出典表示・天気の要約）、S7（自分向けの語・対象リスト）、S5 のリンク | 準備OKで、明日の天気からルールのアドバイスが出る。再表示で保存済みが使われる。共有モードでは夫婦の2台に同じアドバイス・同じ設定が出る |
-| 3 | **電車パレード**：`vehicles.ts`（ラインカラーの確認を含む）、仮の SVG 10枚、線路と道路の描画、`TrainParade`、`AdviceSheet`、`usePrefersReducedMotion` | 準備OKでシートが開き、電車は線路・バスは道路の上を右から左へ順番に走る。タップで名前。視差効果を減らすと止まる（実機の設定で確認）。持ち物の行が動かない |
+| 3 | **電車パレード**：`vehicles.ts`（ラインカラーの確認を含む）、画像10枚（配置済み。`docs/vehicles.md`）、線路と道路の描画、`TrainParade`、`AdviceSheet`、`usePrefersReducedMotion` | 準備OKでシートが開き、電車は線路・バスは道路の上を右から左へ順番に走る。タップで名前。視差効果を減らすと止まる（実機の設定で確認）。持ち物の行が動かない |
 | 4 | **登録情報と管理画面（手入力）**：`YearMonth`・`InfoSource`・`InfoSourceEntry`・`InfoLibrary`・`entryDrafts`＋テスト、`InfoRepository`（InMemory / LocalStorage / Supabase。マイグレーション `20261201000900_info_sources.sql`＋pgTAP）、`InfoLibraryService`、`InfoImportService.blankDraft/save`、管理画面 S8・S10、S9（手入力）、S2 の「明日の情報」「今月のお知らせ」 | 手入力で登録した項目が「明日の情報」「今月のお知らせ」に出る。共有モードで片方が登録・削除すると、もう片方の S8 にすぐ反映される |
 | 5 | **資料の読み取り（PDF・写真・テキスト）**：`worker/` の雛形（オリジン・上限・`/v1/extract`）＋テスト、`contract/relay.ts`、`PdfJsReader`（動的 import）・`CanvasImagePreparer`、`GeminiEntryExtractionGateway`、`InfoImportService.readPdf/readImages/readText`、S9（読み取り・差し替え）、`docs/worker-setup.md` | 実物のおたより・年間行事予定・献立表（PDF・写真）を読み取り、確認・修正して保存でき、明日の情報に出る。fixture テストが手元で通る |
 | 6 | **Gemini のアドバイス**：`/v1/advice`（テンプレートから `responseSchema`）＋テスト、`toExternalPayload`＋テスト、`GeminiAdvisor`、`FallbackAdvisor` の主、S7 の AI のスイッチ | 明日の情報を読み取ったアドバイスがテンプレートの欄ごとに出る。中継サーバーを止める・上限に達するとルールのアドバイスに自動で戻る |
