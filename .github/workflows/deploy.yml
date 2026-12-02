@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # 中継サーバー（worker/）のテスト。デプロイは Cloudflare の Workers Builds（または手元の wrangler）で行う（docs/worker-setup.md）
+      - run: npm --prefix worker ci && npm --prefix worker test
       # 共有モード（第2段階）: リポジトリの Variables に両方あれば共有モード、どちらもなければローカルモードでビルドする（design.md 9.15）
       - name: Check Supabase variables
         env:
@@ -39,6 +41,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # 中継サーバーの URL（無ければルールのアドバイスと手入力の登録だけ。docs/worker-setup.md）
+          VITE_ADVICE_RELAY_URL: ${{ vars.VITE_ADVICE_RELAY_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

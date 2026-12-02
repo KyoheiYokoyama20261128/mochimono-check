@@ -1,0 +1,69 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { PARADE_TIMING, pickNextVehicle, runSeconds, VEHICLE_DISPLAY_HEIGHT, VEHICLES, type VehicleConfig } from '../../config/vehicles';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+
+const imageUrl = (v: VehicleConfig) => `${import.meta.env.BASE_URL}${v.image}`;
+
+/**
+ * 電車パレード（design-advice.md 5.3）。電車・バスからランダムに選んだ1台が、
+ * 線路（バスは道路）の上を右から左へ走る。走り終えたら次の1台をランダムに選ぶ。
+ * 動きは CSS アニメーション（animationend で次へ）。タップで名前の吹き出し。
+ * 視差効果を減らす設定では、選んだ1台を止めて表示する
+ */
+export function TrainParade() {
+  const reduced = usePrefersReducedMotion();
+  // pass は何台目か（key にしてアニメーションを最初からやり直す）
+  const [run, setRun] = useState(() => ({ vehicle: pickNextVehicle(VEHICLES, null), pass: 0 }));
+  const [tapped, setTapped] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+
+  const tap = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    setTapped(true);
+    timer.current = setTimeout(() => setTapped(false), PARADE_TIMING.bubbleMs);
+  };
+  const next = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    setTapped(false);
+    setRun((r) => ({ vehicle: pickNextVehicle(VEHICLES, r.vehicle.id), pass: r.pass + 1 }));
+  };
+
+  const v = run.vehicle;
+  const style = {
+    '--vehicle-color': v.color,
+    animationDuration: `${runSeconds(v)}s`,
+    // 最初の1台はすぐ、2台目からは少しあけて走らせる
+    animationDelay: run.pass === 0 ? '0.2s' : `${PARADE_TIMING.rest}s`,
+  } as CSSProperties;
+
+  return (
+    <div className={reduced ? 'parade parade--still' : 'parade'}>
+      <div className={`parade__lane parade__lane--${v.kind === 'train' ? 'track' : 'road'}`}>
+        <button
+          key={run.pass}
+          type="button"
+          className={`vehicle vehicle--${v.kind}${tapped ? ' vehicle--paused' : ''}`}
+          style={style}
+          aria-label={v.name}
+          onClick={tap}
+          onAnimationEnd={reduced ? undefined : next}
+        >
+          {tapped && (
+            <span className="vehicle__bubble" aria-hidden="true">
+              {v.name}
+            </span>
+          )}
+          <img className="vehicle__image" src={imageUrl(v)} alt="" draggable={false} style={{ height: VEHICLE_DISPLAY_HEIGHT[v.kind] }} />
+        </button>
+      </div>
+      <p className="visually-hidden" aria-live="polite">
+        {tapped ? v.name : ''}
+      </p>
+      <p className="parade__credit">イラスト：いらすとや</p>
+    </div>
+  );
+}

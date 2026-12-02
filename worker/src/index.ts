@@ -1,0 +1,168 @@
+import {
+  ADVICE_LIMITS,
+  EXTRACT_LIMITS,
+  parseAdviceResponse,
+  parseExtractResponse,
+  validateAdviceRequest,
+  validateExtractRequest,
+  type RelayErrorCode,
+} from '../../contract/relay';
+import { readJsonBody } from './body';
+import { parseLimit, tryConsume, type Endpoint } from './dailyLimit';
+import type { Env } from './env';
+import { callGemini, UpstreamError, type FetchLike, type GeminiPart } from './gemini';
+import { allowedOrigin, corsHeaders, preflightHeaders } from './origin';
+import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA, extractSystemInstruction } from './prompts';
+
+/** 中継サーバーの時間切れ（フロントの時間切れ 15秒・60秒より少し短く） */
+export const GEMINI_TIMEOUT_MS = { advice: 12_000, extract: 55_000 } as const;
+
+const STATUS: Record<RelayErrorCode, number> = {
+  bad_request: 400,
+  forbidden_origin: 403,
+  not_found: 404,
+  method_not_allowed: 405,
+  too_large: 413,
+  daily_limit: 429,
+  upstream_error: 502,
+  internal: 500,
+};
+
+const MESSAGES: Record<RelayErrorCode, string> = {
+  bad_request: 'リクエストの形が正しくありません',
+  forbidden_origin: '許可されていないオリジンです',
+  not_found: '見つかりません',
+  method_not_allowed: 'POST だけ使えます',
+  too_large: '本文が大きすぎます',
+  daily_limit: '今日の上限に達しました',
+  upstream_error: 'AI の応答を得られませんでした',
+  internal: 'エラーが起きました',
+};
+
+class RelayError extends Error {
+  constructor(readonly code: RelayErrorCode) {
+    super(code);
+  }
+}
+
+export interface Deps {
+  fetch: FetchLike;
+  now: () => Date;
+  log: (line: string) => void;
+}
+
+const ROUTES: Record<string, Endpoint> = { '/v1/advice': 'advice', '/v1/extract': 'extract' };
+
+function json(status: number, body: unknown, headers: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
+}
+
+function errorResponse(code: RelayErrorCode, headers: Record<string, string>): Response {
+  return json(STATUS[code], { error: { code, message: MESSAGES[code] } }, headers);
+}
+
+/** リクエスト1件の処理。ログは回数・ステータスだけ（中身は出さない） */
+export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  const endpoint: Endpoint | undefined = ROUTES[path];
+  const origin = allowedOrigin(request, env);
+  const response = await route(request, env, deps, endpoint, origin);
+  deps.log(JSON.stringify({ endpoint: endpoint ?? 'unknown', method: request.method, status: response.status }));
+  return response;
+}
+
+async function route(request: Request, env: Env, deps: Deps, endpoint: Endpoint | undefined, origin: string | null): Promise<Response> {
+  // 許可されていないオリジン（Origin なしも）は CORS ヘッダーを付けずに 403
+  if (origin === null) return errorResponse('forbidden_origin', {});
+  if (request.method === 'OPTIONS') {
+    return endpoint === undefined ? errorResponse('not_found', corsHeaders(origin)) : new Response(null, { status: 204, headers: preflightHeaders(origin) });
+  }
+  const cors = corsHeaders(origin);
+  if (endpoint === undefined) return errorResponse('not_found', cors);
+  if (request.method !== 'POST') return errorResponse('method_not_allowed', { ...cors, Allow: 'POST, OPTIONS' });
+  try {
+    const result = endpoint === 'advice' ? await advice(request, env, deps) : await extract(request, env, deps);
+    return json(200, result, cors);
+  } catch (e) {
+    if (e instanceof RelayError) return errorResponse(e.code, cors);
+    if (e instanceof UpstreamError) return errorResponse('upstream_error', cors);
+    return errorResponse('internal', cors);
+  }
+}
+
+async function readBody(request: Request, maxBytes: number): Promise<unknown> {
+  const body = await readJsonBody(request, maxBytes);
+  if (!body.ok) throw new RelayError(body.reason);
+  return body.value;
+}
+
+async function consume(env: Env, endpoint: Endpoint, deps: Deps): Promise<void> {
+  const limit = parseLimit(endpoint === 'advice' ? env.DAILY_LIMIT_ADVICE : env.DAILY_LIMIT_EXTRACT);
+  if (!(await tryConsume(env.COUNTERS, endpoint, limit, deps.now()))) throw new RelayError('daily_limit');
+}
+
+function assertConfigured(env: Env): void {
+  if (typeof env.GEMINI_API_KEY !== 'string' || env.GEMINI_API_KEY.length === 0 || env.GEMINI_MODEL.length === 0) {
+    throw new RelayError('internal');
+  }
+}
+
+async function advice(request: Request, env: Env, deps: Deps) {
+  const req = validateAdviceRequest(await readBody(request, ADVICE_LIMITS.bodyMaxBytes));
+  if (req === null) throw new RelayError('bad_request');
+  assertConfigured(env);
+  await consume(env, 'advice', deps);
+  const raw = await callGemini(
+    {
+      apiKey: env.GEMINI_API_KEY,
+      model: env.GEMINI_MODEL,
+      systemInstruction: adviceSystemInstruction(req),
+      parts: [{ text: JSON.stringify(req) }],
+      responseSchema: adviceResponseSchema(req.template),
+      temperature: 0.3,
+      maxOutputTokens: 400,
+      timeoutMs: GEMINI_TIMEOUT_MS.advice,
+    },
+    deps.fetch,
+  );
+  const parsed = parseAdviceResponse(raw, req.template, req.entries.length);
+  if (parsed === null) throw new UpstreamError(200);
+  return parsed;
+}
+
+async function extract(request: Request, env: Env, deps: Deps) {
+  const req = validateExtractRequest(await readBody(request, EXTRACT_LIMITS.bodyMaxBytes));
+  if (req === null) throw new RelayError('bad_request');
+  assertConfigured(env);
+  await consume(env, 'extract', deps);
+  const parts: GeminiPart[] =
+    req.text !== null
+      ? [{ text: req.text }]
+      : (req.images ?? []).map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } }));
+  const raw = await callGemini(
+    {
+      apiKey: env.GEMINI_API_KEY,
+      model: env.GEMINI_MODEL,
+      systemInstruction: extractSystemInstruction(req),
+      parts,
+      responseSchema: EXTRACT_RESPONSE_SCHEMA,
+      temperature: 0,
+      maxOutputTokens: 32_768,
+      timeoutMs: GEMINI_TIMEOUT_MS.extract,
+    },
+    deps.fetch,
+  );
+  const parsed = parseExtractResponse(raw);
+  if (parsed === null) throw new UpstreamError(200);
+  return { ...parsed, title: parsed.title.trim().length > 0 ? parsed.title.trim() : req.title };
+}
+
+export default {
+  fetch(request: Request, env: Env): Promise<Response> {
+    return handle(request, env, {
+      fetch: (input, init) => fetch(input, init),
+      now: () => new Date(),
+      log: (line) => console.log(line),
+    });
+  },
+};

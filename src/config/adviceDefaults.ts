@@ -1,0 +1,21 @@
+/** 明日のアドバイスの設定値（design-advice.md 2.3） */
+
+/** 天気を取る地点（調布市・市役所付近。小数2桁に丸めて送る） */
+export const ADVICE_LOCATION = { latitude: 35.65, longitude: 139.54 } as const;
+
+/** 天気の取得先のタイムゾーン */
+export const WEATHER_TIMEZONE = 'Asia/Tokyo';
+
+/** 登園の時間帯（時。開始以上・終了未満） */
+export const MORNING_HOURS = { from: 7, to: 9 } as const;
+/** お迎えの時間帯 */
+export const EVENING_HOURS = { from: 16, to: 18 } as const;
+
+/** この時刻（時）より前は今日、以降は明日のアドバイス（Q-A7） */
+export const ADVICE_SWITCH_HOUR = 12;
+
+/** 作り直しの上限（リスト・対象日ごと。Q-A16） */
+export const ADVICE_REGENERATION_LIMIT = 3;
+
+/** アドバイスの保持日数 */
+export const ADVICE_RETENTION_DAYS = 14;

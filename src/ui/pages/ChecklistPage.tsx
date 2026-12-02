@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
+import { AdviceSheet } from '../components/AdviceSheet';
+import { TrainParade } from '../components/TrainParade';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
@@ -13,6 +15,7 @@ import { ReadyBanner } from '../components/ReadyBanner';
 import { checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
+import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
@@ -57,7 +60,15 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const leaveIfGone = useLeaveOnListNotFound();
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [adviceOpen, setAdviceOpen] = useState(false);
   const id = checklist.id;
+  // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない
+  const adviceSettings = useAdviceSettings();
+  const adviceEnabled = adviceSettings?.isAdviceEnabledFor(id) ?? false;
+  const adviceEnabledRef = useRef(adviceEnabled);
+  useEffect(() => {
+    adviceEnabledRef.current = adviceEnabled;
+  }, [adviceEnabled]);
   // タップしたときに画面に出ていたリスト（効果音の判定用。toggle を作り直さないよう ref で持つ）
   const shownRef = useRef(checklist);
   useEffect(() => {
@@ -75,6 +86,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           setError(null);
           const kind = checkFeedback(before, after, itemId);
           if (kind !== null) sound.player.play(kind);
+          // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
+          if (kind === 'ready' && adviceEnabledRef.current) setAdviceOpen(true);
         },
         (e: unknown) => {
           if (!leaveIfGone(e)) setError(errorMessage(e));
@@ -98,6 +111,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const total = checklist.items.length;
   const checkedCount = checklist.checkedCount();
   const ready = checklist.isReady();
+  // 準備OKでなくなったら（1つ外した・相手がリセットした）シートを閉じる
+  const sheetOpen = adviceOpen && ready && adviceEnabled;
   const lastChecked = checklist.lastChecked();
   const lastReset = shared ? checklist.lastReset() : null;
   const captionOf = (itemId: string): string | undefined => {
@@ -123,7 +138,16 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             「{duplicatedFrom}」を複製しました
           </p>
         )}
-        <ReadyBanner ready={ready} />
+        <ReadyBanner
+          ready={ready}
+          action={
+            adviceEnabled && (
+              <button type="button" className="button button--secondary ready-banner__action" onClick={() => setAdviceOpen(true)}>
+                アドバイス
+              </button>
+            )
+          }
+        />
         <section className="check-summary" aria-label="チェックの状況">
           <Progress checked={checkedCount} total={total} />
           <LastCheckedLabel
@@ -177,6 +201,15 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           編集
         </Link>
       </BottomActionBar>
+
+      {adviceEnabled && (
+        <AdviceSheet
+          open={sheetOpen}
+          onClose={() => setAdviceOpen(false)}
+          checklist={{ id, name: checklist.name }}
+          header={<TrainParade />}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmingReset}

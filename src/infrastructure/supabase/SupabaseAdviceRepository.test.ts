@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OfflineError, RemoteServiceError } from '../../application/errors';
+import { ADVICE_TEMPLATE } from '../../config/adviceTemplate';
+import { Advice, basisOf, RegenerationLimitError } from '../../domain/advice/Advice';
+import { AdviceSettings } from '../../domain/advice/AdviceSettings';
+import { AdviceTemplate } from '../../domain/advice/AdviceTemplate';
+import { context, entry } from '../../domain/advice/testHelpers';
+import { ChecklistNotFoundError } from '../../domain/checklist/errors';
+import { LocalDate } from '../../domain/shared/LocalDate';
+import { FakeAdviceRemoteApi } from '../../testing/FakeAdviceRemoteApi';
+import { RemoteCallError } from './errors';
+import { SupabaseAdviceRepository, SupabaseAdviceRowMapper, SupabaseAdviceSettingsRepository } from './SupabaseAdviceRepository';
+
+const template = AdviceTemplate.of(ADVICE_TEMPLATE);
+const d = LocalDate.of(2026, 12, 2);
+const quiet = { warn: vi.fn() };
+
+function advice(text = '雨の予報です。', checklistId = 'list-1'): Advice {
+  return Advice.create({
+    checklistId,
+    date: d,
+    template,
+    texts: { note: text },
+    source: 'gemini',
+    fallbackReason: null,
+    basis: basisOf(context({ entries: [entry('上履き')], notices: [entry('お知らせ')] }), [0]),
+    generatedAt: new Date('2026-12-01T12:00:00.000Z'),
+  });
+}
+
+function setup() {
+  const api = new FakeAdviceRemoteApi();
+  api.checklistIds.add('list-1');
+  const options = { logger: quiet, coalesceMs: 0, closeDelayMs: 0 };
+  return {
+    api,
+    repo: new SupabaseAdviceRepository(api, 'hh-1', options),
+    partner: new SupabaseAdviceRepository(api, 'hh-1', options),
+    settings: new SupabaseAdviceSettingsRepository(api, 'hh-1', options),
+    partnerSettings: new SupabaseAdviceSettingsRepository(api, 'hh-1', options),
+  };
+}
+
+describe('SupabaseAdviceRowMapper', () => {
+  it('行 ⇔ Advice の往復', () => {
+    const a = advice();
+    const row = { ...SupabaseAdviceRowMapper.toPayload(a), regeneration_count: 0 };
+    expect(row.date).toBe('2026-12-02');
+    expect(SupabaseAdviceRowMapper.fromRow(JSON.parse(JSON.stringify(row)))).toEqual(a);
+  });
+
+  it('設定の行 ⇔ AdviceSettings の往復', () => {
+    const s = AdviceSettings.defaults().update(
+      { audienceKeywords: ['さくら'], adviceTarget: 'selected', adviceChecklistIds: ['a'], noDayOffChecklistIds: ['b'], useAi: false },
+      'member-1',
+      new Date('2026-12-01T10:00:00.000Z'),
+    );
+    const row = { ...SupabaseAdviceRowMapper.settingsToPayload(s), updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
+  });
+});
+
+describe('SupabaseAdviceRepository（偽のサーバー。実際の Supabase には接続しない）', () => {
+  it('夫婦の2台で、先に保存した方のアドバイスがそろう', async () => {
+    const { repo, partner } = setup();
+    await repo.saveIfAbsent(advice('ママの端末'));
+    const second = await partner.saveIfAbsent(advice('パパの端末'));
+    expect(second.sections[0]?.text).toBe('ママの端末');
+    expect((await partner.find('list-1', d))?.sections[0]?.text).toBe('ママの端末');
+    expect(await repo.findByDate(d)).toHaveLength(1);
+  });
+
+  it('作り直しは回数を増やし、上限は RegenerationLimitError', async () => {
+    const { repo } = setup();
+    await repo.saveIfAbsent(advice());
+    for (let i = 1; i <= 3; i++) expect((await repo.replace(advice(`r${i}`), 3)).regenerationCount).toBe(i);
+    await expect(repo.replace(advice('r4'), 3)).rejects.toBeInstanceOf(RegenerationLimitError);
+  });
+
+  it('消されたリストへの保存は ChecklistNotFoundError', async () => {
+    const { repo } = setup();
+    await expect(repo.saveIfAbsent(advice('x', 'gone'))).rejects.toBeInstanceOf(ChecklistNotFoundError);
+  });
+
+  it('通信できなければ OfflineError、それ以外は RemoteServiceError', async () => {
+    const { api, repo } = setup();
+    api.offline = true;
+    await expect(repo.find('list-1', d)).rejects.toBeInstanceOf(OfflineError);
+    await expect(repo.saveIfAbsent(advice())).rejects.toBeInstanceOf(OfflineError);
+    api.offline = false;
+    vi.spyOn(api, 'fetchAdvicesByDate').mockRejectedValueOnce(new RemoteCallError('server', '42501', 'denied', 403));
+    await expect(repo.findByDate(d)).rejects.toBeInstanceOf(RemoteServiceError);
+  });
+
+  it('読めない行は読み飛ばす', async () => {
+    const { api, repo } = setup();
+    await repo.saveIfAbsent(advice());
+    api.advices.set('broken|2026-12-02', { ...[...api.advices.values()][0]!, checklist_id: 'broken', sections: 'x' });
+    expect(await repo.findByDate(d)).toHaveLength(1);
+  });
+
+  describe('通知', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('自分の保存・相手の変更・再接続で通知し、解除でチャンネルを閉じる', async () => {
+      const { api, repo } = setup();
+      const listener = vi.fn();
+      const off = repo.subscribe(listener);
+      await repo.saveIfAbsent(advice());
+      expect(listener).toHaveBeenCalledTimes(1);
+      api.emit('advice');
+      await vi.runAllTimersAsync();
+      expect(listener).toHaveBeenCalledTimes(2);
+      api.emit('advice', 'disconnected');
+      api.emit('advice', 'subscribed');
+      await vi.runAllTimersAsync();
+      expect(listener).toHaveBeenCalledTimes(3);
+      off();
+      expect(api.channels).toHaveLength(0);
+    });
+  });
+});
+
+describe('SupabaseAdviceSettingsRepository', () => {
+  it('保存されていなければ既定、夫婦で同じ設定', async () => {
+    const { settings, partnerSettings } = setup();
+    expect(await settings.load()).toEqual(AdviceSettings.defaults());
+    await settings.save(AdviceSettings.defaults().update({ audienceKeywords: ['さくら'] }, 'member-1', new Date()));
+    const read = await partnerSettings.load();
+    expect(read.audience.words).toEqual(['さくら']);
+    expect(read.updatedBy).toBe('member-1');
+  });
+
+  it('通信できなければ最後に読んだ設定、一度も読めていなければ OfflineError', async () => {
+    const { api, settings, partnerSettings } = setup();
+    await settings.load();
+    api.offline = true;
+    expect(await settings.load()).toEqual(AdviceSettings.defaults());
+    await expect(partnerSettings.load()).rejects.toBeInstanceOf(OfflineError);
+    await expect(settings.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(OfflineError);
+  });
+});

@@ -1,0 +1,212 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AdviceRequestPayload } from '../../contract/relay';
+import { counterKey } from './dailyLimit';
+import { handle, type Deps } from './index';
+import { FakeCounterStore, geminiResponse, ORIGIN, SECRET, testEnv } from './testing';
+
+const NOW = new Date('2026-12-02T03:00:00Z');
+
+const adviceBody = (): AdviceRequestPayload => ({
+  date: '2026-12-03',
+  weekday: '木',
+  dayLabel: 'tomorrow',
+  listName: '保育園',
+  isDayOff: false,
+  template: [{ id: 'note', label: 'ひとこと', instruction: '短く', maxLength: 100 }],
+  audienceKeywords: [],
+  weather: {
+    summary: '晴れ',
+    tempMax: 12,
+    tempMin: 4,
+    precipitationSum: 0,
+    precipitationProbabilityMax: 10,
+    windSpeedMax: 3,
+    morning: null,
+    evening: null,
+  },
+  entries: [{ heading: '', targets: [], content: '上履きを持ち帰ります', sourceTitle: '園だより' }],
+  notices: [],
+});
+
+function setup(responses: Array<Response | Error> = []) {
+  const env = testEnv();
+  const logs: string[] = [];
+  const fetch = vi.fn(async () => {
+    const r = responses.shift();
+    if (r === undefined) throw new Error('unexpected fetch');
+    if (r instanceof Error) throw r;
+    return r;
+  });
+  const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l) };
+  return { env, deps, fetch, logs, counters: env.COUNTERS as FakeCounterStore };
+}
+
+function request(path: string, init: { method?: string; origin?: string | null; body?: unknown; contentType?: string } = {}) {
+  const headers: Record<string, string> = { 'Content-Type': init.contentType ?? 'application/json' };
+  if (init.origin !== null) headers.Origin = init.origin ?? ORIGIN;
+  const method = init.method ?? 'POST';
+  const body = method === 'POST' || method === 'PUT' ? JSON.stringify(init.body ?? {}) : undefined;
+  return new Request(`https://relay.test${path}`, { method, headers, body });
+}
+
+async function errorCode(res: Response): Promise<string> {
+  return ((await res.json()) as { error: { code: string } }).error.code;
+}
+
+describe('オリジンと CORS', () => {
+  it('許可されていないオリジン・Origin なしは 403 で CORS ヘッダーを返さない', async () => {
+    const { env, deps, fetch } = setup();
+    for (const origin of ['https://evil.example', null, 'https://example.github.io.evil.example']) {
+      const res = await handle(request('/v1/advice', { origin, body: adviceBody() }), env, deps);
+      expect(res.status).toBe(403);
+      expect(await errorCode(res)).toBe('forbidden_origin');
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('許可オリジンのプリフライトには CORS ヘッダーを返す', async () => {
+    const { env, deps } = setup();
+    const res = await handle(request('/v1/extract', { method: 'OPTIONS', origin: 'http://localhost:5173' }), env, deps);
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
+    expect(res.headers.get('Access-Control-Allow-Methods')).toBe('POST');
+    expect(res.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+    expect(res.headers.get('Access-Control-Max-Age')).toBe('86400');
+    expect(res.headers.get('Vary')).toBe('Origin');
+  });
+
+  it('知らないパスは 404、POST 以外は 405', async () => {
+    const { env, deps } = setup();
+    expect((await handle(request('/v1/other'), env, deps)).status).toBe(404);
+    const res = await handle(request('/v1/advice', { method: 'GET' }), env, deps);
+    expect(res.status).toBe(405);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
+  });
+});
+
+describe('POST /v1/advice', () => {
+  it('Gemini の応答を検証して返し、回数を1つ使う', async () => {
+    const { env, deps, fetch, counters } = setup([geminiResponse({ sections: { note: '  朝は冷えます。上履きを持ち帰る日です  ' }, relatedEntries: [0, 0, 5] })]);
+    const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
+    expect(await res.json()).toEqual({ sections: { note: '朝は冷えます。上履きを持ち帰る日です' }, relatedEntries: [0] });
+    expect(counters.values.get(counterKey('advice', NOW))).toBe('1');
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.generationConfig.responseSchema.properties.sections.required).toEqual(['note']);
+    expect(body.generationConfig.temperature).toBe(0.3);
+    expect(body.generationConfig.maxOutputTokens).toBe(400);
+    expect(JSON.parse(body.contents[0].parts[0].text)).toEqual(adviceBody());
+  });
+
+  it('本文の形が違えば 400（回数を使わず Gemini も呼ばない）', async () => {
+    const { env, deps, fetch, counters } = setup();
+    const res = await handle(request('/v1/advice', { body: { ...adviceBody(), template: [] } }), env, deps);
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe('bad_request');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(counters.values.size).toBe(0);
+  });
+
+  it('本文が 96KB を超えたら 413', async () => {
+    const { env, deps } = setup();
+    const res = await handle(request('/v1/advice', { body: { ...adviceBody(), pad: 'a'.repeat(97 * 1024) } }), env, deps);
+    expect(res.status).toBe(413);
+    expect(await errorCode(res)).toBe('too_large');
+  });
+
+  it('1日の上限に達したら 429', async () => {
+    const { env, deps, counters, fetch } = setup();
+    counters.values.set(counterKey('advice', NOW), '3');
+    const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+    expect(res.status).toBe(429);
+    expect(await errorCode(res)).toBe('daily_limit');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['欄が足りない', { sections: {}, relatedEntries: [] }],
+    ['長すぎる', { sections: { note: 'あ'.repeat(101) }, relatedEntries: [] }],
+    ['改行を含む', { sections: { note: '一行目\n二行目' }, relatedEntries: [] }],
+  ])('Gemini の応答が不正（%s）なら 502', async (_, value) => {
+    const { env, deps } = setup([geminiResponse(value)]);
+    const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+    expect(res.status).toBe(502);
+    expect(await errorCode(res)).toBe('upstream_error');
+  });
+
+  it('Gemini のエラーは 502 で、エラー本文・API キーを応答とログに出さない', async () => {
+    const leak = `API key ${SECRET} not valid`;
+    const { env, deps, logs } = setup([new Response(JSON.stringify({ error: { message: leak } }), { status: 400 })]);
+    const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain('not valid');
+    expect(logs.join('\n')).not.toContain(SECRET);
+  });
+
+  it('API キーが未設定なら 500（Gemini を呼ばない）', async () => {
+    const { deps, fetch } = setup();
+    const res = await handle(request('/v1/advice', { body: adviceBody() }), testEnv({ GEMINI_API_KEY: '' }), deps);
+    expect(res.status).toBe(500);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('ログは端点・メソッド・ステータスだけで、中身を出さない', async () => {
+    const { env, deps, logs } = setup([geminiResponse({ sections: { note: '上履きを持ち帰る日です' }, relatedEntries: [0] })]);
+    await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+    expect(logs).toEqual([JSON.stringify({ endpoint: 'advice', method: 'POST', status: 200 })]);
+  });
+});
+
+describe('POST /v1/extract', () => {
+  const textBody = { title: '12月の園だより', period: { from: '2026-12', to: '2026-12' }, text: '12/2 上履きを持ち帰ります', images: null };
+
+  it('文字を送って読み取り結果を返す。題名が空なら入力の題名', async () => {
+    const extracted = { title: '', entries: [{ month: 12, day: 2, heading: '', targets: ['幼児'], content: '上履きを持ち帰ります' }], notes: null };
+    const { env, deps, fetch } = setup([geminiResponse(extracted)]);
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ...extracted, title: '12月の園だより' });
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.contents[0].parts).toEqual([{ text: textBody.text }]);
+    expect(body.systemInstruction.parts[0].text).toContain('12月の園だより、対象期間 2026年12月〜2026年12月');
+  });
+
+  it('画像は inline_data で送る', async () => {
+    const { env, deps, fetch } = setup([geminiResponse({ title: '献立表', entries: [], notes: '読めない部分があります' })]);
+    const images = [
+      { mimeType: 'image/jpeg', data: 'QUJD' },
+      { mimeType: 'image/png', data: 'REVG' },
+    ];
+    const res = await handle(request('/v1/extract', { body: { ...textBody, text: null, images } }), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ title: '献立表', entries: [], notes: '読めない部分があります' });
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.contents[0].parts).toEqual([
+      { inline_data: { mime_type: 'image/jpeg', data: 'QUJD' } },
+      { inline_data: { mime_type: 'image/png', data: 'REVG' } },
+    ]);
+  });
+
+  it('上限は端点ごと（読み取りは2回まで）', async () => {
+    const ok = () => geminiResponse({ title: 't', entries: [], notes: null });
+    const { env, deps } = setup([ok(), ok()]);
+    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(200);
+    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(200);
+    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(429);
+  });
+
+  it('文字と画像の両方・Content-Type が JSON でないものは 400', async () => {
+    const { env, deps } = setup();
+    expect((await handle(request('/v1/extract', { body: { ...textBody, images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] } }), env, deps)).status).toBe(400);
+    expect((await handle(request('/v1/extract', { body: textBody, contentType: 'text/plain' }), env, deps)).status).toBe(400);
+  });
+
+  it('Gemini の応答の形が違えば 502', async () => {
+    const { env, deps } = setup([geminiResponse({ title: 'x' })]);
+    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(502);
+  });
+});

@@ -1,0 +1,21 @@
+# 中継サーバー（docs/design-advice.md 3章、設定手順は docs/worker-setup.md）
+# Gemini の API キーはここに書かない。`npx wrangler secret put GEMINI_API_KEY` で登録する
+name = "mochimono-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+# https://mochimono-relay.<アカウント>.workers.dev で公開する（アプリはこの URL を VITE_ADVICE_RELAY_URL に使う）
+workers_dev = true
+# ブランチごとの試しの URL は作らない
+preview_urls = false
+
+[vars]
+# 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
+ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
+GEMINI_MODEL = "gemini-2.5-flash"
+DAILY_LIMIT_ADVICE = "50"
+DAILY_LIMIT_EXTRACT = "30"
+
+[[kv_namespaces]]
+binding = "COUNTERS"
+# KV 名前空間 mochimono-relay-counters の id（秘密の値ではない）
+id = "65d3146f9b6b4ad8bd30dc9fbf8ad561"

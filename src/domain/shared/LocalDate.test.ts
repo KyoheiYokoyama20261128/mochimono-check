@@ -54,4 +54,27 @@ describe('LocalDate', () => {
     expect(LocalDate.of(2026, 11, 28).equals(LocalDate.of(2026, 11, 28))).toBe(true);
     expect(LocalDate.of(2026, 11, 28).equals(LocalDate.of(2025, 11, 28))).toBe(false);
   });
+
+  it('parse は YYYY-MM-DD を読み、形式違い・存在しない日付を拒否する', () => {
+    expect(LocalDate.parse('2026-12-02').equals(LocalDate.of(2026, 12, 2))).toBe(true);
+    expect(() => LocalDate.parse('2026-2-3')).toThrow(RangeError);
+    expect(() => LocalDate.parse('2026-02-30')).toThrow(RangeError);
+  });
+
+  it('plusDays は月・年をまたぐ', () => {
+    expect(LocalDate.of(2026, 12, 31).plusDays(1).toString()).toBe('2027-01-01');
+    expect(LocalDate.of(2028, 3, 1).plusDays(-1).toString()).toBe('2028-02-29');
+  });
+
+  it('dayOfWeek・isWeekend', () => {
+    expect(LocalDate.of(2026, 12, 2).dayOfWeek()).toBe(3); // 水曜
+    expect(LocalDate.of(2026, 12, 5).isWeekend()).toBe(true); // 土曜
+    expect(LocalDate.of(2026, 12, 6).isWeekend()).toBe(true); // 日曜
+    expect(LocalDate.of(2026, 12, 7).isWeekend()).toBe(false);
+  });
+
+  it('compareTo は前後を返す', () => {
+    expect(LocalDate.of(2026, 1, 1).compareTo(LocalDate.of(2026, 1, 2))).toBeLessThan(0);
+    expect(LocalDate.of(2026, 1, 2).compareTo(LocalDate.of(2026, 1, 2))).toBe(0);
+  });
 });

@@ -1,0 +1,49 @@
+import { useId, type ReactNode } from 'react';
+import type { AdviceChecklistRef } from '../../application/advice/AdviceService';
+import { adviceHeading } from '../format/adviceFormat';
+import { useAdvice } from '../hooks/useAdvice';
+import { useServices } from '../ServiceContext';
+import { AdvicePanel } from './AdvicePanel';
+import { Modal } from './Modal';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  checklist: AdviceChecklistRef;
+  /** シートの上部に出すもの（電車パレード） */
+  header?: ReactNode;
+}
+
+/**
+ * 準備OKになったときに開くシート（design-advice.md 5.2）。<dialog> の下から出るシート。
+ * チェック画面には領域を足さないので、持ち物の行は動かない
+ */
+export function AdviceSheet({ open, onClose, checklist, header }: Props) {
+  const titleId = useId();
+  const { advice } = useServices();
+  const state = useAdvice(checklist, open);
+  // 結果が届いたらその対象日（開いている間に12時をまたいでも、表示中のアドバイスの日付に合わせる）
+  const target =
+    state.status === 'done' && state.result.status !== 'disabled' ? state.result : advice.advice.target();
+  const dayOff = state.status === 'done' && state.result.status === 'ready' && state.result.advice.basis.isDayOff;
+
+  return (
+    <Modal open={open} onClose={onClose} variant="sheet" labelledBy={titleId}>
+      <div className="advice-sheet">
+        <div className="advice-sheet__grip" aria-hidden="true" />
+        <button type="button" className="advice-sheet__close" aria-label="閉じる" onClick={onClose}>
+          ×
+        </button>
+        {header}
+        <h2 id={titleId} className="advice-sheet__title">
+          {adviceHeading(target.date, target.dayLabel)}
+          {dayOff && <span className="advice-sheet__badge">お休みの日</span>}
+        </h2>
+        <AdvicePanel state={state} />
+        <button type="button" className="button button--primary button--block advice-sheet__done" onClick={onClose}>
+          閉じる
+        </button>
+      </div>
+    </Modal>
+  );
+}

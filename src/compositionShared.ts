@@ -25,6 +25,11 @@ import { SupabaseChecklistRemoteApi } from './infrastructure/supabase/SupabaseCh
 import { SupabaseChecklistRepository } from './infrastructure/supabase/SupabaseChecklistRepository';
 import { createSupabaseClient } from './infrastructure/supabase/supabaseClient';
 import { SupabaseHouseholdGateway } from './infrastructure/supabase/SupabaseHouseholdGateway';
+import { SupabaseAdviceRemoteApi } from './infrastructure/supabase/AdviceRemoteApi';
+import { SupabaseAdviceRepository, SupabaseAdviceSettingsRepository } from './infrastructure/supabase/SupabaseAdviceRepository';
+import { SupabaseInfoRemoteApi } from './infrastructure/supabase/InfoRemoteApi';
+import { SupabaseInfoRepository } from './infrastructure/supabase/SupabaseInfoRepository';
+import { createAdviceServices } from './compositionAdvice';
 import { SystemClock } from './infrastructure/SystemClock';
 import { BrowserTextShareGateway } from './infrastructure/TextShareGateway';
 import { UuidGenerator } from './infrastructure/UuidGenerator';
@@ -44,6 +49,8 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const ids = options.ids ?? new UuidGenerator();
   const client = createSupabaseClient(options.supabase);
   const api = new SupabaseChecklistRemoteApi(client);
+  const adviceApi = new SupabaseAdviceRemoteApi(client);
+  const infoApi = new SupabaseInfoRemoteApi(client);
   const auth = new AuthService(new SupabaseAuthGateway(client.auth));
   const household = new HouseholdService(
     new SupabaseHouseholdGateway(client),
@@ -69,18 +76,23 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
     createHouseholdServices(membership: Membership): Services {
       const repository = new SupabaseChecklistRepository(api, membership.householdId, { lifecycle });
       const serial = new SerialExecutor();
+      const member = new FixedCurrentMemberProvider(membership.member.id);
       return {
-        checklistService: new ChecklistService(
-          repository,
-          clock,
-          ids,
-          serial,
-          new FixedCurrentMemberProvider(membership.member.id),
-        ),
+        checklistService: new ChecklistService(repository, clock, ids, serial, member),
         backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
         clock,
         backupFiles,
         sound,
+        // 登録情報・設定・アドバイスは世帯で共有（design-advice.md 2.6）
+        advice: createAdviceServices({
+          repository: new SupabaseAdviceRepository(adviceApi, membership.householdId, { lifecycle }),
+          settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, membership.householdId, { lifecycle }),
+          infoRepository: new SupabaseInfoRepository(infoApi, membership.householdId, { lifecycle }),
+          clock,
+          ids,
+          member,
+          weather: options.weather,
+        }),
         shared: { membership, household, auth, session, connection, share },
       };
     },
