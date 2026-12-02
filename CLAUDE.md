@@ -6,14 +6,14 @@
 - 子どもの保育園などの持ち物チェックリスト Web アプリ（PWA）
 - iPhone Safari の「ホーム画面に追加」で使う。公開先は GitHub Pages（`base: '/mochimono-check/'`）
 - 第1段階: データは localStorage（実装済み）。第2段階: 夫婦で共有、Supabase に保存（詳細設計は `docs/design.md` 9章、設定手順は `docs/supabase-setup.md`）
-- 追加機能（設計済み・未実装）: 園の資料（献立表・おたより・年間予定の PDF）の登録、準備OK後の「明日のアドバイス」（天気＋予定＋給食）、電車パレード。設計は `docs/design-advice.md`
+- 追加機能（設計済み・未実装）: 情報の登録（おたより・年間行事予定・献立表など種類を問わない資料。PDF・写真・テキスト・手入力）、準備OK後の「明日のアドバイス」（天気＋登録した情報）、電車パレード。設計は `docs/design-advice.md`
 
 ## 技術スタック
 - TypeScript（strict）+ Vite + React
 - テスト: Vitest（`TZ=Asia/Tokyo` 固定）
 - ルーティング: HashRouter（GitHub Pages 対策）
 - PWA: vite-plugin-pwa
-- PDF: pdfjs-dist（取り込み画面でだけ動的 import）
+- PDF: pdfjs-dist（登録画面でだけ動的 import）
 - 天気: Open-Meteo（JMA モデル、API キー不要、フロントから直接）
 - AI: Gemini（無料枠）を Cloudflare Workers の中継サーバー（`worker/`）経由で呼ぶ
 - 状態管理ライブラリは使わない（Context + フック + リポジトリの購読）
@@ -38,7 +38,7 @@
 - `src/infrastructure/` リポジトリ実装（LocalStorage / InMemory / 将来 Supabase）、DTO・Mapper、`SystemClock` など
 - `src/ui/` React コンポーネント。**ビジネスロジックを持たせない**。サービスを呼び、ドメインの問い合わせメソッド（`isItemChecked`, `isReady`, `lastCheckedAt` 等）で表示を決める
 - `src/composition.ts` で依存を組み立てる。リポジトリ実装の差し替えはここだけで行う
-- 追加機能の置き場所（design-advice.md 1章）: `domain/school/`（予定・献立・クラスの絞り込み・献立表の解析）、`domain/weather/`、`domain/advice/`（`WeatherAdvisor` インターフェース・`RuleBasedAdvisor`・`AdviceContext`）、`domain/privacy/NameMasker`、`application/advice/`・`application/school/`、`infrastructure/weather|pdf|relay/`、`src/config/`（車両データ・地点などの定数）、`contract/relay.ts`（中継サーバーとの型。フロントと worker で共用）、`worker/`（Cloudflare Workers）
+- 追加機能の置き場所（design-advice.md 1章）: `domain/info/`（登録情報の資料・項目・クラスの絞り込み）、`domain/weather/`、`domain/advice/`（`WeatherAdvisor` インターフェース・`RuleBasedAdvisor`・`AdviceContext`）、`application/advice/`・`application/info/`、`infrastructure/weather|pdf|image|relay/`、`src/config/`（車両データ・地点などの定数）、`contract/relay.ts`（中継サーバーとの型。フロントと worker で共用）、`worker/`（Cloudflare Workers）
 
 ## 重要な設計ルール
 - **日付による自動リセットはしない**。最終チェック日時を表示し、利用者がリセットボタンを押したときだけチェックを外す
@@ -57,26 +57,26 @@
 - ビルド時に `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` が無ければローカルモード（第1段階と同じ動き）を保つ。テストは実際の Supabase に接続しない（偽物のゲートウェイを使う）
 - `supabase/migrations/` の適用済みファイルは書き換えず、変更は新しいファイルで足す。テーブルには必ず RLS を付け、pgTAP（`supabase/tests/`）でテストする
 
-## 追加機能（明日のアドバイス・園の資料・電車パレード）のルール
+## 追加機能（明日のアドバイス・登録情報・電車パレード）のルール
 詳細は `docs/design-advice.md`。
-- 園の資料（献立・予定）・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `school_documents` / `school_menus` / `school_events` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_school_document` / `delete_school_document` / `save_advice_settings` / `save_daily_advice`）
-- ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:school:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF 本体・画像はどちらのモードでも保存しない
-- 資料は資料単位で保存・削除する（同じ世帯・種類・期間は1件で置き換え、後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
-- アドバイスは世帯で1日1件。`saveIfAbsent` で先に保存された方を使う
-- 献立表は pdf.js の文字抽出＋ルール（`menuTableParser`）で読む。**AI は使わない**
-- おたより・年間予定はページ画像を中継サーバー経由で Gemini に読ませる。年は AI に決めさせず、利用者が選んだ月・年度から決める
-- 取り込み結果は必ず確認画面で一覧表示・修正してから保存する（読み取り結果を直接保存しない）。同じ種類・期間の資料は置き換え（確認ダイアログ）
-- 予定の絞り込み（`ClassProfile.isTargetOf`）: 対象が空なら表示。対象にクラス名・区分（乳児/幼児）・「各クラス」・「全体」のどれかが含まれれば表示。日付のない予定は「今月のお知らせ」
-- アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールだけ
-- アドバイスは**日付ごとに1回だけ**生成して保存し（共有モードは世帯で1件）、再表示では保存済みを使う。元になった天気・予定・給食の写し（`basis`）も保存して小さく表示する
-- **外部（Gemini）に送る内容は `AdviceContext.toExternalPayload(masker)` だけが作る**。天気・予定（種類と内容）・給食だけで、名前リストの語は「〇〇」に置き換える。送る項目を変えたらテストと設計書を同時に直す
-- 名前リスト・クラスは設定（共有モードは世帯の設定＝Supabase、ローカルモードは localStorage）にだけ置き、コード・Git リポジトリに書かない。地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値
+- 登録する資料の種類を固定しない。どんな資料も「資料（`InfoSource`：題名・登録の方法・対象期間）1件＋項目（`InfoEntry`：日付・種類・ラベル・対象・内容）n件」で保存する。おたより・年間予定・献立表ごとの型やテーブルは作らない
+- 項目の種類は `event`（行事）/ `belonging`（持ち物）/ `submission`（提出物）/ `meal`（食事）/ `other` の5つ。細かい区別（給食・おやつ等）は自由入力の `label`。アドバイスのルールは種類と日付だけで判断する。種類を足すときはルールと設計書を同時に直す
+- 登録の方法は PDF・写真・テキスト・手入力。読み取りは中継サーバー経由の Gemini（文字のある PDF は文字を、無ければページ画像を送る）。手入力は AI を使わない。年は AI に決めさせず、資料の対象期間から決める（`YearMonthRange.resolveDate`）
+- 読み取り結果は必ず確認画面で一覧表示・修正してから保存する（読み取り結果を直接保存しない）。既存の資料の置き換えは「差し替え」で明示的に行う（自動で置き換えない）
+- 登録情報・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `info_sources` / `info_entries` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_info_source` / `delete_info_source` / `save_advice_settings` / `save_daily_advice`）
+- ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:info:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF・画像のファイル本体はどちらのモードでも保存しない
+- 資料は資料単位で保存・削除する（後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
+- 予定の絞り込み（`ClassProfile.isTargetOf`）: 対象が空なら表示。対象にクラス名・区分（乳児/幼児）・「各クラス」・「全体」のどれかが含まれれば表示。日付のない項目は「今月のお知らせ」
+- アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
+- アドバイスは**日付ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。元になった天気・項目の写し（`basis`）も保存して小さく表示する
+- 登録した情報はすべて Gemini に渡してよい（名前の置き換えはしない）。ただし外部に送る形は `AdviceContext.toExternalPayload()` の1か所で作る（ID・作成者・日時は送らない）。送る項目を変えたらテストと設計書を同時に直す
+- 地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値
 - 「明日」は端末ローカルの日付の翌日（`adviceTargetDate(now)`）。`now` は注入する
 - 天気の画面には必ず出典「天気データ：Open-Meteo」（CC BY 4.0）を表示する
-- 中継サーバー: Gemini の API キーは Workers のシークレットだけ（フロント・リポジトリ・ログに絶対に書かない）。許可オリジン以外は 403、1日の呼び出し上限（KV）、本文サイズ・ページ数の上限。リクエスト・応答の中身はログに出さない
+- 中継サーバー: Gemini の API キーは Workers のシークレットだけ（フロント・リポジトリ・ログに絶対に書かない）。許可オリジン以外は 403、1日の呼び出し上限（KV）、本文サイズ・枚数・文字数の上限。リクエスト・応答の中身はログに出さない
 - 電車パレード: 車両データ（名前・画像パス・色）は `src/config/vehicles.ts`、画像は `public/vehicles/`。仮の画像はラインカラーだけの単純な SVG。**会社のロゴ・マーク・実在の写真は使わない**。`prefers-reduced-motion` ではアニメーションを止める
-- 実物の PDF・そこから作った期待値は `tests/fixtures/` に置き、**コミットしない**（.gitignore 済み）。使うテストはファイルが無ければ `skipIf` でスキップする
-- テストで Open-Meteo・中継サーバー・Gemini に実際に接続しない（`fetch` や Gateway を偽物に差し替える）
+- 実物の資料（PDF・写真）・そこから作った期待値は `tests/fixtures/` に置き、**コミットしない**（.gitignore 済み）。使うテストはファイルが無ければ `skipIf` でスキップする
+- テストで Open-Meteo・中継サーバー・Gemini・Supabase に実際に接続しない（`fetch` や Gateway を偽物に差し替える）
 
 ## テスト方針
 - ドメイン層のロジックには**必ずテストを書く**（新しいルール・メソッドを追加したら同時にテストも追加）
@@ -98,4 +98,4 @@
 - `docs/design.md` 7章「実装の順番」に沿って、小さく動く単位でコミットする
 - 設計と食い違う変更をするときは、先に `docs/design.md` を更新する
 - 未確定事項は `docs/design.md` 8.2「迷った点・確認したい点」を参照し、勝手に決めずに確認する
-- 追加機能は `docs/design-advice.md` 7章の順番（ルール判定 → 天気 → パレード → 献立 → おたより・年間予定 → Gemini）で進める。未確定事項は同 8.2（Q-A1〜）。特に Q-A10（Gemini 無料枠と画像の個人情報）は、おたよりの読み取りを実装する前に回答をもらう
+- 追加機能は `docs/design-advice.md` 7章の順番（ルール判定 → 天気 → パレード → 登録情報（手入力・管理画面） → 資料の読み取り → Gemini のアドバイス）で進める。未確定事項は同 8.2（Q-A2〜）

@@ -6,5 +6,5 @@ dev-dist
 coverage
 .env*.local
 
-# 実物の PDF（献立表・おたより・年間予定）と、そこから作った期待値。個人・園の情報を含むのでコミットしない（docs/design-advice.md 6.4）
+# 実物の資料（PDF・写真）と、そこから作った期待値。個人・園の情報を含むのでコミットしない（docs/design-advice.md 6.4）
 tests/fixtures/
