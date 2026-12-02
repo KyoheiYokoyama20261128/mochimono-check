@@ -40,6 +40,35 @@ export class LocalDate {
     return new LocalDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
   }
 
+  /** "YYYY-MM-DD" から作る。形式が違う・存在しない日付なら RangeError */
+  static parse(text: string): LocalDate {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if (!m) throw new RangeError(`Invalid date: ${text}`);
+    return LocalDate.of(Number(m[1]), Number(m[2]), Number(m[3]));
+  }
+
+  /** n 日後（負なら前）の日付 */
+  plusDays(n: number): LocalDate {
+    const d = new Date(this.epochDay() + n * MS_PER_DAY);
+    return new LocalDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+
+  /** 曜日（0=日曜〜6=土曜） */
+  dayOfWeek(): number {
+    return new Date(this.epochDay()).getUTCDay();
+  }
+
+  /** 土曜か日曜 */
+  isWeekend(): boolean {
+    const w = this.dayOfWeek();
+    return w === 0 || w === 6;
+  }
+
+  /** 比較（this が前なら負、同じなら 0、後なら正） */
+  compareTo(other: LocalDate): number {
+    return this.epochDay() - other.epochDay();
+  }
+
   equals(other: LocalDate): boolean {
     return this.year === other.year && this.month === other.month && this.day === other.day;
   }

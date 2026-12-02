@@ -52,7 +52,7 @@ const config = {
   ],
   test: {
     env: { TZ: 'Asia/Tokyo' },
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'contract/**/*.test.ts'],
   },
 } satisfies UserConfig;
 
