@@ -26,11 +26,27 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'keio-bus', name: '京王バス', kind: 'bus', image: 'vehicles/keio-bus.png', color: '#2B3A8A' },
 ];
 
-/** 走り方（秒）。段ごとに1両ずつ、右端の外から左端の外まで。1周の長さは両方の段で同じ */
+/** 走り方（秒）。1台ずつ、右端の外から左端の外まで。走り終えたら rest 秒あけて次の1台 */
 export const PARADE_TIMING = {
-  cycle: 12,
-  train: { run: 4, gap: 1.5 },
-  bus: { run: 5, gap: 6 },
+  train: { run: 4 },
+  bus: { run: 5 },
+  rest: 1.5,
   /** タップで名前を出す時間（ミリ秒） */
   bubbleMs: 2000,
 } as const;
+
+/**
+ * 次に走る1台をランダムに選ぶ（電車・バスの全車両から。同じ車両は2回続けない）。
+ * random は 0 以上 1 未満を返す関数（テストでは固定の値を渡す）
+ */
+export function pickNextVehicle(
+  vehicles: readonly VehicleConfig[],
+  previousId: string | null,
+  random: () => number = Math.random,
+): VehicleConfig {
+  const candidates = vehicles.length > 1 ? vehicles.filter((v) => v.id !== previousId) : vehicles;
+  const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
+  const picked = candidates[index];
+  if (picked === undefined) throw new Error('車両がありません');
+  return picked;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PARADE_TIMING, VEHICLES } from './vehicles';
+import { pickNextVehicle, VEHICLES } from './vehicles';
 
 // public/vehicles/ にある画像（ファイル名だけを見る。読み込みはしない）
 const images = new Set(Object.keys(import.meta.glob('/public/vehicles/*.png')));
@@ -14,10 +14,18 @@ describe('VEHICLES', () => {
     }
   });
 
-  it('各段の車両は1周のあいだに走り終える', () => {
-    const trains = VEHICLES.filter((v) => v.kind === 'train').length;
-    const buses = VEHICLES.filter((v) => v.kind === 'bus').length;
-    expect(trains * PARADE_TIMING.train.gap).toBeLessThanOrEqual(PARADE_TIMING.cycle);
-    expect(buses * PARADE_TIMING.bus.gap).toBeLessThanOrEqual(PARADE_TIMING.cycle);
+  it('次の1台は電車・バスの全車両から選び、同じ車両を2回続けない', () => {
+    expect(pickNextVehicle(VEHICLES, null, () => 0).id).toBe('odakyu-line');
+    expect(pickNextVehicle(VEHICLES, null, () => 0.9999).id).toBe('keio-bus');
+    expect(pickNextVehicle(VEHICLES, 'odakyu-line', () => 0).id).toBe('keio-line');
+    // 乱数をずらすと全車両が選ばれ得る
+    const seen = new Set(VEHICLES.map((_, i) => pickNextVehicle(VEHICLES, null, () => i / VEHICLES.length).id));
+    expect(seen.size).toBe(VEHICLES.length);
+    for (let i = 0; i < 50; i += 1) expect(pickNextVehicle(VEHICLES, 'keio-bus').id).not.toBe('keio-bus');
+  });
+
+  it('1台しかなければその車両', () => {
+    const one = VEHICLES.slice(0, 1);
+    expect(pickNextVehicle(one, one[0]!.id, () => 0.5).id).toBe(one[0]!.id);
   });
 });

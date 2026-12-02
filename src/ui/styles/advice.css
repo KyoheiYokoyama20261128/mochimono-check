@@ -306,20 +306,15 @@
   border: 0;
   background: transparent;
   cursor: pointer;
-  animation-duration: 12s;
-  animation-iteration-count: infinite;
+  animation-name: parade-run;
+  animation-iteration-count: 1;
   animation-timing-function: linear;
   animation-fill-mode: backwards;
   will-change: transform;
 }
 
-.vehicle--train {
-  animation-name: parade-train;
-}
-
 .vehicle--bus {
   bottom: 4px;
-  animation-name: parade-bus;
 }
 
 .vehicle--paused {
@@ -353,27 +348,12 @@
   text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
 }
 
-/* 1周 12秒のうち、電車は 4秒・バスは 5秒で右端の外から左端の外へ（src/config/vehicles.ts の PARADE_TIMING） */
-@keyframes parade-train {
-  0% {
+/* 右端の外から左端の外へ（長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
+@keyframes parade-run {
+  from {
     transform: translateX(0);
   }
-  33.333% {
-    transform: translateX(calc(-100cqw - 100%));
-  }
-  100% {
-    transform: translateX(calc(-100cqw - 100%));
-  }
-}
-
-@keyframes parade-bus {
-  0% {
-    transform: translateX(0);
-  }
-  41.667% {
-    transform: translateX(calc(-100cqw - 100%));
-  }
-  100% {
+  to {
     transform: translateX(calc(-100cqw - 100%));
   }
 }
@@ -385,32 +365,12 @@
   text-align: right;
 }
 
-/* 止めた表示: 線路の上に電車、道路の上にバスを並べる（横スクロール） */
-.parade--still .parade__lane {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
-  overflow-x: auto;
-  padding: 0 var(--space-4);
-}
-
+/* 止めた表示: 選んだ1台を線路（バスは道路）の上の真ん中に止める */
 .parade--still .vehicle {
-  position: relative;
-  left: auto;
-  flex: none;
+  left: 50%;
+  width: max-content;
+  transform: translateX(-50%);
   animation: none;
-}
-
-.parade--still .parade__lane--track .vehicle {
-  margin-bottom: 9px;
-}
-
-.parade--still .parade__lane--road .vehicle {
-  margin-bottom: 4px;
-}
-
-.parade--still .vehicle {
-  bottom: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
