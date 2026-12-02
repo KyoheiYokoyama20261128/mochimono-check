@@ -7,6 +7,7 @@ import type { Clock } from '../../domain/shared/Clock';
 import type { IdGenerator } from '../../domain/shared/IdGenerator';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
+import { UserFacingError } from '../errors';
 
 /** 確認画面（S9）で直す下書き一式 */
 export interface ImportDraft {
@@ -30,10 +31,9 @@ export interface ImportHint {
 }
 
 /** 資料が見つからない（相手が削除した） */
-export class InfoSourceNotFoundError extends Error {
+export class InfoSourceNotFoundError extends UserFacingError {
   constructor(readonly sourceId: string) {
     super('この資料は削除されました');
-    this.name = 'InfoSourceNotFoundError';
   }
 }
 

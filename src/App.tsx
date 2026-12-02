@@ -3,6 +3,9 @@ import type { AppRuntime, Services } from './composition';
 import { ConnectionBanner } from './ui/components/ConnectionBanner';
 import { PageHeaderBannerContext } from './ui/components/PageHeader';
 import { AdviceSettingsPage } from './ui/pages/AdviceSettingsPage';
+import { InfoImportPage } from './ui/pages/InfoImportPage';
+import { InfoSourcePage } from './ui/pages/InfoSourcePage';
+import { InfoSourcesPage } from './ui/pages/InfoSourcesPage';
 import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
@@ -47,6 +50,10 @@ const router = createHashRouter([
       { path: '/settings', element: <AppSettingsPage /> },
       { path: '/settings/invite', element: <InvitePage /> },
       { path: '/settings/advice', element: <AdviceSettingsPage /> },
+      { path: '/info', element: <InfoSourcesPage /> },
+      { path: '/info/new', element: <InfoImportPage /> },
+      { path: '/info/:id', element: <InfoSourcePage /> },
+      { path: '/info/:id/edit', element: <InfoImportPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

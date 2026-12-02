@@ -74,6 +74,10 @@ export function AppSettingsPage() {
             <span>アドバイスの設定</span>
             <ChevronRightIcon />
           </Link>
+          <Link to="/info" state={FORWARD} className="link-row">
+            <span>登録情報（おたより・献立表など）</span>
+            <ChevronRightIcon />
+          </Link>
         </section>
 
         <SoundSection sound={sound} />

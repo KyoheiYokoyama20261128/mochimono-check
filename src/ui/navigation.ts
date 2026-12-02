@@ -13,6 +13,8 @@ export interface NavState {
   restoredCount?: number;
   /** 複製元のリスト名（複製してできたリストのチェック画面で知らせる。design.md 5.5） */
   duplicatedFrom?: string;
+  /** 登録情報の知らせ（S8 で出す）。deleted: 開いていた資料が削除された */
+  infoNotice?: 'deleted';
 }
 export const FORWARD: NavState = { canGoBack: true };
 

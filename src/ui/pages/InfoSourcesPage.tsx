@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import type { Advice } from '../../domain/advice/Advice';
+import type { DayLabel } from '../../domain/advice/targetDate';
+import type { InfoSource } from '../../domain/info/InfoSource';
+import type { LocalDate } from '../../domain/shared/LocalDate';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ChevronRightIcon, PlusIcon, TrashIcon } from '../components/icons';
+import { PageHeader } from '../components/PageHeader';
+import { StatusMessage } from '../components/StatusMessage';
+import { adviceHeading } from '../format/adviceFormat';
+import { errorMessage } from '../format/errorMessage';
+import { formatTime } from '../format/formatRelativeDateTime';
+import { entryCountText, periodText, sourceByText } from '../format/infoFormat';
+import { useChecklists } from '../hooks/useChecklists';
+import { useInfoLibrary } from '../hooks/useInfoLibrary';
+import { useMemberNames } from '../hooks/useMemberNames';
+import { useNavNotice } from '../hooks/useNavNotice';
+import { FORWARD } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+/** S8 登録情報の一覧（design-advice.md 5.5）。共有モードでは世帯の資料 */
+export function InfoSourcesPage() {
+  const { advice, shared } = useServices();
+  const state = useInfoLibrary();
+  const names = useMemberNames();
+  const notice = useNavNotice('infoNotice');
+  const [deleting, setDeleting] = useState<InfoSource | null>(null);
+
+  return (
+    <div className="page page--with-bar">
+      <PageHeader title="登録情報" back={{ parent: '/settings', label: '設定' }} />
+      <main className="page__content">
+        {notice === 'deleted' && (
+          <p className="notice" role="status">
+            この資料は削除されました
+          </p>
+        )}
+        <AdviceRegenerationSection
+          latestUpdate={state.status === 'ready' ? latestUpdateOf(state.data.sources()) : null}
+        />
+
+        <section aria-labelledby="sources-title">
+          <h2 id="sources-title" className="section-title">
+            登録した資料
+          </h2>
+          {state.status === 'loading' && <div aria-busy="true" />}
+          {state.status === 'error' && <StatusMessage>{errorMessage(state.error)}</StatusMessage>}
+          {state.status === 'ready' &&
+            (state.data.isEmpty ? (
+              <div className="empty-state">
+                <p className="empty-state__title">まだ登録がありません</p>
+                <p>おたよりや献立表などの PDF・写真を登録しましょう</p>
+              </div>
+            ) : (
+              <ul className="info-sources">
+                {state.data.sources().map((s) => {
+                  const by = sourceByText(s, names);
+                  return (
+                    <li key={s.id} className="info-source-row">
+                      <Link to={`/info/${s.id}`} state={FORWARD} className="info-source-row__link">
+                        <span className="info-source-row__title">{s.title}</span>
+                        <span className="info-source-row__meta">
+                          {periodText(s.period)}・{entryCountText(state.data.entriesOf(s.id))}
+                        </span>
+                        {by !== null && <span className="info-source-row__meta">{by}</span>}
+                        <ChevronRightIcon className="info-source-row__chevron" />
+                      </Link>
+                      <button
+                        type="button"
+                        className="icon-button info-source-row__delete"
+                        aria-label={`「${s.title}」を削除`}
+                        onClick={() => setDeleting(s)}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ))}
+        </section>
+      </main>
+
+      <BottomActionBar>
+        <Link to="/info/new" state={FORWARD} className="button button--primary">
+          <PlusIcon />
+          登録
+        </Link>
+      </BottomActionBar>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`「${deleting?.title ?? ''}」を削除しますか？`}
+        message={shared ? '夫婦どちらの画面からも消えます。' : '登録した項目もすべて消えます。'}
+        confirmLabel="削除"
+        danger
+        onConfirm={async () => {
+          if (deleting !== null) await advice.library.delete(deleting.id);
+          setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
+    </div>
+  );
+}
+
+/** 一番新しい資料の登録・更新日時 */
+function latestUpdateOf(sources: readonly InfoSource[]): Date | null {
+  const times = sources.map((s) => s.updatedAt.getTime());
+  return times.length === 0 ? null : new Date(Math.max(...times));
+}
+
+type AdviceListState =
+  | { status: 'loading' }
+  | { status: 'ready'; date: LocalDate; dayLabel: DayLabel; advices: Advice[] }
+  | { status: 'error'; error: unknown };
+
+/**
+ * 対象日に作ったアドバイスの一覧と作り直し（design-advice.md 5.5、Q-A16）。
+ * まだ作っていないリストは出さない。リスト・対象日ごとに上限まで
+ */
+function AdviceRegenerationSection({ latestUpdate }: { latestUpdate: Date | null }) {
+  const { advice } = useServices();
+  const lists = useChecklists();
+  const [state, setState] = useState<AdviceListState>({ status: 'loading' });
+  const [target, setTarget] = useState<{ id: string; name: string; count: number } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    let generation = 0;
+    const load = () => {
+      const current = ++generation;
+      advice.advice.listForTargetDate().then(
+        (r) => {
+          if (alive && current === generation) setState({ status: 'ready', ...r });
+        },
+        (error: unknown) => {
+          if (alive && current === generation) setState({ status: 'error', error });
+        },
+      );
+    };
+    load();
+    const off = advice.advice.subscribe(load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [advice]);
+
+  if (state.status !== 'ready') return null;
+  const limit = advice.advice.regenerationLimit;
+  const nameOf = (a: Advice) =>
+    (lists.status === 'ready' ? lists.data.find((l) => l.id === a.checklistId)?.name : undefined) ?? a.basis.listName;
+  const dayWord = state.dayLabel === 'today' ? '今日' : '明日';
+  // 資料を登録・直したあとに作ったアドバイスでなければ、作り直しを案内する
+  const showHint = latestUpdate !== null && state.advices.some((a) => a.generatedAt.getTime() < latestUpdate.getTime());
+
+  return (
+    <section className="card" aria-labelledby="regenerate-title">
+      <h2 id="regenerate-title" className="card__title">
+        {adviceHeading(state.date, state.dayLabel)}
+      </h2>
+      {showHint && <p className="card__text info-hint">登録した情報をアドバイスに反映するには作り直してください</p>}
+      {state.advices.length === 0 ? (
+        <p className="card__text">まだ作っていません（準備OKになると作ります）</p>
+      ) : (
+        <ul className="advice-rows">
+          {state.advices.map((a) => {
+            const left = limit - a.regenerationCount;
+            const name = nameOf(a);
+            return (
+              <li key={a.checklistId} className="advice-row">
+                <div className="advice-row__body">
+                  <span className="advice-row__name">{name}</span>
+                  <span className="advice-row__text">{a.sections[0]?.text ?? ''}</span>
+                  <span className="advice-row__meta">
+                    {formatTime(a.generatedAt)} 作成・作り直し {a.regenerationCount}/{limit}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="button button--secondary advice-row__button"
+                  disabled={left <= 0}
+                  onClick={() => setTarget({ id: a.checklistId, name, count: left })}
+                >
+                  作り直す
+                </button>
+                {left <= 0 && <span className="advice-row__meta">今日はこれ以上作り直せません</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={target !== null}
+        title={`${target?.name ?? ''}の${dayWord}のアドバイスを作り直しますか？`}
+        message={`天気と登録情報を取り直して作ります（今日あと${target?.count ?? 0}回）。`}
+        confirmLabel="作り直す"
+        onConfirm={async () => {
+          if (target !== null) await advice.advice.regenerate({ id: target.id, name: target.name });
+          setTarget(null);
+        }}
+        onCancel={() => setTarget(null)}
+      />
+    </section>
+  );
+}
