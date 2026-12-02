@@ -3,13 +3,20 @@ import { blankEntryDraft } from './entryDrafts';
 import { charLength, joinPageTexts, orderForReview, pdfReadMode } from './importRules';
 
 describe('importRules', () => {
-  it('1ページ平均 50文字以上なら文字、少なければ画像（空白は数えない）', () => {
-    expect(pdfReadMode(['あ'.repeat(50)])).toBe('text');
+  it('1ページ平均 50文字以上なら文字とページ画像、少なければ画像だけ（空白は数えない）', () => {
+    expect(pdfReadMode(['あ'.repeat(50)])).toBe('textAndImages');
     expect(pdfReadMode(['あ'.repeat(49)])).toBe('image');
-    expect(pdfReadMode(['あ'.repeat(100), ''])).toBe('text');
+    expect(pdfReadMode(['あ'.repeat(100), ''])).toBe('textAndImages');
     expect(pdfReadMode(['あ'.repeat(99), ''])).toBe('image');
     expect(pdfReadMode([' \n\t'.repeat(100)])).toBe('image');
     expect(pdfReadMode([])).toBe('image');
+  });
+
+  it('文字のある PDF で、ページ画像を付けるのは 10ページまで。それより多ければ文字だけ', () => {
+    expect(pdfReadMode(Array.from({ length: 10 }, () => 'あ'.repeat(50)))).toBe('textAndImages');
+    expect(pdfReadMode(Array.from({ length: 11 }, () => 'あ'.repeat(50)))).toBe('text');
+    // 画像だけのときの枚数の上限は InfoImportService で確かめる（11ページ以上は「分けて登録」）
+    expect(pdfReadMode(Array.from({ length: 11 }, () => ''))).toBe('image');
   });
 
   it('ページの文字をつなぐ', () => {

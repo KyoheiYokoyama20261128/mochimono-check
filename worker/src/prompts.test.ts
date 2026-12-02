@@ -21,5 +21,8 @@ describe('prompts', () => {
     const text = extractSystemInstruction({ title: '', period: { from: '2026-04', to: '2027-03' } });
     expect(text).toContain('題名なし、対象期間 2026年4月〜2027年3月');
     expect(text).toContain('年は書かないで');
+    expect(text).not.toContain('画像で確かめて');
+    const both = extractSystemInstruction({ title: '', period: { from: '2026-04', to: '2027-03' }, text: 'a', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] });
+    expect(both).toContain('画像で確かめて');
   });
 });

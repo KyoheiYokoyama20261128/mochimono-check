@@ -22,12 +22,14 @@ class FakeExtraction implements EntryExtractionGateway {
 
 class FakePdf implements PdfReader {
   rendered = 0;
+  renderError: Error | null = null;
   constructor(private readonly pages: string[]) {}
   async readPageTexts(): Promise<string[]> {
     return this.pages;
   }
   async renderPages(_pdf: ArrayBuffer, maxPages: number): Promise<PreparedImage[]> {
     this.rendered += 1;
+    if (this.renderError !== null) throw this.renderError;
     return this.pages.slice(0, maxPages).map((_, i) => ({ mimeType: 'image/jpeg', data: `page${i}` }));
   }
 }
@@ -66,11 +68,11 @@ function setup(opts: { pages?: string[]; result?: ExtractResponsePayload; readin
 const PDF = new ArrayBuffer(8);
 
 describe('InfoImportService の読み取り', () => {
-  it('文字のある PDF は文字で送り、年は対象期間から決め、注意のある行を上に', async () => {
+  it('文字のある PDF は文字とページ画像で送り、年は対象期間から決め、注意のある行を上に', async () => {
     const { extraction, pdf, service } = setup({ pages: ['あ'.repeat(60), 'い'.repeat(60)] });
     const draft = await service.readPdf(PDF, '園だより.pdf', { period: DEC });
-    expect(pdf.rendered).toBe(0);
-    expect(extraction.calls[0]).toMatchObject({ title: '', images: null });
+    expect(pdf.rendered).toBe(1);
+    expect(extraction.calls[0]).toMatchObject({ title: '', images: [{ data: 'page0' }, { data: 'page1' }] });
     expect(extraction.calls[0]?.text).toContain('--- 2ページ ---');
     expect(draft).toMatchObject({ sourceId: null, method: 'pdf', fileName: '園だより.pdf', title: '12月の園だより（AI）', notes: '2ページ目は読めませんでした' });
     expect(draft.entries.map((e) => [e.date?.toString() ?? e.month?.toString() ?? null, e.content, e.warning])).toEqual([
@@ -85,6 +87,30 @@ describe('InfoImportService の読み取り', () => {
     const { service } = setup();
     const draft = await service.readPdf(PDF, 'a.pdf', { period: FY2026 });
     expect(draft.entries.find((e) => e.content === '期間外の日付')?.date?.toString()).toBe('2027-01-05');
+  });
+
+  it('文字のある PDF が 10ページを超えたら文字だけで送る', async () => {
+    const { extraction, pdf, service } = setup({ pages: Array.from({ length: 11 }, () => 'あ'.repeat(60)) });
+    await service.readPdf(PDF, 'long.pdf', { period: DEC });
+    expect(pdf.rendered).toBe(0);
+    expect(extraction.calls[0]).toMatchObject({ images: null });
+    expect(extraction.calls[0]?.text).toContain('--- 11ページ ---');
+  });
+
+  it('文字のある PDF でページ画像が作れなければ文字だけで送る', async () => {
+    const { extraction, pdf, service } = setup();
+    pdf.renderError = new Error('canvas が使えません');
+    await service.readPdf(PDF, 'a.pdf', { period: DEC });
+    expect(pdf.rendered).toBe(1);
+    expect(extraction.calls[0]).toMatchObject({ images: null });
+    expect(extraction.calls[0]?.text).toBe('あ'.repeat(60));
+  });
+
+  it('文字のある PDF のページ画像を作っている間に中止したら送らない', async () => {
+    const { extraction, pdf, service } = setup();
+    pdf.renderError = new DOMException('中止', 'AbortError');
+    await expect(service.readPdf(PDF, 'a.pdf', { period: DEC })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(extraction.calls).toHaveLength(0);
   });
 
   it('文字の少ない PDF はページ画像で送る。10ページを超えたら送らない', async () => {

@@ -11,13 +11,19 @@ export const IMPORT_PDF_MAX_BYTES = 20 * 1024 * 1024;
 export const PDF_TEXT_MIN_CHARS_PER_PAGE = 50;
 
 /**
- * PDF を文字で送るか、ページ画像で送るか。
- * 空白を除いた文字が1ページ平均 50文字以上なら文字（Excel から出力した献立表など）、少なければ画像（スキャンなど）
+ * PDF の送り方（design-advice.md Q-A28）。
+ * - 空白を除いた文字が1ページ平均 50文字以上なら文字のある PDF（Excel から出力した献立表など）。
+ *   表の位置関係（どの日付のマスか）を確かめられるよう、IMPORT_IMAGES_MAX ページまではページ画像も一緒に送る（textAndImages）。
+ *   それより多いページは文字だけ（text）
+ * - 少なければページ画像だけ（image。スキャンなど）
  */
-export function pdfReadMode(pageTexts: readonly string[]): 'text' | 'image' {
+export type PdfReadMode = 'textAndImages' | 'text' | 'image';
+
+export function pdfReadMode(pageTexts: readonly string[]): PdfReadMode {
   if (pageTexts.length === 0) return 'image';
   const chars = pageTexts.reduce((sum, t) => sum + [...t.replace(/\s+/gu, '')].length, 0);
-  return chars / pageTexts.length >= PDF_TEXT_MIN_CHARS_PER_PAGE ? 'text' : 'image';
+  if (chars / pageTexts.length < PDF_TEXT_MIN_CHARS_PER_PAGE) return 'image';
+  return pageTexts.length <= IMPORT_IMAGES_MAX ? 'textAndImages' : 'text';
 }
 
 /** ページごとの文字を1つの文字にする（ページの区切りを残す） */

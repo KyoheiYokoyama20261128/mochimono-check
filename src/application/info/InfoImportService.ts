@@ -20,7 +20,7 @@ import { LocalDate } from '../../domain/shared/LocalDate';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import { UserFacingError } from '../errors';
 import type { EntryExtractionGateway, ExtractionInput } from './EntryExtractionGateway';
-import type { ImagePreparer } from './ImagePreparer';
+import type { ImagePreparer, PreparedImage } from './ImagePreparer';
 import { ImportTooLargeError } from './importErrors';
 import type { PdfReader } from './PdfReader';
 
@@ -81,8 +81,9 @@ export class InfoImportService {
   }
 
   /**
-   * PDF: 文字があれば文字を、無ければページ画像を読み取る（1ページ平均 50文字が境目）。
-   * 画像はページが 10 を超えたら、文字は 30,000文字を超えたら ImportTooLargeError
+   * PDF: 文字があれば文字とページ画像（10ページまで。表のマスの位置を確かめるため）を、無ければページ画像を読み取る
+   * （1ページ平均 50文字が境目。design-advice.md Q-A28）。文字のある PDF でページ画像が作れなければ文字だけで読む。
+   * 画像だけのときはページが 10 を超えたら、文字は 30,000文字を超えたら ImportTooLargeError
    */
   async readPdf(pdf: ArrayBuffer, fileName: string, hint: ImportHint, signal?: AbortSignal): Promise<ImportDraft> {
     const reading = this.requireReading();
@@ -90,8 +91,12 @@ export class InfoImportService {
     const pageTexts = await reading.pdf.readPageTexts(pdf);
     signal?.throwIfAborted();
     let input: ExtractionInput;
-    if (pdfReadMode(pageTexts) === 'text') {
+    const mode = pdfReadMode(pageTexts);
+    if (mode === 'text') {
       input = this.textInput(joinPageTexts(pageTexts), hint);
+    } else if (mode === 'textAndImages') {
+      const textInput = this.textInput(joinPageTexts(pageTexts), hint);
+      input = { ...textInput, images: await this.renderPagesOrNull(reading.pdf, pdf, signal) };
     } else {
       if (pageTexts.length > IMPORT_IMAGES_MAX) throw new ImportTooLargeError('images');
       const images = await reading.pdf.renderPages(pdf, IMPORT_IMAGES_MAX, signal);
@@ -203,6 +208,18 @@ export class InfoImportService {
     const reading = this.reading();
     if (reading === null) throw new UserFacingError('資料の読み取りは使えません。手入力で登録してください');
     return reading;
+  }
+
+  /** 文字に添えるページ画像。描画に失敗したら null（文字だけで読む）。中止は投げ直す */
+  private async renderPagesOrNull(reader: PdfReader, pdf: ArrayBuffer, signal?: AbortSignal): Promise<PreparedImage[] | null> {
+    try {
+      const images = await reader.renderPages(pdf, IMPORT_IMAGES_MAX, signal);
+      return images.length > 0 ? images : null;
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (e instanceof DOMException && e.name === 'AbortError') throw e;
+      return null;
+    }
   }
 
   private textInput(text: string, hint: ImportHint): ExtractionInput {

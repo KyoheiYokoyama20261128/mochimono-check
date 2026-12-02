@@ -100,11 +100,13 @@ describe('validateAdviceRequest', () => {
 describe('validateExtractRequest', () => {
   const base = { title: '12月の園だより', period: { from: '2026-12', to: '2026-12' } };
 
-  it('文字か画像のどちらか一方', () => {
+  it('文字か画像の少なくとも一方（文字のある PDF は両方）', () => {
     expect(validateExtractRequest({ ...base, text: '12/2 上履き', images: null })?.text).toBe('12/2 上履き');
     expect(validateExtractRequest({ ...base, text: null, images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })?.images).toHaveLength(1);
-    expect(validateExtractRequest({ ...base, text: 'a', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: 'a', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })).toMatchObject({ text: 'a', images: [{ data: 'QUJD' }] });
     expect(validateExtractRequest({ ...base, text: null, images: null })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: '', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: 'a', images: [] })).toBeNull();
   });
 
   it('上限・形式', () => {

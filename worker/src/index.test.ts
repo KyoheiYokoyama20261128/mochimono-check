@@ -199,9 +199,18 @@ describe('POST /v1/extract', () => {
     expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(429);
   });
 
-  it('文字と画像の両方・Content-Type が JSON でないものは 400', async () => {
+  it('文字のある PDF は文字とページ画像の両方を送る（文字が先）。指示で画像の使い方を伝える', async () => {
+    const { env, deps, fetch } = setup([geminiResponse({ title: '年間行事予定', entries: [], notes: null })]);
+    const res = await handle(request('/v1/extract', { body: { ...textBody, images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] } }), env, deps);
+    expect(res.status).toBe(200);
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.contents[0].parts).toEqual([{ text: textBody.text }, { inline_data: { mime_type: 'image/jpeg', data: 'QUJD' } }]);
+    expect(body.systemInstruction.parts[0].text).toContain('どのマス・どの日付に書かれているかは、画像で確かめて');
+  });
+
+  it('文字も画像も無いもの・Content-Type が JSON でないものは 400', async () => {
     const { env, deps } = setup();
-    expect((await handle(request('/v1/extract', { body: { ...textBody, images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] } }), env, deps)).status).toBe(400);
+    expect((await handle(request('/v1/extract', { body: { ...textBody, text: null } }), env, deps)).status).toBe(400);
     expect((await handle(request('/v1/extract', { body: textBody, contentType: 'text/plain' }), env, deps)).status).toBe(400);
   });
 

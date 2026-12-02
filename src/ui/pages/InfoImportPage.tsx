@@ -262,7 +262,7 @@ function ReadForm({
                   ))}
                 </ul>
               )}
-              {method === 'pdf' && <p className="field__hint">文字のある PDF は文字を、スキャンした PDF はページの画像（{IMPORT_IMAGES_MAX}ページまで）を読み取ります。</p>}
+              {method === 'pdf' && <p className="field__hint">文字のある PDF は文字とページの画像を、スキャンした PDF はページの画像（{IMPORT_IMAGES_MAX}ページまで）を読み取ります。</p>}
             </div>
           )}
           <div className="field">

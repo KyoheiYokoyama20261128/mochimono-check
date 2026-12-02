@@ -61,7 +61,7 @@ export const ADVICE_LIMITS = {
   bodyMaxBytes: 96 * 1024,
 } as const;
 
-/** POST /v1/extract の本文（3.4）。text と images のどちらか一方 */
+/** POST /v1/extract の本文（3.4）。text と images の少なくとも一方（文字のある PDF は両方。images は表の位置を確かめるためのページ画像） */
 export interface ExtractRequestPayload {
   title: string;
   period: { from: string; to: string };
@@ -228,7 +228,7 @@ export function base64Bytes(data: string): number {
   return Math.floor((data.length * 3) / 4) - padding;
 }
 
-/** POST /v1/extract の本文を検証する（3.4 の上限）。text と images のどちらか一方。不正なら null */
+/** POST /v1/extract の本文を検証する（3.4 の上限）。text と images の少なくとも一方。不正なら null */
 export function validateExtractRequest(value: unknown): ExtractRequestPayload | null {
   const L = EXTRACT_LIMITS;
   if (!isRecord(value)) return null;
@@ -241,7 +241,7 @@ export function validateExtractRequest(value: unknown): ExtractRequestPayload | 
   if (p.from > p.to) return null;
   const hasText = v.text !== null && v.text !== undefined;
   const hasImages = v.images !== null && v.images !== undefined;
-  if (hasText === hasImages) return null;
+  if (!hasText && !hasImages) return null;
   if (hasText && !isStr(v.text, L.textMaxLength, 1)) return null;
   if (hasImages) {
     if (!Array.isArray(v.images) || v.images.length < 1 || v.images.length > L.imagesMax) return null;

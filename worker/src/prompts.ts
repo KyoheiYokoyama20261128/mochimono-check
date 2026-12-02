@@ -43,10 +43,17 @@ function yearMonthText(ym: string): string {
 }
 
 /** 読み取りのシステム指示（design-advice.md 3.4） */
-export function extractSystemInstruction(req: Pick<ExtractRequestPayload, 'title' | 'period'>): string {
+export function extractSystemInstruction(req: Pick<ExtractRequestPayload, 'title' | 'period'> & Partial<Pick<ExtractRequestPayload, 'text' | 'images'>>): string {
   const title = req.title.trim().length > 0 ? req.title.trim() : '題名なし';
+  const both = req.text != null && req.images != null && req.images.length > 0;
   return [
     `これは保育園などから配られた資料です（${title}、対象期間 ${yearMonthText(req.period.from)}〜${yearMonthText(req.period.to)}）。`,
+    ...(both
+      ? [
+          '最初の文字は PDF から取り出した文字で、続く画像は同じ PDF のページです。',
+          '文字は取り出した文字を優先して使ってください。表（カレンダー・予定表など）のどのマス・どの日付に書かれているかは、画像で確かめてください。',
+        ]
+      : []),
     '書かれている情報を、responseSchema の JSON で、資料に書かれている順にすべて書き出してください。',
     '- 年は書かないでください。month と day だけにしてください。',
     '- 日付ごとに分けてください。日付が書かれていない情報は day を null にしてください（月が分かれば month に）。',
