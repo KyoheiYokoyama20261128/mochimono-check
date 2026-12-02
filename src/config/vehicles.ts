@@ -11,29 +11,52 @@ export interface VehicleConfig {
   color: string;
   /** 2色目（新幹線の帯など） */
   accentColor?: string;
+  /** 画像の幅（px。高さはどれも 112px）。走る時間の計算に使う。画像を作り直したら合わせる（テストで確かめる） */
+  imageWidth: number;
+  /** 走る速さ（画面上の px/秒）。省略時は種類ごとの既定（PARADE_TIMING.speed） */
+  speed?: number;
 }
 
+/** 車両画像の高さ（px） */
+export const VEHICLE_IMAGE_HEIGHT = 112;
+
 export const VEHICLES: readonly VehicleConfig[] = [
-  { id: 'odakyu-line', name: '小田急線', kind: 'train', image: 'vehicles/odakyu-line.png', color: '#2288CC' },
-  { id: 'keio-line', name: '京王線', kind: 'train', image: 'vehicles/keio-line.png', color: '#DD0077' },
-  { id: 'kagayaki', name: 'かがやき', kind: 'train', image: 'vehicles/kagayaki.png', color: '#5AA9DC', accentColor: '#B87333' },
-  { id: 'hayabusa', name: 'はやぶさ', kind: 'train', image: 'vehicles/hayabusa.png', color: '#00895A', accentColor: '#E8457C' },
-  { id: 'komachi', name: 'こまち', kind: 'train', image: 'vehicles/komachi.png', color: '#C8102E' },
-  { id: 'sobu-line', name: '総武線', kind: 'train', image: 'vehicles/sobu-line.png', color: '#FFD400' },
-  { id: 'yamanote-line', name: '山手線', kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32' },
-  { id: 'chuo-rapid', name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png', color: '#F15A22' },
-  { id: 'odakyu-bus', name: '小田急バス', kind: 'bus', image: 'vehicles/odakyu-bus.png', color: '#D7141A' },
-  { id: 'keio-bus', name: '京王バス', kind: 'bus', image: 'vehicles/keio-bus.png', color: '#2B3A8A' },
+  { id: 'odakyu-line', name: '小田急線', kind: 'train', image: 'vehicles/odakyu-line.png', color: '#2288CC', imageWidth: 490 },
+  { id: 'keio-line', name: '京王線', kind: 'train', image: 'vehicles/keio-line.png', color: '#DD0077', imageWidth: 490 },
+  { id: 'kagayaki', name: 'かがやき', kind: 'train', image: 'vehicles/kagayaki.png', color: '#5AA9DC', accentColor: '#B87333', imageWidth: 1288, speed: 220 },
+  { id: 'hayabusa', name: 'はやぶさ', kind: 'train', image: 'vehicles/hayabusa.png', color: '#00895A', accentColor: '#E8457C', imageWidth: 1144, speed: 220 },
+  { id: 'komachi', name: 'こまち', kind: 'train', image: 'vehicles/komachi.png', color: '#C8102E', imageWidth: 1152, speed: 220 },
+  { id: 'sobu-line', name: '総武線', kind: 'train', image: 'vehicles/sobu-line.png', color: '#FFD400', imageWidth: 490 },
+  { id: 'yamanote-line', name: '山手線', kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32', imageWidth: 490 },
+  { id: 'chuo-rapid', name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png', color: '#F15A22', imageWidth: 490 },
+  { id: 'odakyu-bus', name: '小田急バス', kind: 'bus', image: 'vehicles/odakyu-bus.png', color: '#D7141A', imageWidth: 261 },
+  { id: 'keio-bus', name: '京王バス', kind: 'bus', image: 'vehicles/keio-bus.png', color: '#2B3A8A', imageWidth: 261 },
 ];
 
-/** 走り方（秒）。1台ずつ、右端の外から左端の外まで。走り終えたら rest 秒あけて次の1台 */
+/** 画面に出す高さ（px） */
+export const VEHICLE_DISPLAY_HEIGHT: Record<VehicleKind, number> = { train: 40, bus: 44 };
+
+/** 走り方。1台ずつ、右端の外から左端の外まで同じ速さで。走り終えたら rest 秒あけて次の1台 */
 export const PARADE_TIMING = {
-  train: { run: 4 },
-  bus: { run: 5 },
+  /** 既定の速さ（画面上の px/秒） */
+  speed: { train: 130, bus: 100 } satisfies Record<VehicleKind, number>,
+  /** 帯の幅の目安（px。スマホの画面幅） */
+  laneWidth: 400,
   rest: 1.5,
   /** タップで名前を出す時間（ミリ秒） */
   bubbleMs: 2000,
 } as const;
+
+/** 画面上の車両の幅（px） */
+export function vehicleDisplayWidth(v: VehicleConfig): number {
+  return (v.imageWidth * VEHICLE_DISPLAY_HEIGHT[v.kind]) / VEHICLE_IMAGE_HEIGHT;
+}
+
+/** 右端の外から左端の外まで走る秒数（長い編成ほど長く。速さは同じ） */
+export function runSeconds(v: VehicleConfig, laneWidth: number = PARADE_TIMING.laneWidth): number {
+  const speed = v.speed ?? PARADE_TIMING.speed[v.kind];
+  return Math.round(((laneWidth + vehicleDisplayWidth(v)) / speed) * 10) / 10;
+}
 
 /**
  * 次に走る1台をランダムに選ぶ（電車・バスの全車両から。同じ車両は2回続けない）。

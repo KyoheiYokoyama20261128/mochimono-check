@@ -322,14 +322,11 @@
 }
 
 .vehicle__image {
+  /* 高さは src/config/vehicles.ts の VEHICLE_DISPLAY_HEIGHT（style で指定） */
   display: block;
-  height: 40px;
   width: auto;
+  max-width: none;
   pointer-events: none;
-}
-
-.vehicle--bus .vehicle__image {
-  height: 44px;
 }
 
 .vehicle__bubble {
@@ -365,12 +362,24 @@
   text-align: right;
 }
 
-/* 止めた表示: 選んだ1台を線路（バスは道路）の上の真ん中に止める */
+/* 止めた表示: 選んだ1台を線路（バスは道路）の上の真ん中に止める。画面より長い編成は横にスクロール */
+.parade--still .parade__lane {
+  display: flex;
+  align-items: flex-end;
+  overflow-x: auto;
+}
+
 .parade--still .vehicle {
-  left: 50%;
-  width: max-content;
-  transform: translateX(-50%);
+  position: relative;
+  left: auto;
+  bottom: auto;
+  flex: none;
+  margin: 0 auto 9px;
   animation: none;
+}
+
+.parade--still .vehicle--bus {
+  margin-bottom: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

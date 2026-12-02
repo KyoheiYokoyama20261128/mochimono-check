@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { PARADE_TIMING, pickNextVehicle, VEHICLES, type VehicleConfig } from '../../config/vehicles';
+import { PARADE_TIMING, pickNextVehicle, runSeconds, VEHICLE_DISPLAY_HEIGHT, VEHICLES, type VehicleConfig } from '../../config/vehicles';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 
 const imageUrl = (v: VehicleConfig) => `${import.meta.env.BASE_URL}${v.image}`;
@@ -35,7 +35,7 @@ export function TrainParade() {
   const v = run.vehicle;
   const style = {
     '--vehicle-color': v.color,
-    animationDuration: `${PARADE_TIMING[v.kind].run}s`,
+    animationDuration: `${runSeconds(v)}s`,
     // 最初の1台はすぐ、2台目からは少しあけて走らせる
     animationDelay: run.pass === 0 ? '0.2s' : `${PARADE_TIMING.rest}s`,
   } as CSSProperties;
@@ -57,7 +57,7 @@ export function TrainParade() {
               {v.name}
             </span>
           )}
-          <img className="vehicle__image" src={imageUrl(v)} alt="" draggable={false} />
+          <img className="vehicle__image" src={imageUrl(v)} alt="" draggable={false} style={{ height: VEHICLE_DISPLAY_HEIGHT[v.kind] }} />
         </button>
       </div>
       <p className="visually-hidden" aria-live="polite">

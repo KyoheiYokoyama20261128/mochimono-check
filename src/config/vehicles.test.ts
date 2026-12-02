@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { pickNextVehicle, VEHICLES } from './vehicles';
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { pickNextVehicle, runSeconds, VEHICLE_IMAGE_HEIGHT, VEHICLES } from './vehicles';
 
 // public/vehicles/ にある画像（ファイル名だけを見る。読み込みはしない）
 const images = new Set(Object.keys(import.meta.glob('/public/vehicles/*.png')));
@@ -11,6 +13,23 @@ describe('VEHICLES', () => {
       expect(v.image).toBe(`vehicles/${v.id}.png`);
       expect(images.has(`/public/${v.image}`)).toBe(true);
       expect(v.color).toMatch(/^#[0-9A-F]{6}$/);
+    }
+  });
+
+  it('imageWidth・高さが画像と合っている（PNG の IHDR を読む）', () => {
+    for (const v of VEHICLES) {
+      const png = readFileSync(`public/${v.image}`);
+      expect([v.id, png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([v.id, v.imageWidth, VEHICLE_IMAGE_HEIGHT]);
+    }
+  });
+
+  it('走る秒数は (帯の幅＋車両の幅) ÷ 速さ。長い編成ほど長い', () => {
+    const sobu = VEHICLES.find((v) => v.id === 'sobu-line')!;
+    expect(runSeconds({ ...sobu, imageWidth: 112 * 3, speed: 100 }, 380)).toBe(5);
+    expect(runSeconds({ ...sobu, imageWidth: 112 * 6, speed: 100 }, 380)).toBeGreaterThan(5);
+    for (const v of VEHICLES) {
+      expect(runSeconds(v)).toBeGreaterThanOrEqual(3);
+      expect(runSeconds(v)).toBeLessThanOrEqual(7);
     }
   });
 
