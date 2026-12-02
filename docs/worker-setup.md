@@ -24,6 +24,18 @@ Cloudflare Workers の中継サーバー（`worker/`）を通して Gemini を�
    npx wrangler kv namespace create COUNTERS
    ```
 
+### スマホ（Cloudflare のダッシュボード）だけで設定する場合
+PC が無くても、GitHub と連携した自動デプロイ（Workers Builds）で設定できます。
+1. ダッシュボードの「Storage & databases」→「Workers KV」で名前空間（例 `mochimono-relay-counters`）を作り、表示された **ID** を `wrangler.toml` の `[[kv_namespaces]]` の `id` に書いてコミットします（ID は秘密の値ではありません）。
+2. 「Compute」→「Workers & Pages」→「作成」→「Import a repository」で GitHub と連携し、このリポジトリを選びます。
+   - プロジェクト名: `mochimono-relay`（`wrangler.toml` の `name` と同じにする）
+   - ルートディレクトリ（Advanced settings の Path）: `worker`
+   - デプロイコマンド: `npx wrangler deploy`（既定のまま）
+   - 本番のブランチ: `worker/` が入っているブランチ（main にマージ後は `main`）
+3. 最初のデプロイが終わったら、その Worker の「設定」→「変数とシークレット」→「追加」で、種類 **シークレット**、名前 `GEMINI_API_KEY`、値に API キーを入れて保存します（手順4の `wrangler secret put` の代わり）。シークレットは再デプロイしても消えません。
+4. Worker の URL（`https://mochimono-relay.<アカウント>.workers.dev`）を控え、手順5へ進みます。
+- `[vars]` は `wrangler.toml` の値でデプロイのたびに上書きされます。変えるときは `wrangler.toml` を直してコミットします。
+
 ## 3. 設定値（`wrangler.toml` の `[vars]`）
 | 名前 | 内容 | 例 |
 |---|---|---|

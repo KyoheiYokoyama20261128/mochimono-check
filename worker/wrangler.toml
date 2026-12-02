@@ -5,8 +5,8 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
 [vars]
-# 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジンに書き換える
-ALLOWED_ORIGINS = "https://example.github.io"
+# 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
+ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
 GEMINI_MODEL = "gemini-2.5-flash"
 DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"
