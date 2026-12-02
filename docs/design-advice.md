@@ -13,6 +13,7 @@
   - **アドバイスの作り直し**を管理画面 S8 に付ける（リスト・日付ごとに1日3回まで）
 - 更新: 2026-12-02 Q-A4・Q-A5・Q-A6・Q-A9・Q-A12・Q-A20・Q-A21 の回答を反映（いずれも推奨案・現行の設計で確定）。出典に気象庁のデータが元である旨を併記する
 - 更新: 2026-12-02 Q-A13・Q-A15・Q-A17・Q-A18・Q-A26・Q-A27 の回答を反映。パレード・アドバイス・情報は準備OKになったときに**ポップアップ（下から出るシート）**で出す（チェック画面の持ち物は動かない）。車両の色は各路線のラインカラーに合わせ、電車は**線路**、バスは**道路**の上を走らせる。1日の上限をアドバイス 50回に変更
+- 更新: 2026-12-02 「お休みの日」の判定をリストごとに切り替えられるようにした（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン。土日に使うリストはオフにすると、土日も普通の日としてアドバイスを出す）
 - 用語: 本書の「明日のアドバイス」「明日の情報」の「明日」は、**アドバイスの対象日**（`adviceTargetDate(now)`：12時前は今日、12時以降は明日）を指す。画面の文言は対象日に合わせて「今日の〜」「明日の〜」と出し分ける
 - 対象: 既存の持ち物チェックアプリ（`docs/design.md`）に追加する3つの機能
   1. 情報の登録（園のおたより・年間行事予定・献立表など、種類を問わない資料）
@@ -294,7 +295,7 @@ export class AdviceContext {
   readonly entries: InfoEntry[];       // 対象日の情報（自分向けの語での絞り込み・重複のまとめ済み。リスト名ではまだ絞らない）
   readonly notices: InfoEntry[];       // 今月のお知らせ（日付のない項目）
   readonly audience: AudienceKeywords;
-  readonly isDayOff: boolean;          // お休みの日（isDayOff(date, entries)。下記）
+  readonly isDayOff: boolean;          // お休みの日（isDayOff(date, entries, settings.treatsWeekendAsDayOff(リスト))。下記）
 
   /** 中継サーバー（Gemini）に送る形 */
   toExternalPayload(template: AdviceTemplate): AdviceRequestPayload;
@@ -335,11 +336,12 @@ export class AdvisorError extends Error { constructor(readonly reason: 'unavaila
 
 **`targetDate.ts`**（Q-A7・Q-A8 回答）
 - `adviceTargetDate(now, switchHour = 12): { date: LocalDate; dayLabel: 'today' | 'tomorrow' }`: 端末ローカルの時刻が **0時0分〜11時59分なら今日**、**12時0分以降なら明日**。切り替えの時刻 12 は `src/config/adviceDefaults.ts` の設定値で、引数で渡す。
-- `isDayOff(date, entries): boolean`: **対象日が土日で、その日の情報（自分向けの語で絞り込んだ後）が1件も無ければ true**。祝日・年末年始の一覧は持たない（平日の祝日は普通の日として扱う）。土日でも情報があれば（行事・土曜保育など）普通の日として扱う。
+- `isDayOff(date, entries, weekendIsDayOff: boolean): boolean`: **`weekendIsDayOff` が true のリストで、対象日が土日で、その日の情報（自分向けの語で絞り込んだ後）が1件も無ければ true**。`weekendIsDayOff` が false のリスト（スイミングなど土日に使うリスト）は常に false（普通の日として扱う）。祝日・年末年始の一覧は持たない（平日の祝日は普通の日として扱う）。土日でも情報があれば（行事・土曜保育など）普通の日として扱う。
 - 朝に開いたとき、前の日の12時以降に同じ対象日のアドバイスが作られていれば、それを表示する（作り直さない。天気予報が変わっていれば管理画面から作り直せる）。
 
 **`AdviceSettings`（値オブジェクト）**（Q-A2 回答）: `audience: AudienceKeywords`、`adviceTarget: 'all' | 'selected'`（**すべてのリストで出すか、選んだリストだけで出すか**。既定 `'all'`）、`adviceChecklistIds: string[]`（`'selected'` のときに出すリスト。最大 50件）、`useAi: boolean`、`updatedBy`、`updatedAt`。
 - `isAdviceEnabledFor(checklistId): boolean`: `'all'` なら true、`'selected'` なら一覧に含まれるとき true。パレードも同じ判定で出す。
+- `weekdayOnlyOff`… ではなく `noDayOffChecklistIds: string[]`（最大 50件）: **土日もお休みとみなさないリスト**の一覧。`treatsWeekendAsDayOff(checklistId): boolean` は、この一覧に含まれなければ true。一覧に入れない（＝オン）を既定にするので、新しく作ったリストは自動で「土日はお休み」になる（保育園向けのアプリなので）。
 
 **`AdviceRepository`（インターフェース）**
 ```ts
@@ -535,6 +537,7 @@ export interface AdviceServices {
   "audienceKeywords": ["さくら", "幼児", "3歳児", "各クラス", "全体"],
   "adviceTarget": "all",
   "adviceChecklistIds": [],
+  "noDayOffChecklistIds": [],
   "useAi": true,
   "updatedAt": "2026-12-01T10:00:00.000Z"
 }
@@ -544,6 +547,7 @@ export interface AdviceServices {
 | `audienceKeywords` | 自分向けとみなす語（1.1 `AudienceKeywords`）。空なら絞り込まない |
 | `adviceTarget` | `"all"`（すべてのリストで出す。既定）／`"selected"`（`adviceChecklistIds` のリストだけで出す）（Q-A2 回答） |
 | `adviceChecklistIds` | `"selected"` のときにアドバイスとパレードを出すリスト |
+| `noDayOffChecklistIds` | 土日もお休みの日とみなさないリスト（スイミングなど土日に使うリスト）。含まれないリストは「土日で情報なし」をお休みの日とする |
 | `useAi` | Gemini を使うか（既定 true。false ならルールだけ） |
 
 - **地点（緯度経度）はここに入れず、`src/config/adviceDefaults.ts` の設定値**にする（調布市。市役所付近 北緯 35.6506・東経 139.5407、小数2桁に丸めて送る）。時間帯（登園 7〜9時・お迎え 16〜18時）、対象日の切り替え時刻（12時）、作り直しの上限（1日3回）、天気の取得先のタイムゾーン `Asia/Tokyo` も同じファイル。
@@ -608,6 +612,7 @@ create table public.household_advice_settings (
   audience_keywords text[] not null default '{}' check (cardinality(audience_keywords) <= 20),
   advice_target text not null default 'all' check (advice_target in ('all', 'selected')),
   advice_checklist_ids uuid[] not null default '{}' check (cardinality(advice_checklist_ids) <= 50),
+  no_day_off_checklist_ids uuid[] not null default '{}' check (cardinality(no_day_off_checklist_ids) <= 50),
   use_ai boolean not null default true,
   updated_by uuid,
   updated_at timestamptz not null,
@@ -917,7 +922,7 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 | ID | 条件 | 文 | 優先 |
 |---|---|---|---|
 | N1 | 日の天気が thunder（雷雨） | 雷の予報です。お迎え時の空模様にご注意を | 1 |
-| N2 | お休みの日（`isDayOff`：対象日が土日で、その日の情報が1件も無い） | {今日\|明日}はお休みの日です。ゆっくり過ごしてください | 2 |
+| N2 | お休みの日（`isDayOff`：「土日はお休み」がオンのリストで、対象日が土日で、その日の情報が1件も無い） | {今日\|明日}はお休みの日です。ゆっくり過ごしてください | 2 |
 | N0 | 文が足りないときの締め | 準備ばっちりです。いってらっしゃい！ | 9 |
 
 ### 4.5 テストすべきケース（抜粋）
@@ -937,7 +942,7 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 |---|---|---|---|
 | S2 | チェック画面（変更） | `#/lists/:id` | 準備OKで、設定でアドバイスを出すリストなら**ポップアップ（下から出るシート）**を開き、**電車パレード → {今日\|明日}のアドバイス** を出す。バナーに「アドバイス」ボタン（開き直す用）（5.2） |
 | S5 | アプリ設定（変更） | `#/settings` | 「明日のアドバイス」の節を追加：「アドバイスの設定」「登録情報」へのリンク |
-| S7 | アドバイスの設定（新規） | `#/settings/advice` | 共有モードでは世帯で共通（夫婦のどちらが変えても同じ）。**自分向けとみなす語**（語の追加・削除。「各クラス」「全体」はワンタップで追加。説明「資料の『対象』にこの語が含まれる情報だけを出します。空なら全部出します」）、**アドバイスを出すリスト**（「すべてのリスト」／「選んだリストだけ」の切り替え。選んだリストだけのときはリストのチェックボックス）、AI を使う（スイッチ。中継サーバーが無いビルドでは出さない） |
+| S7 | アドバイスの設定（新規） | `#/settings/advice` | 共有モードでは世帯で共通（夫婦のどちらが変えても同じ）。**自分向けとみなす語**（語の追加・削除。「各クラス」「全体」はワンタップで追加。説明「資料の『対象』にこの語が含まれる情報だけを出します。空なら全部出します」）、**アドバイスを出すリスト**（「すべてのリスト」／「選んだリストだけ」の切り替え。選んだリストだけのときはリストのチェックボックス）、**土日はお休みの日とみなす**（リストごとのスイッチ。既定はオン。説明「オフにすると、土日も普通の日としてアドバイスを出します（スイミングなど土日に使うリスト向け）」）、AI を使う（スイッチ。中継サーバーが無いビルドでは出さない） |
 | S8 | 登録情報（管理画面・新規） | `#/info` | 5.5。登録した資料の一覧（参照）・登録・削除と、**アドバイスの作り直し**。夫婦のどちらでも操作でき、相手の操作もすぐ反映 |
 | S9 | 登録・確認（新規） | `#/info/new` ・ `#/info/:id/edit` | 5.4 |
 | S10 | 資料の中身（新規） | `#/info/:id` | 5.5。1件の資料の項目の一覧（参照）。「直す」「差し替え」で S9、「削除」で確認ダイアログ |
@@ -1068,7 +1073,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - `InfoLibrary`: `entriesOn`（絞り込み・重複・並び）、`noticesFor`（`month` あり／なし）、`withEntry` / `withoutSource`。
 - `entryDrafts`: 年の解決、空の内容、上限で切る。
 - `AdviceTemplate`: 欄の数・id の重複・形式。`Advice.create`: 欄の不足・余分・空・改行・長すぎ。
-- `DailyForecast` / `weatherCode`、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0:00・11:59・12:00・23:59、月末・年末）・`isDayOff`（土日・情報の有無）・`AdviceSettings.isAdviceEnabledFor`。
+- `DailyForecast` / `weatherCode`、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0:00・11:59・12:00・23:59、月末・年末）・`isDayOff`（土日・情報の有無・リストの設定がオン／オフ）・`AdviceSettings.treatsWeekendAsDayOff`・`AdviceSettings.isAdviceEnabledFor`。
 - `AdviceContext.toExternalPayload`: **送る項目の一覧がスナップショットと一致すること**（ID・作成者・日時が含まれないこと、テンプレートが入ること）。
 
 ### 6.2 アプリケーション
@@ -1157,7 +1162,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - **Q-A24. 登録の方法** → **追加なし**（PDF・写真・テキスト・手入力の4つ）。
 - **Q-A2. アドバイスを出すリスト** → **すべてのリストで出すか、選んだリストだけで出すかを設定で選べる**ようにする（既定はすべて）。アドバイスはリストごとに作り、リスト名に関連する情報を出す（Gemini がリスト名から関連する項目を選ぶ。ルール判定のときは全部出す）（1.1・3.3・5.2）。
 - **Q-A7. 「明日」の決め方** → **0時0分〜11時59分は今日、12時0分以降は明日**のアドバイス（`adviceTargetDate`）。12時ちょうどは明日とした。
-- **Q-A8. お休みの日** → **対象日が土日で、その日の情報が1件も無ければお休みの日**。祝日の一覧は持たない（平日の祝日は普通の日）。
+- **Q-A8. お休みの日** → **対象日が土日で、その日の情報が1件も無ければお休みの日**。祝日の一覧は持たない（平日の祝日は普通の日）。あわせて、この判定は**リストごとに切り替えられる**ようにした（既定はオン。スイミングなど土日に使うリストはオフにして、土日も普通の日として扱う）。
 - **Q-A14. 一般的な持ち物の文** → **出さない**。ルールの「水筒・帽子」を削除（4.2）。
 - **Q-A16. アドバイスの作り直し** → **管理画面 S8 に付ける**。リスト・対象日ごとに1日3回まで（5.5）。
 - **Q-A25. テンプレートの中身** → **「ひとこと」1欄だけ**。天気予報も加味する（Gemini には毎回天気を渡し、指示でも天気と明日の情報の両方を踏まえさせる。ルール判定も天気のルールが中心）。テンプレートは設定ファイルで持ち、アプリの画面からは編集しない（1.1・4章）。
