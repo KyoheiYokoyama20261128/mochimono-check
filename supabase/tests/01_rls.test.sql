@@ -83,8 +83,8 @@ select ok((select bool_and(relrowsecurity) from pg_class
 select is(
   (select array_agg(tablename::text order by tablename) from pg_publication_tables
      where pubname = 'supabase_realtime' and schemaname = 'public'),
-  array['checklists', 'household_members', 'items'],
-  'supabase_realtime publishes checklists, household_members and items (and nothing else in public)');
+  array['checklists', 'daily_advices', 'household_advice_settings', 'household_members', 'items'],
+  'supabase_realtime publishes the lists, members and advices (and nothing else in public)');
 select ok(not has_function_privilege('anon', 'public.save_checklist(text, jsonb, jsonb, uuid[])', 'execute'),
   'anon cannot execute RPCs');
 select ok(has_function_privilege('authenticated', 'public.save_checklist(text, jsonb, jsonb, uuid[])', 'execute'),
