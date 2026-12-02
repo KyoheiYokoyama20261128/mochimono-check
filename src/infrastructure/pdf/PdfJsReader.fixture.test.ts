@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pdfReadMode } from '../../domain/info/importRules';
+import { pdfReadMode, type PdfReadMode } from '../../domain/info/importRules';
 import { pageTextsOf, pdfAssetOptions, type PdfDocument } from './PdfJsReader';
 
 /**
@@ -17,7 +17,7 @@ const cases = existsSync(FIXTURES)
   : [];
 
 interface Expected {
-  mode: 'text' | 'image';
+  mode: PdfReadMode;
   pages: number;
   contains?: string[];
 }

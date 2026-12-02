@@ -135,10 +135,11 @@ async function extract(request: Request, env: Env, deps: Deps) {
   if (req === null) throw new RelayError('bad_request');
   assertConfigured(env);
   await consume(env, 'extract', deps);
-  const parts: GeminiPart[] =
-    req.text !== null
-      ? [{ text: req.text }]
-      : (req.images ?? []).map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } }));
+  // 文字のある PDF は文字とページ画像の両方（文字が先）
+  const parts: GeminiPart[] = [
+    ...(req.text !== null ? [{ text: req.text }] : []),
+    ...(req.images ?? []).map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } })),
+  ];
   const raw = await callGemini(
     {
       apiKey: env.GEMINI_API_KEY,

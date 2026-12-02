@@ -62,7 +62,7 @@
 - 登録する資料の種類を固定しない。どんな資料も「資料（`InfoSource`：題名・登録の方法・対象期間）1件＋項目（`InfoEntry`：日付・見出し・対象・内容）n件」で保存する。おたより・年間予定・献立表ごとの型やテーブルは作らない
 - 項目に種類（行事・持ち物など）を持たせない。見出し（`heading`。給食・おやつ等）は資料に書かれていた自由な文字。明日の情報は日付で集め、意味の解釈は Gemini に任せる。ルール判定は登録情報の意味を解釈しない（天気と件数だけ）
 - アドバイスは出力テンプレート（`AdviceTemplate`。既定は「ひとこと」1欄で、天気予報と明日の情報の両方を踏まえる。`src/config/adviceTemplate.ts`。画面からは編集しない）に沿って欄ごとに作る。Gemini（`responseSchema` もテンプレートから組み立てる）とルール判定の両方が同じテンプレートを使う。アドバイスには欄の見出しも一緒に保存する
-- 登録の方法は PDF・写真・テキスト・手入力。読み取りは中継サーバー経由の Gemini（文字のある PDF は文字を、無ければページ画像を送る）。手入力は AI を使わない。年は AI に決めさせず、資料の対象期間から決める（`YearMonthRange.resolveDate`）
+- 登録の方法は PDF・写真・テキスト・手入力。読み取りは中継サーバー経由の Gemini（文字のある PDF は文字とページ画像（10ページまで）を、無ければページ画像を送る）。手入力は AI を使わない。年は AI に決めさせず、資料の対象期間から決める（`YearMonthRange.resolveDate`）
 - 読み取り結果は必ず確認画面で一覧表示・修正してから保存する（読み取り結果を直接保存しない）。既存の資料の置き換えは「差し替え」で明示的に行う（自動で置き換えない）
 - 登録情報・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `info_sources` / `info_entries` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_info_source` / `delete_info_source` / `save_advice_settings` / `save_daily_advice`）
 - ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:info:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF・画像のファイル本体はどちらのモードでも保存しない
