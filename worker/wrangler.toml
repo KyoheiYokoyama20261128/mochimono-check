@@ -13,5 +13,5 @@ DAILY_LIMIT_EXTRACT = "30"
 
 [[kv_namespaces]]
 binding = "COUNTERS"
-# `npx wrangler kv namespace create COUNTERS` で作った id に書き換える
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+# KV 名前空間 mochimono-relay-counters の id（秘密の値ではない）
+id = "65d3146f9b6b4ad8bd30dc9fbf8ad561"
