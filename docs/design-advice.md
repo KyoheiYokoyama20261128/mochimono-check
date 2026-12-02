@@ -1015,7 +1015,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'yamanote-line', name: '山手線',     kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32' },
   { id: 'chuo-rapid',    name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png',    color: '#F15A22' },
   { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.png',    color: '#D7141A' },
-  { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.png',      color: '#D6006F' },
+  { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.png',      color: '#2B3A8A' },
 ];
 ```
   - **色は各路線のラインカラーに合わせる**（Q-A18 回答）。上の値は一般に使われているラインカラーを入れたもの。実装時に各社の路線図・駅の案内の色と見比べ、ずれていれば直す（色の値は事実の確認が要るので、実装のステップ 3 で確認する）。新幹線はラインカラーが無いので車体の帯の色、バスは車体の帯の色に近い色にする。`image` は `import.meta.env.BASE_URL` を前に付けて使う。
