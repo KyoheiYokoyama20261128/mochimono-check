@@ -1,0 +1,17 @@
+# 中継サーバー（docs/design-advice.md 3章、設定手順は docs/worker-setup.md）
+# Gemini の API キーはここに書かない。`npx wrangler secret put GEMINI_API_KEY` で登録する
+name = "mochimono-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジンに書き換える
+ALLOWED_ORIGINS = "https://example.github.io"
+GEMINI_MODEL = "gemini-2.5-flash"
+DAILY_LIMIT_ADVICE = "50"
+DAILY_LIMIT_EXTRACT = "30"
+
+[[kv_namespaces]]
+binding = "COUNTERS"
+# `npx wrangler kv namespace create COUNTERS` で作った id に書き換える
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

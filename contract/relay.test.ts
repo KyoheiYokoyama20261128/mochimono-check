@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAdviceResponse, parseExtractResponse } from './relay';
+import { base64Bytes, parseAdviceResponse, parseExtractResponse, validateAdviceRequest, validateExtractRequest } from './relay';
 
 const template = [{ id: 'note', label: 'ひとこと', instruction: 'x', maxLength: 20 }];
 
@@ -51,5 +51,75 @@ describe('parseExtractResponse', () => {
 
   it('形が違えば null', () => {
     expect(parseExtractResponse({ entries: 'x' })).toBeNull();
+  });
+});
+
+const adviceRequest = () => ({
+  date: '2026-12-02',
+  weekday: '水',
+  dayLabel: 'tomorrow',
+  listName: '保育園',
+  isDayOff: false,
+  template: [{ id: 'note', label: 'ひとこと', instruction: '短く', maxLength: 100 }],
+  audienceKeywords: ['さくら'],
+  weather: {
+    summary: '晴れ',
+    tempMax: 12,
+    tempMin: 4,
+    precipitationSum: 0,
+    precipitationProbabilityMax: null,
+    windSpeedMax: 3,
+    morning: { temp: 5, precipitation: 0, summary: '晴れ' },
+    evening: null,
+  },
+  entries: [{ heading: '', targets: ['幼児'], content: '上履き', sourceTitle: '園だより' }],
+  notices: [{ heading: '避難訓練', content: '未定', sourceTitle: '園だより' }],
+});
+
+describe('validateAdviceRequest', () => {
+  it('正しい本文はそのまま通す', () => {
+    expect(validateAdviceRequest(adviceRequest())).toEqual(adviceRequest());
+  });
+
+  it.each<[string, (r: ReturnType<typeof adviceRequest>) => unknown]>([
+    ['欄なし', (r) => ({ ...r, template: [] })],
+    ['欄が多すぎ', (r) => ({ ...r, template: Array.from({ length: 6 }, (_, i) => ({ ...r.template[0], id: `s${i}` })) })],
+    ['欄の id の形式', (r) => ({ ...r, template: [{ ...r.template[0], id: 'Note!' }] })],
+    ['欄の id の重複', (r) => ({ ...r, template: [r.template[0], r.template[0]] })],
+    ['maxLength が範囲外', (r) => ({ ...r, template: [{ ...r.template[0], maxLength: 121 }] })],
+    ['項目が多すぎ', (r) => ({ ...r, entries: Array.from({ length: 31 }, () => r.entries[0]) })],
+    ['内容が長すぎ', (r) => ({ ...r, entries: [{ ...r.entries[0], content: 'あ'.repeat(301) }] })],
+    ['天気の数値が文字', (r) => ({ ...r, weather: { ...r.weather, tempMax: '12' } })],
+    ['dayLabel', (r) => ({ ...r, dayLabel: 'yesterday' })],
+    ['リスト名が空', (r) => ({ ...r, listName: '' })],
+  ])('%s は null', (_, change) => {
+    expect(validateAdviceRequest(change(adviceRequest()))).toBeNull();
+  });
+});
+
+describe('validateExtractRequest', () => {
+  const base = { title: '12月の園だより', period: { from: '2026-12', to: '2026-12' } };
+
+  it('文字か画像のどちらか一方', () => {
+    expect(validateExtractRequest({ ...base, text: '12/2 上履き', images: null })?.text).toBe('12/2 上履き');
+    expect(validateExtractRequest({ ...base, text: null, images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })?.images).toHaveLength(1);
+    expect(validateExtractRequest({ ...base, text: 'a', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: null, images: null })).toBeNull();
+  });
+
+  it('上限・形式', () => {
+    expect(validateExtractRequest({ ...base, text: 'あ'.repeat(30001), images: null })).toBeNull();
+    const img = { mimeType: 'image/jpeg', data: 'QUJD' };
+    expect(validateExtractRequest({ ...base, text: null, images: Array.from({ length: 11 }, () => img) })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: null, images: [{ mimeType: 'image/gif', data: 'QUJD' }] })).toBeNull();
+    expect(validateExtractRequest({ ...base, text: null, images: [{ mimeType: 'image/png', data: 'not base64!' }] })).toBeNull();
+    expect(validateExtractRequest({ ...base, period: { from: '2027-01', to: '2026-12' }, text: 'a', images: null })).toBeNull();
+    expect(validateExtractRequest({ ...base, title: 'あ'.repeat(41), text: 'a', images: null })).toBeNull();
+  });
+
+  it('base64Bytes は元のバイト数', () => {
+    expect(base64Bytes('QUJD')).toBe(3);
+    expect(base64Bytes('QUI=')).toBe(2);
+    expect(base64Bytes('QQ==')).toBe(1);
   });
 });

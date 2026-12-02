@@ -1,0 +1,68 @@
+# 中継サーバー（Cloudflare Workers）の設定手順
+
+「明日のアドバイス」を Gemini で作る機能と、資料（PDF・写真・テキスト）の読み取りは、
+Cloudflare Workers の中継サーバー（`worker/`）を通して Gemini を呼びます（設計は `docs/design-advice.md` 3章）。
+中継サーバーを設定しなくてもアプリは動きます（ルールのアドバイスと手入力の登録だけになります）。
+
+> **Gemini の API キーはシークレットにだけ登録します。** リポジトリ・`wrangler.toml`・GitHub の Variables・チャット・ログには書かないでください。
+
+## 1. Gemini の API キーを作る
+1. Google AI Studio（https://aistudio.google.com/）にログインし、「Get API key」からキーを作ります。
+2. **課金（請求先アカウント）を設定していない Google Cloud プロジェクト**で作ってください。無料枠を超えても課金されないようにするためです。
+3. 無料枠では、送った内容が Google のサービス改善に使われることがあります（了承済み：Q-A10）。
+
+## 2. Cloudflare の準備
+1. Cloudflare のアカウントを作ります（無料プランで足ります）。
+2. 手元の PC で `worker/` に移動してログインします。
+   ```sh
+   cd worker
+   npm ci
+   npx wrangler login
+   ```
+3. 回数を数える KV を作ります。表示された `id` を `wrangler.toml` の `[[kv_namespaces]]` の `id` に書きます（id は秘密の値ではありません）。
+   ```sh
+   npx wrangler kv namespace create COUNTERS
+   ```
+
+## 3. 設定値（`wrangler.toml` の `[vars]`）
+| 名前 | 内容 | 例 |
+|---|---|---|
+| `ALLOWED_ORIGINS` | アプリのオリジン（カンマ区切り・完全一致。パスは付けない） | `https://<ユーザー名>.github.io` |
+| `GEMINI_MODEL` | 使うモデル（無料枠で使えるものは変わるので、ここで替える） | `gemini-2.5-flash` |
+| `DAILY_LIMIT_ADVICE` | アドバイスの1日の上限（日本時間で数える） | `50` |
+| `DAILY_LIMIT_EXTRACT` | 読み取りの1日の上限 | `30` |
+
+- 開発中に `http://localhost:5173` から試すときは、本番とは別の Worker（`--name` を変える、または `wrangler.toml` の `[env.dev]`）で `ALLOWED_ORIGINS` に足してください。本番の許可オリジンには足さないでください。
+
+## 4. API キーを登録してデプロイ
+```sh
+npx wrangler secret put GEMINI_API_KEY   # 聞かれたらキーを貼り付ける（画面に表示されません）
+npx wrangler deploy
+```
+表示された URL（`https://mochimono-relay.<アカウント>.workers.dev`）を控えます。
+
+## 5. アプリに中継サーバーの URL を設定
+1. GitHub のリポジトリの Settings → Secrets and variables → Actions → **Variables** に
+   `VITE_ADVICE_RELAY_URL` = 手順4の URL（末尾の `/` なし）を登録します。URL は秘密の値ではありません。
+2. Actions の「Deploy」をもう一度実行すると、アプリで AI のアドバイスと資料の読み取りが使えるようになります。
+3. 手元で試すときは `.env.local` に `VITE_ADVICE_RELAY_URL=...` を書きます（`.env*.local` はコミットされません）。
+
+## 6. 確かめる
+- アプリの「アドバイスの設定」で「AI でアドバイスを作る」をオンにし、準備OKにしてアドバイスが出ることを確かめます。
+- 許可していないオリジンからは 403 になります。
+  ```sh
+  curl -i -X POST https://mochimono-relay.<アカウント>.workers.dev/v1/advice -H 'Content-Type: application/json' -d '{}'
+  # → 403 forbidden_origin（Origin が無いため）
+  ```
+- ログ（`npx wrangler tail`）には端点・メソッド・ステータスだけが出ます。リクエストや応答の中身は出ません。
+
+## 上限とエラー
+| 状況 | 中継サーバー | アプリの動き |
+|---|---|---|
+| 1日の上限に達した | 429 | アドバイスはルールに戻す。読み取りは「今日はこれ以上読み取れません」 |
+| Gemini のエラー・時間切れ・不正な応答 | 502 | アドバイスはルールに戻す。読み取りはエラー表示 |
+| 本文が大きすぎる | 413 | 「資料が大きすぎます。分けて登録してください」 |
+
+## キーを替えるとき・止めるとき
+- キーが漏れた疑いがあるときは、AI Studio でキーを削除し、新しいキーで `npx wrangler secret put GEMINI_API_KEY` をやり直します。
+- 中継サーバーを止めるときは GitHub の Variables から `VITE_ADVICE_RELAY_URL` を消して再デプロイします（Worker は `npx wrangler delete` で削除できます）。

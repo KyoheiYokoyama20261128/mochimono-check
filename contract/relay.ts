@@ -162,3 +162,98 @@ export function parseExtractResponse(value: unknown): ExtractResponsePayload | n
     notes: typeof value.notes === 'string' && value.notes.trim().length > 0 ? value.notes : null,
   };
 }
+
+// ---- リクエストの検証（中継サーバーが使う。フロントは自分で作った値を送るので使わない） ----
+
+const SECTION_ID = /^[a-z0-9-]{1,20}$/;
+const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const chars = (s: string) => [...s].length;
+const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && chars(v) >= min && chars(v) <= max;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function isPeriodWeather(v: unknown): boolean {
+  return v === null || (isRecord(v) && isNum(v.temp) && isNum(v.precipitation) && isStr(v.summary, 20));
+}
+
+/** POST /v1/advice の本文を検証する（3.3 の上限）。不正なら null */
+export function validateAdviceRequest(value: unknown): AdviceRequestPayload | null {
+  const L = ADVICE_LIMITS;
+  if (!isRecord(value)) return null;
+  const v = value;
+  if (!isStr(v.date, 10) || !DATE.test(v.date) || !isStr(v.weekday, 1, 1)) return null;
+  if (v.dayLabel !== 'today' && v.dayLabel !== 'tomorrow') return null;
+  if (!isStr(v.listName, 30, 1) || typeof v.isDayOff !== 'boolean') return null;
+  if (!Array.isArray(v.template) || v.template.length < 1 || v.template.length > L.templateSectionsMax) return null;
+  const ids = new Set<string>();
+  for (const s of v.template) {
+    if (!isRecord(s) || !isStr(s.id, 20) || !SECTION_ID.test(s.id) || ids.has(s.id)) return null;
+    ids.add(s.id);
+    if (!isStr(s.label, 20, 1) || !isStr(s.instruction, L.instructionMaxLength, 1)) return null;
+    if (!Number.isInteger(s.maxLength) || (s.maxLength as number) < L.sectionMaxLengthMin || (s.maxLength as number) > L.sectionMaxLengthMax) {
+      return null;
+    }
+  }
+  if (!Array.isArray(v.audienceKeywords) || v.audienceKeywords.length > 20 || !v.audienceKeywords.every((w) => isStr(w, 20, 1))) {
+    return null;
+  }
+  const w = v.weather;
+  if (
+    !isRecord(w) ||
+    !isStr(w.summary, 20) ||
+    ![w.tempMax, w.tempMin, w.precipitationSum, w.windSpeedMax].every(isNum) ||
+    !(w.precipitationProbabilityMax === null || isNum(w.precipitationProbabilityMax)) ||
+    !isPeriodWeather(w.morning) ||
+    !isPeriodWeather(w.evening)
+  ) {
+    return null;
+  }
+  if (!Array.isArray(v.entries) || v.entries.length > L.entriesMax) return null;
+  for (const e of v.entries) {
+    if (!isRecord(e) || !isStr(e.heading, 30) || !isStr(e.content, L.textMaxLength, 1) || !isStr(e.sourceTitle, 40)) return null;
+    if (!Array.isArray(e.targets) || e.targets.length > 10 || !e.targets.every((t) => isStr(t, 30))) return null;
+  }
+  if (!Array.isArray(v.notices) || v.notices.length > L.noticesMax) return null;
+  for (const n of v.notices) {
+    if (!isRecord(n) || !isStr(n.heading, 30) || !isStr(n.content, L.textMaxLength, 1) || !isStr(n.sourceTitle, 40)) return null;
+  }
+  return value as unknown as AdviceRequestPayload;
+}
+
+/** base64 の文字列から元のバイト数を見積もる */
+export function base64Bytes(data: string): number {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return Math.floor((data.length * 3) / 4) - padding;
+}
+
+/** POST /v1/extract の本文を検証する（3.4 の上限）。text と images のどちらか一方。不正なら null */
+export function validateExtractRequest(value: unknown): ExtractRequestPayload | null {
+  const L = EXTRACT_LIMITS;
+  if (!isRecord(value)) return null;
+  const v = value;
+  if (!isStr(v.title, 40)) return null;
+  const p = v.period;
+  if (!isRecord(p) || typeof p.from !== 'string' || typeof p.to !== 'string' || !YEAR_MONTH.test(p.from) || !YEAR_MONTH.test(p.to)) {
+    return null;
+  }
+  if (p.from > p.to) return null;
+  const hasText = v.text !== null && v.text !== undefined;
+  const hasImages = v.images !== null && v.images !== undefined;
+  if (hasText === hasImages) return null;
+  if (hasText && !isStr(v.text, L.textMaxLength, 1)) return null;
+  if (hasImages) {
+    if (!Array.isArray(v.images) || v.images.length < 1 || v.images.length > L.imagesMax) return null;
+    for (const img of v.images) {
+      if (!isRecord(img) || (img.mimeType !== 'image/jpeg' && img.mimeType !== 'image/png')) return null;
+      if (typeof img.data !== 'string' || img.data.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(img.data)) return null;
+      if (base64Bytes(img.data) > L.imageMaxBytes) return null;
+    }
+  }
+  return {
+    title: v.title,
+    period: { from: p.from, to: p.to },
+    text: hasText ? (v.text as string) : null,
+    images: hasImages ? (v.images as ExtractRequestPayload['images']) : null,
+  };
+}
