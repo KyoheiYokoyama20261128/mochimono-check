@@ -38,7 +38,7 @@
 - `src/infrastructure/` リポジトリ実装（LocalStorage / InMemory / 将来 Supabase）、DTO・Mapper、`SystemClock` など
 - `src/ui/` React コンポーネント。**ビジネスロジックを持たせない**。サービスを呼び、ドメインの問い合わせメソッド（`isItemChecked`, `isReady`, `lastCheckedAt` 等）で表示を決める
 - `src/composition.ts` で依存を組み立てる。リポジトリ実装の差し替えはここだけで行う
-- 追加機能の置き場所（design-advice.md 1章）: `domain/info/`（登録情報の資料・項目・クラスの絞り込み）、`domain/weather/`、`domain/advice/`（`WeatherAdvisor` インターフェース・`RuleBasedAdvisor`・`AdviceContext`）、`application/advice/`・`application/info/`、`infrastructure/weather|pdf|image|relay/`、`src/config/`（車両データ・地点などの定数）、`contract/relay.ts`（中継サーバーとの型。フロントと worker で共用）、`worker/`（Cloudflare Workers）
+- 追加機能の置き場所（design-advice.md 1章）: `domain/info/`（登録情報の資料・項目・自分向けの語での絞り込み）、`domain/weather/`、`domain/advice/`（`WeatherAdvisor` インターフェース・`RuleBasedAdvisor`・`AdviceContext`・`AdviceTemplate`）、`application/advice/`・`application/info/`、`infrastructure/weather|pdf|image|relay/`、`src/config/`（車両データ・アドバイスのテンプレート・地点などの定数）、`contract/relay.ts`（中継サーバーとの型。フロントと worker で共用）、`worker/`（Cloudflare Workers）
 
 ## 重要な設計ルール
 - **日付による自動リセットはしない**。最終チェック日時を表示し、利用者がリセットボタンを押したときだけチェックを外す
@@ -59,14 +59,15 @@
 
 ## 追加機能（明日のアドバイス・登録情報・電車パレード）のルール
 詳細は `docs/design-advice.md`。
-- 登録する資料の種類を固定しない。どんな資料も「資料（`InfoSource`：題名・登録の方法・対象期間）1件＋項目（`InfoEntry`：日付・種類・ラベル・対象・内容）n件」で保存する。おたより・年間予定・献立表ごとの型やテーブルは作らない
-- 項目の種類は `event`（行事）/ `belonging`（持ち物）/ `submission`（提出物）/ `meal`（食事）/ `other` の5つ。細かい区別（給食・おやつ等）は自由入力の `label`。アドバイスのルールは種類と日付だけで判断する。種類を足すときはルールと設計書を同時に直す
+- 登録する資料の種類を固定しない。どんな資料も「資料（`InfoSource`：題名・登録の方法・対象期間）1件＋項目（`InfoEntry`：日付・見出し・対象・内容）n件」で保存する。おたより・年間予定・献立表ごとの型やテーブルは作らない
+- 項目に種類（行事・持ち物など）を持たせない。見出し（`heading`。給食・おやつ等）は資料に書かれていた自由な文字。明日の情報は日付で集め、意味の解釈は Gemini に任せる。ルール判定は登録情報の意味を解釈しない（天気と件数だけ）
+- アドバイスは出力テンプレート（`AdviceTemplate`。既定は 服装・持ち物・ひとこと、`src/config/adviceTemplate.ts`）に沿って欄ごとに作る。Gemini（`responseSchema` もテンプレートから組み立てる）とルール判定の両方が同じテンプレートを使う。アドバイスには欄の見出しも一緒に保存する
 - 登録の方法は PDF・写真・テキスト・手入力。読み取りは中継サーバー経由の Gemini（文字のある PDF は文字を、無ければページ画像を送る）。手入力は AI を使わない。年は AI に決めさせず、資料の対象期間から決める（`YearMonthRange.resolveDate`）
 - 読み取り結果は必ず確認画面で一覧表示・修正してから保存する（読み取り結果を直接保存しない）。既存の資料の置き換えは「差し替え」で明示的に行う（自動で置き換えない）
 - 登録情報・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `info_sources` / `info_entries` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_info_source` / `delete_info_source` / `save_advice_settings` / `save_daily_advice`）
 - ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:info:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF・画像のファイル本体はどちらのモードでも保存しない
 - 資料は資料単位で保存・削除する（後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
-- 予定の絞り込み（`ClassProfile.isTargetOf`）: 対象が空なら表示。対象にクラス名・区分（乳児/幼児）・「各クラス」・「全体」のどれかが含まれれば表示。日付のない項目は「今月のお知らせ」
+- 対象の絞り込み（`AudienceKeywords.isTargetOf`）: 「自分向けとみなす語」（例 さくら・幼児・各クラス・全体）を設定に登録する。項目の対象が空、または語が未登録なら表示。対象のどれかに語のどれかが含まれれば表示。比較は表記ゆれを吸収（NFKC・カタカナ→ひらがな・空白除去・語の末尾の「組」「ぐみ」を外す）。日付のない項目は「今月のお知らせ」
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスは**日付ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。元になった天気・項目の写し（`basis`）も保存して小さく表示する
 - 登録した情報はすべて Gemini に渡してよい（名前の置き換えはしない）。ただし外部に送る形は `AdviceContext.toExternalPayload()` の1か所で作る（ID・作成者・日時は送らない）。送る項目を変えたらテストと設計書を同時に直す
