@@ -5,6 +5,13 @@
 - 更新: 2026-12-02 Q-A19 の回答を反映。名前リスト（「〇〇」への置き換え）を廃止し、登録した情報はすべて Gemini に渡してよい前提にした。登録する資料を「おたより・年間行事予定・献立表」の3種類に固定せず、どんな資料でも同じ形（資料＋項目）で登録する汎用の作りに変更（PDF・写真・テキスト・手入力。読み取りは Gemini）
 - 更新: 2026-12-02 Q-A11・Q-A22・Q-A23・Q-A24 の回答を反映。**項目の種類（行事・持ち物…）を廃止**し、項目は「日付・見出し・対象・内容」だけの自由な形にした。アドバイスは**出力テンプレート**（既定は 服装・持ち物・ひとこと）に沿って作る（4章）。クラスの絞り込みを、クラス名・区分から**「自分向けとみなす語」の一覧**に変更（1.1）。献立表も Gemini で読み取ることで確定
 - 更新: 2026-12-02 Q-A25 の回答を反映。既定のテンプレートを**「ひとこと」1欄だけ**にした（天気予報と明日の情報の両方を踏まえた1〜2文、100文字まで）。ルール判定も天気・雨具・明日の情報のルールから優先度の高い文を組み合わせて「ひとこと」にする（4章）
+- 更新: 2026-12-02 Q-A2・Q-A7・Q-A8・Q-A14・Q-A16 の回答を反映。
+  - アドバイスを**すべてのリストで出すか、選んだリストだけで出すか**を設定で選べるようにし、アドバイスは**リストごと**に作る。リスト名を Gemini に渡し、リスト名に関連する情報を中心にしたひとことと「関連する情報」の一覧を出す（1.1・3.3・5.2）
+  - **0時〜12時前は今日、12時以降は明日**のアドバイスにする（`adviceTargetDate`）
+  - **対象日が土日で、その日の情報が1件も無ければお休みの日**とみなす
+  - ルールの「水筒・帽子」（登録情報に無い一般的な持ち物の文）を削除
+  - **アドバイスの作り直し**を管理画面 S8 に付ける（リスト・日付ごとに1日3回まで）
+- 用語: 本書の「明日のアドバイス」「明日の情報」の「明日」は、**アドバイスの対象日**（`adviceTargetDate(now)`：12時前は今日、12時以降は明日）を指す。画面の文言は対象日に合わせて「今日の〜」「明日の〜」と出し分ける
 - 対象: 既存の持ち物チェックアプリ（`docs/design.md`）に追加する3つの機能
   1. 情報の登録（園のおたより・年間行事予定・献立表など、種類を問わない資料）
   2. 明日のアドバイス（天気＋登録した情報から、テンプレートに沿って作る）
@@ -24,17 +31,17 @@
         ├─ 電車パレード（機能3）            ← 画面上部
         └─ 明日のアドバイス（機能2）         ← その下
               │
-              │ AdviceService.getOrCreateForTomorrow()
-              ├─ 保存済み（その日付の分）があれば → それを表示（再生成しない）
+              │ AdviceService.getOrCreate(リスト)   対象日 = 12時前なら今日、12時以降なら明日
+              ├─ そのリスト・対象日の保存済みがあれば → それを表示（再生成しない。作り直しは管理画面 S8 から）
               └─ なければ
                    ├─ 天気: OpenMeteoWeatherGateway（JMA モデル）
                    ├─ 明日の情報: InfoLibrary（機能1で登録）から、日付と「自分向けの語」で絞り込み
-                   ├─ AdviceContext（天気＋明日の情報＋今月のお知らせ）
+                   ├─ AdviceContext（リスト名＋天気＋明日の情報＋今月のお知らせ＋お休みの日か）
                    ├─ 出力テンプレート（既定は「ひとこと」1欄。天気＋明日の情報）に沿って作る
                    │     FallbackAdvisor
-                   │       ├─ GeminiAdvisor（中継サーバー経由。失敗・上限なら↓）
+                   │       ├─ GeminiAdvisor（中継サーバー経由。リスト名に関連する情報を選ぶ。失敗・上限なら↓）
                    │       └─ RuleBasedAdvisor（天気のルール＋明日の情報の件数）
-                   └─ 保存して表示（アドバイスの下に「明日の情報」をそのまま一覧表示）
+                   └─ 保存して表示（アドバイスの下に、リストに関連する「明日の情報」を一覧表示）
 
 [登録情報 S8] 「＋ 登録」→ 登録の方法を選ぶ
    PDF       : 文字があれば文字を、無ければページを画像にして → 中継サーバー → Gemini
@@ -51,7 +58,7 @@
 | 登録する資料・項目の種類で縛らない | 資料（`InfoSource`）と項目（`InfoEntry`：日付・見出し・対象・内容）の自由な形で保存。アドバイスは日付で「明日の情報」を集め、意味の解釈は Gemini に任せる（1.1） |
 | アドバイスはテンプレートに沿って出す | 出力テンプレート `AdviceTemplate`（既定は「ひとこと」1欄）を Gemini にもルール判定にも同じように渡す（1.1・4章） |
 | 登録した情報は Gemini に渡してよい（Q-A19 回答） | 送る内容は `AdviceContext.toExternalPayload()` が1か所で作る（何を送っているかを1か所で確かめられるように） |
-| アドバイスは日付ごとに1回だけ生成・保存 | `AdviceService` が保存済みを先に探す。同じ日付の同時生成は1つにまとめる（1.2） |
+| アドバイスはリスト・対象日ごとに1回だけ生成・保存 | `AdviceService` が保存済みを先に探す。同じリスト・対象日の同時生成は1つにまとめる（1.2）。作り直しは管理画面 S8 から利用者が明示的に（1日3回まで） |
 | Gemini が使えないときもアドバイスは出る | `FallbackAdvisor` が `RuleBasedAdvisor` に自動で切り替える（1.2） |
 | AI の読み間違いをそのまま保存しない | 読み取り結果は必ず確認画面 S9 を通してから保存（5.4） |
 | 登録した情報は夫婦で共有 | 共有モードでは Supabase の世帯単位のテーブル（2.6）。どちらが登録・削除しても、もう片方に Realtime で反映 |
@@ -111,7 +118,7 @@ mochimono-check/
     │       ├── WeatherAdvisor.ts    # インターフェース
     │       ├── RuleBasedAdvisor.ts  # ルール判定（4章）
     │       ├── adviceRules.ts       # ルールの表と閾値
-    │       ├── targetDate.ts        # 「明日」の決定
+    │       ├── targetDate.ts        # 対象日（12時前は今日、12時以降は明日）とお休みの日の判定
     │       ├── AdviceRepository.ts
     │       └── *.test.ts
     ├── application/
@@ -277,28 +284,32 @@ export class AdviceTemplate {
 **`AdviceContext`（値オブジェクト）**: アドバイスの材料。
 ```ts
 export class AdviceContext {
-  readonly date: LocalDate;
+  readonly date: LocalDate;            // 対象日
+  readonly dayLabel: 'today' | 'tomorrow'; // 今日のアドバイスか、明日のアドバイスか
+  readonly listName: string;           // アドバイスを出すリストの名前（「保育園」「スイミング」など）
   readonly forecast: DailyForecast;
-  readonly entries: InfoEntry[];       // 明日の情報（絞り込み・重複のまとめ済み）
+  readonly entries: InfoEntry[];       // 対象日の情報（自分向けの語での絞り込み・重複のまとめ済み。リスト名ではまだ絞らない）
   readonly notices: InfoEntry[];       // 今月のお知らせ（日付のない項目）
   readonly audience: AudienceKeywords;
-  readonly isWeekend: boolean;         // 土日（祝日の扱いは 8章 Q-A8）
+  readonly isDayOff: boolean;          // お休みの日（isDayOff(date, entries)。下記）
 
   /** 中継サーバー（Gemini）に送る形 */
   toExternalPayload(template: AdviceTemplate): AdviceRequestPayload;
 }
 ```
-- 登録した情報はすべて Gemini に渡してよい（Q-A19 回答）ので、`toExternalPayload` は明日の情報（見出し・対象・内容）、今月のお知らせ、自分向けの語、天気、テンプレートをそのまま入れる。内部の ID・作成者・日時は送らない（アドバイスに不要なため）。
+- 登録した情報はすべて Gemini に渡してよい（Q-A19 回答）ので、`toExternalPayload` はリスト名、明日の情報（見出し・対象・内容）、今月のお知らせ、自分向けの語、天気、お休みの日か、テンプレートをそのまま入れる。内部の ID・作成者・日時は送らない（アドバイスに不要なため）。
 - 送る形を1か所で作るのは、何を外部に送っているかをこのメソッドとテストで確かめられるようにするため。
 
 **`Advice`（エンティティ）**
 | プロパティ | 型 | 説明 |
 |---|---|---|
+| `checklistId` | string | どのリストのアドバイスか（キー） |
 | `date` | `LocalDate` | どの日のアドバイスか（キー） |
 | `sections` | `{ id: string; label: string; text: string }[]` | テンプレートの欄ごとの文（各1行、改行なし、1〜欄の maxLength 文字）。見出しも一緒に保存するので、後でテンプレートを変えても保存済みのアドバイスはそのまま表示できる |
 | `source` | `'gemini' \| 'rule'` | どちらで作ったか |
 | `fallbackReason` | `'unavailable' \| 'limit' \| 'invalid' \| null` | Gemini から自動で戻したときの理由（表示はしない。調査用） |
-| `basis` | `AdviceBasis` | 元になった天気・明日の情報・お知らせの写し（下に表示する用。後から登録情報を直してもアドバイスと元情報が食い違わない） |
+| `basis` | `AdviceBasis` | 元になったリスト名・天気・明日の情報・お知らせの写し（下に表示する用。後から登録情報を直してもアドバイスと元情報が食い違わない）。明日の情報の各項目には「リストに関連するか」（`related`）の印を持つ |
+| `regenerationCount` | number | 作り直した回数（0〜3。5.5） |
 | `generatedAt` | Date | |
 
 - `Advice.create(template, texts, ...)` で欄の検証（テンプレートの欄がそろっている・空・改行・長すぎ）をする。Gemini の応答もここを通し、通らなければ `invalid` としてルールに戻す。
@@ -306,28 +317,40 @@ export class AdviceContext {
 **`WeatherAdvisor`（インターフェース）**
 ```ts
 export interface WeatherAdvisor {
-  /** テンプレートの欄ごとの文を作る（キーは欄の id）。失敗したら AdvisorError を投げる（理由つき） */
-  advise(context: AdviceContext, template: AdviceTemplate): Promise<Record<string, string>>;
+  /**
+   * テンプレートの欄ごとの文（キーは欄の id）と、context.entries のうちリスト名に関連する項目の番号を返す。
+   * 失敗したら AdvisorError を投げる（理由つき）
+   */
+  advise(context: AdviceContext, template: AdviceTemplate): Promise<AdvisorOutput>;
 }
+export interface AdvisorOutput { texts: Record<string, string>; relatedEntryIndexes: number[] }
 export class AdvisorError extends Error { constructor(readonly reason: 'unavailable' | 'limit' | 'invalid') }
 ```
 - リポジトリと同じく、実装を差し替えられるようドメインに置く。
 
-**`RuleBasedAdvisor`**: `WeatherAdvisor` の実装。中身は純粋関数 `adviseByRules(context, template)` で、4章のルール表（`adviceRules.ts`）を欄の id ごとに評価する。ルールの無い欄（テンプレートに足した独自の欄）は「下の『明日の情報』をご確認ください」とする。項目の意味は解釈せず、天気のルールと「明日の情報の件数」だけを使う（Q-A23 回答。項目の種類で判断しない）。
+**`RuleBasedAdvisor`**: `WeatherAdvisor` の実装。中身は純粋関数 `adviseByRules(context, template)` で、4章のルール表（`adviceRules.ts`）を欄の id ごとに評価する。ルールの無い欄（テンプレートに足した独自の欄）は「下の『明日の情報』をご確認ください」とする。項目の意味は解釈せず、天気のルールと「明日の情報の件数」だけを使う（Q-A23 回答。項目の種類で判断しない）。リスト名との関連も判断できないので、`relatedEntryIndexes` は**すべての項目**を返す（見落としを防ぐため、全部「関連あり」として表示する）。
 
-**`targetDate.ts`**: `adviceTargetDate(now): LocalDate` は端末ローカルの「明日」を返す（朝に使ったときの扱いは 8章 Q-A7）。
+**`targetDate.ts`**（Q-A7・Q-A8 回答）
+- `adviceTargetDate(now, switchHour = 12): { date: LocalDate; dayLabel: 'today' | 'tomorrow' }`: 端末ローカルの時刻が **0時0分〜11時59分なら今日**、**12時0分以降なら明日**。切り替えの時刻 12 は `src/config/adviceDefaults.ts` の設定値で、引数で渡す。
+- `isDayOff(date, entries): boolean`: **対象日が土日で、その日の情報（自分向けの語で絞り込んだ後）が1件も無ければ true**。祝日・年末年始の一覧は持たない（平日の祝日は普通の日として扱う）。土日でも情報があれば（行事・土曜保育など）普通の日として扱う。
+- 朝に開いたとき、前の日の12時以降に同じ対象日のアドバイスが作られていれば、それを表示する（作り直さない。天気予報が変わっていれば管理画面から作り直せる）。
 
-**`AdviceSettings`（値オブジェクト）**: `audience: AudienceKeywords`、`adviceChecklistIds: string[]`（最大 50件）、`useAi: boolean`、`updatedBy`、`updatedAt`。
+**`AdviceSettings`（値オブジェクト）**（Q-A2 回答）: `audience: AudienceKeywords`、`adviceTarget: 'all' | 'selected'`（**すべてのリストで出すか、選んだリストだけで出すか**。既定 `'all'`）、`adviceChecklistIds: string[]`（`'selected'` のときに出すリスト。最大 50件）、`useAi: boolean`、`updatedBy`、`updatedAt`。
+- `isAdviceEnabledFor(checklistId): boolean`: `'all'` なら true、`'selected'` なら一覧に含まれるとき true。パレードも同じ判定で出す。
 
 **`AdviceRepository`（インターフェース）**
 ```ts
 export interface AdviceRepository {
-  findByDate(date: LocalDate): Promise<Advice | null>;
+  find(checklistId: string, date: LocalDate): Promise<Advice | null>;
+  /** 対象日のアドバイスの一覧（管理画面 S8 用。全リスト分） */
+  listByDate(date: LocalDate): Promise<Advice[]>;
   /**
-   * その日付のアドバイスがまだ無ければ保存し、保存されているもの（先に保存された方）を返す。
+   * そのリスト・日付のアドバイスがまだ無ければ保存し、保存されているもの（先に保存された方）を返す。
    * 夫婦の2台がほぼ同時に作っても、両方の画面に同じアドバイスが出る。保存のたびに古いもの（保持日数を過ぎた分）を消す
    */
   saveIfAbsent(advice: Advice): Promise<Advice>;
+  /** 作り直し。既存を置き換える（regenerationCount を 1 増やす。3回を超えたら RegenerationLimitError） */
+  replace(advice: Advice): Promise<Advice>;
   subscribe(listener: () => void): () => void;
 }
 ```
@@ -359,16 +382,21 @@ export class AdviceService {
   constructor(repo: AdviceRepository, infoRepo: InfoRepository, settings: AdviceSettingsRepository,
               weather: WeatherGateway, advisor: FallbackAdvisor, template: AdviceTemplate, clock: Clock) {}
 
-  /** 明日のアドバイス。保存済みがあればそれ、無ければ作って保存して返す */
-  getOrCreateForTomorrow(): Promise<AdviceResult>;
+  /** そのリストの対象日のアドバイス。対象外のリストなら disabled。保存済みがあればそれ、無ければ作って保存して返す */
+  getOrCreate(checklist: { id: string; name: string }): Promise<AdviceResult>;
+  /** 管理画面 S8 から: そのリストの対象日のアドバイスを作り直す（1日3回まで） */
+  regenerate(checklist: { id: string; name: string }): Promise<AdviceResult>;
+  /** 管理画面 S8 用: 対象日の保存済みアドバイスの一覧 */
+  listForTargetDate(): Promise<{ date: LocalDate; dayLabel: 'today' | 'tomorrow'; advices: Advice[] }>;
 }
 type AdviceResult =
+  | { status: 'disabled' }  // 設定でこのリストには出さない
   | { status: 'ready'; advice: Advice; notices: InfoEntry[] }
   | { status: 'weatherUnavailable'; entries: InfoEntry[]; notices: InfoEntry[] }; // 天気が取れない（保存しない。次に開いたとき再挑戦）
 ```
-- 段取り: ① `adviceTargetDate(clock.now())` ② 保存済みを探す ③ 設定・明日の情報・お知らせ・天気を集める ④ `AdviceContext` ⑤ advisor ⑥ `Advice.create` ⑦ `saveIfAbsent`。
+- 段取り: ① 設定の `isAdviceEnabledFor` ② `adviceTargetDate(clock.now())` ③ そのリスト・対象日の保存済みを探す ④ 明日の情報・お知らせ・天気を集める ⑤ `AdviceContext`（リスト名・`isDayOff`）⑥ advisor ⑦ `Advice.create` ⑧ `saveIfAbsent`（作り直しは ⑧ が `replace`）。
 - 自分向けの語が未登録でも止めない（全部の項目を使う）。
-- **同じ日付の生成は1つにまとめる**: 生成中の Promise を日付ごとに持ち、2回目の呼び出しは同じ Promise を返す。夫婦の2台で同時に作った場合は `saveIfAbsent` で先に保存された方が残り、後の方はそれを表示する（Gemini を2回呼ぶことはあるが、表示は1つにそろう）。
+- **同じリスト・対象日の生成は1つにまとめる**: 生成中の Promise をリスト・日付ごとに持ち、2回目の呼び出しは同じ Promise を返す。夫婦の2台で同時に作った場合は `saveIfAbsent` で先に保存された方が残り、後の方はそれを表示する（Gemini を2回呼ぶことはあるが、表示は1つにそろう）。
 - 業務ルールは書かない（絞り込みは `InfoLibrary`、文面は advisor、検証は `Advice`）。
 
 **`AdviceSettingsService` / `AdviceSettingsRepository`**: 設定の読み書きと購読。共有モードでは世帯で1つの設定（夫婦のどちらが変えても同じ。後勝ち）。
@@ -420,7 +448,7 @@ interface ImportDraft { title: string; period: YearMonthRange; entries: EntryDra
 |---|---|
 | `TrainParade` | 車両を右→左へ順番に走らせる。タップで名前の吹き出し。視差効果を減らす設定なら止める（5.3） |
 | `AdvicePanel` | テンプレートの欄ごとの文、出典「天気データ：Open-Meteo」、天気の要約、明日の情報 `TomorrowInfoList`、今月のお知らせ `MonthlyNotices` |
-| `useAdvice(enabled)` | 準備OKになったら `AdviceService.getOrCreateForTomorrow()` を呼び、状態（読み込み中・結果・エラー）を返す |
+| `useAdvice(checklist, ready)` | 準備OKになったら `AdviceService.getOrCreate(checklist)` を呼び、状態（読み込み中・結果・エラー）を返す。Realtime で作り直しを受けたら取り直す |
 | `usePrefersReducedMotion` | `matchMedia('(prefers-reduced-motion: reduce)')` の購読 |
 | `useInfoLibrary` | `InfoLibraryService` の購読（相手の登録・削除で取り直す） |
 | `AdviceSettingsPage` / `InfoSourcesPage` / `InfoImportPage` / `InfoSourcePage` | 5章 |
@@ -501,7 +529,8 @@ export interface AdviceServices {
 {
   "schemaVersion": 1,
   "audienceKeywords": ["さくら", "幼児", "3歳児", "各クラス", "全体"],
-  "adviceChecklistIds": ["6f1c2a8e-…"],
+  "adviceTarget": "all",
+  "adviceChecklistIds": [],
   "useAi": true,
   "updatedAt": "2026-12-01T10:00:00.000Z"
 }
@@ -509,10 +538,11 @@ export interface AdviceServices {
 | 項目 | 説明 |
 |---|---|
 | `audienceKeywords` | 自分向けとみなす語（1.1 `AudienceKeywords`）。空なら絞り込まない |
-| `adviceChecklistIds` | アドバイスとパレードを出すリスト（「旅行」などのリストには出さない。8章 Q-A2） |
+| `adviceTarget` | `"all"`（すべてのリストで出す。既定）／`"selected"`（`adviceChecklistIds` のリストだけで出す）（Q-A2 回答） |
+| `adviceChecklistIds` | `"selected"` のときにアドバイスとパレードを出すリスト |
 | `useAi` | Gemini を使うか（既定 true。false ならルールだけ） |
 
-- **地点（緯度経度）はここに入れず、`src/config/adviceDefaults.ts` の設定値**にする（調布市。市役所付近 北緯 35.6506・東経 139.5407、小数2桁に丸めて送る）。時間帯（登園 7〜9時・お迎え 16〜18時）と天気の取得先のタイムゾーン `Asia/Tokyo` も同じファイル。
+- **地点（緯度経度）はここに入れず、`src/config/adviceDefaults.ts` の設定値**にする（調布市。市役所付近 北緯 35.6506・東経 139.5407、小数2桁に丸めて送る）。時間帯（登園 7〜9時・お迎え 16〜18時）、対象日の切り替え時刻（12時）、作り直しの上限（1日3回）、天気の取得先のタイムゾーン `Asia/Tokyo` も同じファイル。
 - ローカルモードは端末ごとの保存、共有モードは世帯で1つ（2.6 `household_advice_settings`）。バックアップファイルには含めない（8章 Q-A12）。
 
 ### 2.4 アドバイス `mochimono-check:advice:v1`（ローカルモード）
@@ -522,6 +552,7 @@ export interface AdviceServices {
   "schemaVersion": 1,
   "advices": [
     {
+      "checklistId": "6f1c2a8e-…",
       "date": "2026-12-02",
       "sections": [
         { "id": "note", "label": "ひとこと",
@@ -529,16 +560,20 @@ export interface AdviceServices {
       ],
       "source": "gemini",
       "fallbackReason": null,
+      "regenerationCount": 0,
       "generatedAt": "2026-12-01T12:34:00.000Z",
       "basis": {
+        "listName": "保育園",
+        "isDayOff": false,
         "weather": { "weatherCode": 1, "tempMax": 12.3, "tempMin": 4.8, "precipitationSum": 0,
                      "precipitationProbabilityMax": 10, "windSpeedMax": 3.2,
                      "morning": { "temp": 5.1, "precipitation": 0, "weatherCode": 1 },
                      "evening": { "temp": 9.0, "precipitation": 0, "weatherCode": 2 },
                      "fetchedAt": "2026-12-01T12:33:58.000Z" },
         "entries": [
-          { "heading": "", "content": "上履きを持ち帰ります", "sourceTitle": "12月の園だより" },
-          { "heading": "給食", "content": "ごはん、鶏の照り焼き、…", "sourceTitle": "12月の献立表" }
+          { "heading": "", "content": "上履きを持ち帰ります", "sourceTitle": "12月の園だより", "related": true },
+          { "heading": "給食", "content": "ごはん、鶏の照り焼き、…", "sourceTitle": "12月の献立表", "related": true },
+          { "heading": "", "content": "スイミングは休講です", "sourceTitle": "スイミング教室のお知らせ", "related": false }
         ],
         "notices": [ { "heading": "避難訓練", "content": "日にちは未定です", "sourceTitle": "12月の園だより" } ]
       }
@@ -546,7 +581,7 @@ export interface AdviceServices {
   ]
 }
 ```
-- 保持は直近 14日分。保存のたびに古いものを消す。
+- キーはリスト・日付（`checklistId` + `date`）。保持は直近 14日分。保存のたびに古いものを消す。
 - `basis` はアドバイスを作った時点の写し（登録情報を後から直しても、表示中のアドバイスとその元情報は一致する）。どの資料の情報かが分かるよう資料の題名も写す。
 
 ### 2.5 テストすべき点（保存形式）
@@ -567,6 +602,7 @@ export interface AdviceServices {
 create table public.household_advice_settings (
   household_id uuid primary key references public.households (id) on delete cascade,
   audience_keywords text[] not null default '{}' check (cardinality(audience_keywords) <= 20),
+  advice_target text not null default 'all' check (advice_target in ('all', 'selected')),
   advice_checklist_ids uuid[] not null default '{}' check (cardinality(advice_checklist_ids) <= 50),
   use_ai boolean not null default true,
   updated_by uuid,
@@ -575,25 +611,31 @@ create table public.household_advice_settings (
     references public.household_members (household_id, id) on delete set null (updated_by)
 );
 
--- 日付ごとのアドバイス（世帯で1日1件）
+-- リスト・日付ごとのアドバイス（世帯でリストごとに1日1件）
 create table public.daily_advices (
   household_id uuid not null references public.households (id) on delete cascade,
+  checklist_id uuid not null,
   date date not null,
   sections jsonb not null check (jsonb_typeof(sections) = 'array' and jsonb_array_length(sections) between 1 and 5),
   source text not null check (source in ('gemini', 'rule')),
   fallback_reason text check (fallback_reason in ('unavailable', 'limit', 'invalid')),
   basis jsonb not null check (pg_column_size(basis) <= 32768),
+  regeneration_count integer not null default 0 check (regeneration_count between 0 and 3),
   generated_at timestamptz not null,
-  primary key (household_id, date)
+  primary key (household_id, checklist_id, date),
+  foreign key (household_id, checklist_id)
+    references public.checklists (household_id, id) on delete cascade
 );
 ```
 - `audience_keywords` の各語の長さ（1〜20文字）と、`sections` の各要素の形（`id`・`label`・`text`、`text` は 1〜120文字）は RPC の中で確かめる。
+- 参照先の `checklists` には `(household_id, id)` の一意制約が既にある（`20261128000200_checklists.sql`）。リストを消すとそのアドバイスも消える。
 - 設定の `advice_checklist_ids` は存在しないリストの ID が残ってもよい（表示のときに無視する。リスト削除のたびに直さない）。
 
 | RPC | 内容 |
 |---|---|
 | `save_advice_settings(p_settings jsonb) returns void` | 自分の世帯の設定を upsert（後勝ち）。`updated_by` は呼び出した本人 |
-| `save_daily_advice(p_advice jsonb) returns jsonb` | `insert … on conflict (household_id, date) do nothing` のあと、その日の行を返す（先に保存された方）。同じトランザクションで、その世帯の 14日より古い行を消す |
+| `save_daily_advice(p_advice jsonb) returns jsonb` | `insert … on conflict (household_id, checklist_id, date) do nothing` のあと、その行を返す（先に保存された方）。同じトランザクションで、その世帯の 14日より古い行を消す |
+| `regenerate_daily_advice(p_advice jsonb) returns jsonb` | 作り直し。その行を置き換え、`regeneration_count` を 1 増やす（無ければ insert）。3回に達していたら `P0001` `regeneration_limit`。置き換えた行を返す |
 
 #### `supabase/migrations/20261201000900_info_sources.sql`（設計の要点）
 ```sql
@@ -703,6 +745,9 @@ id = "…"
 {
   "date": "2026-12-02",
   "weekday": "水",
+  "dayLabel": "tomorrow",
+  "listName": "保育園",
+  "isDayOff": false,
   "template": [
     { "id": "note", "label": "ひとこと",
       "instruction": "明日の天気予報（気温・雨・風）と明日の情報（行事・持ち物・提出物・給食など）の両方から、服装・雨具・持ち物などで特に気をつけることを、保護者へのひとことにまとめる。大事なものから1〜2文",
@@ -718,25 +763,32 @@ id = "…"
   "entries": [
     { "heading": "", "targets": ["幼児"], "content": "上履きを持ち帰ります", "sourceTitle": "12月の園だより" },
     { "heading": "給食", "targets": [], "content": "ごはん、鶏の照り焼き、…", "sourceTitle": "12月の献立表" },
-    { "heading": "おやつ", "targets": [], "content": "牛乳、おにぎり", "sourceTitle": "12月の献立表" }
+    { "heading": "おやつ", "targets": [], "content": "牛乳、おにぎり", "sourceTitle": "12月の献立表" },
+    { "heading": "", "targets": [], "content": "スイミングは休講です", "sourceTitle": "スイミング教室のお知らせ" }
   ],
   "notices": [ { "heading": "避難訓練", "content": "日にちは未定です", "sourceTitle": "12月の園だより" } ]
 }
 ```
 - 上限: `template` 1〜5欄（`id` は英小文字・数字・`-`、`instruction` 200文字、`maxLength` 10〜120）、`entries` 最大 30件、`notices` 最大 10件、各 300文字、本文 32KB。
 
-応答（テンプレートの欄の id ごとの文）
+応答（テンプレートの欄の id ごとの文と、リスト名に関連する entries の番号）
 ```json
-{ "sections": { "note": "朝は5℃と冷えるので厚手の上着を。雨の心配はなく、上履きを持ち帰る日です。給食は鶏の照り焼きです" } }
+{ "sections": { "note": "朝は5℃と冷えるので厚手の上着を。雨の心配はなく、上履きを持ち帰る日です。給食は鶏の照り焼きです" },
+  "relatedEntries": [0, 1, 2] }
 ```
-- Worker はリクエストの `template` から Gemini の `responseSchema`（欄の id ごとの文字列）を組み立てて指定し、返ってきた JSON を検証（すべての欄がある、各 1〜`maxLength`文字、改行なし）してから返す。検証に失敗したら 502 `upstream_error`。フロントでも `Advice.create` で再度検証する。
+- `relatedEntries` は `entries` の番号（0始まり）。範囲外・重複は Worker とフロントで捨てる。
+- Worker はリクエストの `template` から Gemini の `responseSchema`（欄の id ごとの文字列と `relatedEntries`）を組み立てて指定し、返ってきた JSON を検証（すべての欄がある、各 1〜`maxLength`文字、改行なし）してから返す。検証に失敗したら 502 `upstream_error`。フロントでも `Advice.create` で再度検証する。
 
 Gemini への指示（`prompts.ts`。システム指示として渡す）
 ```
-あなたは保育園に子どもを通わせる保護者に、明日の準備のアドバイスをする係です。
-- 入力の entries は「明日の日付が書かれていた情報」、notices は「今月のお知らせ」です。
-  資料ごとに書き方が違うので、内容を読んで、明日の準備に関係するもの（持ち物・行事・提出物・給食など）を見つけてください。
-- 入力の weather は明日の天気予報です。気温・雨・風から言える服装や雨具の注意も、必ず検討してください。
+あなたは子どもの保護者に、{今日|明日}の準備のアドバイスをする係です。
+- 保護者は「{listName}」という持ち物リストの準備を終えたところです。
+- 入力の entries は「対象日の日付が書かれていた情報」、notices は「今月のお知らせ」です。
+  資料ごとに書き方が違うので、内容を読んで、リスト名「{listName}」に関連し、準備に関係するもの（持ち物・行事・提出物・給食など）を見つけてください。
+  リスト名と関係の無い情報（別の習い事の予定など）はアドバイスに使わないでください。
+- relatedEntries には、リスト名に関連する entries の番号をすべて入れてください。判断に迷うものは入れてください。
+- isDayOff が true のときはお休みの日です。登園の準備ではなく、天気から言えることを中心にしてください。
+- 入力の weather は対象日の天気予報です。気温・雨・風から言える服装や雨具の注意も、必ず検討してください。
 - template の欄ごとに、instruction に沿った文を書いてください。各欄は改行なし・maxLength 文字以内。
 - 使ってよい情報は、入力の JSON（天気・entries・notices）だけです。
   それ以外のこと（書かれていない行事・持ち物・天気、園や子どもについての推測）は書かないでください。
@@ -847,28 +899,27 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 | B1 | 登園かお迎えの時間帯に降水 ≧ 0.5mm、または日の天気が rain / drizzle / thunder | {朝から\|夕方から}雨の予報です。レインコートと長靴を | 1 |
 | B2 | B1 に当てはまらず、`precipitationProbabilityMax` ≧ 50 または `precipitationSum` ≧ 1 | 雨が降るかもしれません。念のため雨具を | 2 |
 | B3 | 雪 | 長靴と、濡れたときの着替えを多めに | 1 |
-| B4 | `tempMax` ≧ 28 | 水筒・帽子を忘れずに（熱中症対策） | 3 |
 
-- B4 の「水筒・帽子」は天気だけから出す一般的な文。園の持ち物ルールと合わない場合は消す（8章 Q-A14）。
+- 登録情報に無い一般的な持ち物（「水筒・帽子」など）はルールで出さない（Q-A14 回答。園の決まりと食い違って混乱しないように）。雨具・防寒は天気から直接言えることなので出す。
 - 雪のときは C1 と B3 が両方当てはまるが、グループが違うので両方入りうる（長さの範囲で）。
 
 ### 4.3 明日の情報（グループ：情報）
 | ID | 条件 | 文 | 優先 |
 |---|---|---|---|
-| I1 | 明日の情報が1件以上 | 明日の情報が{n}件あります。下の一覧をご確認ください | 2 |
+| I1 | 対象日の情報が1件以上 | {今日\|明日}の情報が{n}件あります。下の一覧をご確認ください | 2 |
 | I2 | 明日の情報が0件で、今月のお知らせが1件以上 | 今月のお知らせもご確認ください | 6 |
 
 ### 4.4 ひとこと（グループ：ひとこと）
 | ID | 条件 | 文 | 優先 |
 |---|---|---|---|
 | N1 | 日の天気が thunder（雷雨） | 雷の予報です。お迎え時の空模様にご注意を | 1 |
-| N2 | 土日で、明日の情報が無い | 明日はお休みの日です。ゆっくり過ごしてください | 2 |
+| N2 | お休みの日（`isDayOff`：対象日が土日で、その日の情報が1件も無い） | {今日\|明日}はお休みの日です。ゆっくり過ごしてください | 2 |
 | N0 | 文が足りないときの締め | 準備ばっちりです。いってらっしゃい！ | 9 |
 
 ### 4.5 テストすべきケース（抜粋）
 - 各閾値のちょうど・前後（例 `tempMin` = 3, 3.1, 8, 8.1）。
 - 雨の判定: 時間帯の降水だけ／日の合計だけ／確率だけ（`null` のとき確率のルールを飛ばす）。
-- 明日の情報が0件・1件・30件、お知らせあり、土日。
+- 明日の情報が0件・1件・30件、お知らせあり、土日で情報なし（お休み）・土日で情報あり（普通の日）、平日の祝日（普通の日）。
 - 組み立て: 優先度の順・同じグループから1文まで・最大3文・maxLength を超えない・天気のルールが無いときの C0・N0 の補い。
 - テンプレートに独自の欄を足したとき・欄を減らしたとき（使えるルールの無い欄の文）。
 - 同じ入力なら必ず同じ出力（ルール判定は決定的）。
@@ -880,10 +931,10 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 ### 5.1 画面一覧（追加・変更）
 | # | 画面 | URL | 変更・内容 |
 |---|---|---|---|
-| S2 | チェック画面（変更） | `#/lists/:id` | 準備OKで、アドバイス対象のリストなら「準備OK」バナーの下に **電車パレード → 明日のアドバイス** を出す（5.2） |
+| S2 | チェック画面（変更） | `#/lists/:id` | 準備OKで、設定でアドバイスを出すリストなら「準備OK」バナーの下に **電車パレード → {今日\|明日}のアドバイス** を出す（5.2） |
 | S5 | アプリ設定（変更） | `#/settings` | 「明日のアドバイス」の節を追加：「アドバイスの設定」「登録情報」へのリンク |
-| S7 | アドバイスの設定（新規） | `#/settings/advice` | 共有モードでは世帯で共通（夫婦のどちらが変えても同じ）。**自分向けとみなす語**（語の追加・削除。「各クラス」「全体」はワンタップで追加。説明「資料の『対象』にこの語が含まれる情報だけを出します。空なら全部出します」）、アドバイスを出すリスト（チェックボックス）、AI を使う（スイッチ。中継サーバーが無いビルドでは出さない） |
-| S8 | 登録情報（管理画面・新規） | `#/info` | 5.5。登録した資料の一覧（参照）・登録・削除。夫婦のどちらでも操作でき、相手の操作もすぐ反映 |
+| S7 | アドバイスの設定（新規） | `#/settings/advice` | 共有モードでは世帯で共通（夫婦のどちらが変えても同じ）。**自分向けとみなす語**（語の追加・削除。「各クラス」「全体」はワンタップで追加。説明「資料の『対象』にこの語が含まれる情報だけを出します。空なら全部出します」）、**アドバイスを出すリスト**（「すべてのリスト」／「選んだリストだけ」の切り替え。選んだリストだけのときはリストのチェックボックス）、AI を使う（スイッチ。中継サーバーが無いビルドでは出さない） |
+| S8 | 登録情報（管理画面・新規） | `#/info` | 5.5。登録した資料の一覧（参照）・登録・削除と、**アドバイスの作り直し**。夫婦のどちらでも操作でき、相手の操作もすぐ反映 |
 | S9 | 登録・確認（新規） | `#/info/new` ・ `#/info/:id/edit` | 5.4 |
 | S10 | 資料の中身（新規） | `#/info/:id` | 5.5。1件の資料の項目の一覧（参照）。「直す」「差し替え」で S9、「削除」で確認ダイアログ |
 
@@ -897,17 +948,18 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 │ ┌──────────────────────┐ │
 │ │ 🚃→→→  (右から左へ)    │ │  電車パレード（高さ 72px 程度）
 │ └──────────────────────┘ │
-│ 明日 12/2(水) のアドバイス  │
+│ 明日 12/2(水) のアドバイス  │  12時前なら「今日 12/1(火) の…」
 │ 朝は5℃と冷えるので厚手の上着  │  ひとこと（テンプレートの欄。
 │ を。雨の心配はなく、上履きを持  │  1欄だけなので見出しは出さない）
 │ ち帰る日です。給食は…          │
 │ ─────────────────        │
 │ 晴れ 12℃/5℃ 降水10%      │  天気の要約（小さい文字）
 │ 天気データ：Open-Meteo      │  出典（リンク）
-│ ┌ 明日の情報 ────────────┐ │  明日の日付の項目をそのまま（小さい文字）
+│ ┌ 明日の情報 ────────────┐ │  リストに関連する項目（小さい文字）
 │ │ 上履きを持ち帰ります      │ │    {見出し：}内容（資料の題名）
 │ │ 給食：ごはん、鶏の…       │ │
 │ │ おやつ：牛乳、おにぎり    │ │
+│ │ ほかの情報 1件 ▸          │ │  関連しない項目（たたむ）
 │ └────────────────────┘ │
 │ ┌ 今月のお知らせ ─────────┐ │
 │ │ 避難訓練：日にちは未定です │ │
@@ -920,7 +972,9 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 └──────────────────────────┘
 ```
 - 欄が1つのとき（既定）は見出しを出さず、文だけを少し大きめの文字で出す。欄が2つ以上のときは、テンプレートの `label`（保存済みのアドバイスは保存した見出し）を見出しにする。
-- 「明日の情報」は種類で分けず、資料の並び（1.1 `entriesOn`）のまま「{見出し：}内容」で出す。多いときは最初の5件と「ほか n 件」（タップで全部）。各行の小さい文字で資料の題名を出す。
+- 見出しの「今日／明日」は `dayLabel` で出し分ける（12時前は「今日」、12時以降は「明日」）。
+- 「明日の情報」は種類で分けず、資料の並び（1.1 `entriesOn`）のまま「{見出し：}内容」で出す。**リスト名に関連する項目**（`basis.entries[].related`。Gemini が選ぶ。ルール判定のときは全部）を上に出し、関連しない項目は「ほかの情報 n件」にたたむ（タップで開く。見落とし防止のため隠しきらない）。多いときは最初の5件と「ほか n 件」（タップで全部）。各行の小さい文字で資料の題名を出す。
+- お休みの日（`isDayOff`）は、見出しの横に小さく「お休みの日」と出す。
 - 読み込み中はテンプレートの欄の数だけ枠を薄く表示（高さを先に確保して、表示後に持ち物の位置が何度も動かないようにする）。
 - 天気が取れない: 「天気を取得できませんでした」と、明日の情報・お知らせだけを出す（保存しない。次に開いたとき再挑戦）。
 - 自分向けの語が未登録: 情報は全部出し、欄の下に小さく「対象のクラスで絞り込むには、設定で自分向けの語を登録してください」＋S7 へのリンク。
@@ -968,6 +1022,10 @@ export const VEHICLES: readonly VehicleConfig[] = [
   - 行をタップ → S10。行の右端のゴミ箱 → 確認ダイアログ「『12月の園だより』を削除しますか？ 夫婦どちらの画面からも消えます」→ 削除。
   - 下部の固定バーに「＋ 登録」（S9）。
   - 何も無いときは「まだ登録がありません。おたよりや献立表などの PDF・写真を登録しましょう」。
+- **アドバイスの作り直し**（Q-A16 回答）: S8 の資料一覧の上に「{今日\|明日} 12/2(水) のアドバイス」の節を置き、その対象日に作ったアドバイスをリストごとに1行で出す（リスト名・ひとことの最初の部分・作った時刻・`作り直し 1/3`）。
+  - 各行の「作り直す」→ 確認ダイアログ「保育園の明日のアドバイスを作り直しますか？（今日あと2回）」→ 天気と登録情報を取り直して作り直し、置き換える（`AdviceService.regenerate`）。夫婦の画面にも Realtime で反映する。
+  - 上限は**リスト・対象日ごとに3回**（Gemini の呼び出しを増やしすぎないため）。上限に達したらボタンを押せなくし「今日はこれ以上作り直せません」。
+  - まだ作っていないリスト（準備OKになっていない）は出さない。資料を登録・差し替えした直後は、この節に「登録した情報をアドバイスに反映するには作り直してください」と小さく出す。
 - **S10 中身（参照）**: 項目を日付順（日付なしは最後に「日付なし」の見出し）で、見出し・対象・内容。自分向けの語での絞り込みで表示されない項目は薄く表示し「対象外」と添える。下部に「直す」「差し替え」（S9）と「削除」。
 - **同時操作**: 相手が資料を消したときに S10・S9 を開いていたら、一覧に戻して「この資料は削除されました」（既存の `useLeaveWhenListGone` と同じ考え方）。S9 で直している最中に相手が同じ資料を直した場合は、保存した方が後勝ち（警告は出さない。8章 Q-A21）。
 - **オフライン**: 共有モードで通信できないときは、最後に読み込んだ一覧を表示し、登録・削除は既存と同じ「オフラインのため保存できません」のエラーを出す。
@@ -986,11 +1044,11 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - `InfoLibrary`: `entriesOn`（絞り込み・重複・並び）、`noticesFor`（`month` あり／なし）、`withEntry` / `withoutSource`。
 - `entryDrafts`: 年の解決、空の内容、上限で切る。
 - `AdviceTemplate`: 欄の数・id の重複・形式。`Advice.create`: 欄の不足・余分・空・改行・長すぎ。
-- `DailyForecast` / `weatherCode`、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0時前後、月末・年末）。
+- `DailyForecast` / `weatherCode`、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0:00・11:59・12:00・23:59、月末・年末）・`isDayOff`（土日・情報の有無）・`AdviceSettings.isAdviceEnabledFor`。
 - `AdviceContext.toExternalPayload`: **送る項目の一覧がスナップショットと一致すること**（ID・作成者・日時が含まれないこと、テンプレートが入ること）。
 
 ### 6.2 アプリケーション
-- `AdviceService`: 保存済みがあれば天気も advisor も呼ばない／同時に2回呼んでも生成は1回／天気失敗では保存しない／自分向けの語が未登録でも作る／`saveIfAbsent` が相手の保存を返したらそれを表示。偽の `WeatherGateway`・advisor と `InMemory*Repository`、固定の Clock。
+- `AdviceService`: 設定で対象外のリストは `disabled`／リストごとに別のアドバイス／作り直しで置き換わり回数が増え、3回を超えると拒否／保存済みがあれば天気も advisor も呼ばない／同時に2回呼んでも生成は1回／天気失敗では保存しない／自分向けの語が未登録でも作る／`saveIfAbsent` が相手の保存を返したらそれを表示。偽の `WeatherGateway`・advisor と `InMemory*Repository`、固定の Clock。
 - `FallbackAdvisor`: 主が無い・`useAi` が false・`AdvisorError(limit)`・例外・タイムアウト・欄の足りない応答 → 副の結果と理由。
 - `InfoImportService`: 偽の `PdfReader` / `ImagePreparer` / `EntryExtractionGateway`。文字のある PDF は文字で・無い PDF は画像で送る、枚数・文字数の上限、差し替えで `id` が保たれる。
 
@@ -1051,6 +1109,10 @@ export const VEHICLES: readonly VehicleConfig[] = [
 | 資料単位で保存・削除する（集約を丸ごと保存しない） | 夫婦が別々の資料を同時に登録・削除しても互いの操作を消さない。置き換えは RPC で原子的 | `InfoLibrary` を丸ごと保存 |
 | 同じ期間の資料を自動で置き換えない（差し替えは S10 から明示的に） | 種類を固定しないので「同じ資料の新しい版」を判定できない。同じ月に複数の資料（おたよりと献立表）があるのが普通 | 題名が同じなら置き換え |
 | アドバイスは「先に保存した方が勝ち」（`saveIfAbsent`） | 夫婦の画面で別々のアドバイスが出ないように。日付ごとに1回の方針とも合う | 後勝ちで上書き |
+| アドバイスをリストごとに作り、リスト名との関連は Gemini に判断させる（Q-A2 回答） | 項目に種類が無いので、リスト名と資料の関係をルールでは決められない。関連しない項目もたたんで残し、見落としを防ぐ | 資料ごとに「どのリスト向けか」を登録時に選ばせる（8章 Q-A26） |
+| 12時を境に今日／明日を切り替える（Q-A7 回答） | 朝の登園前の準備では今日の、夜の準備では明日のアドバイスが要る | 常に翌日（当初案） |
+| お休みの日は「土日で情報なし」だけで判定（Q-A8 回答） | 祝日の一覧を持たずに済む。土曜保育・行事がある土日は情報があるので普通の日になる | 祝日の一覧を持つ |
+| 作り直しは管理画面から、1日3回まで（Q-A16 回答） | チェック画面は「使う」画面なので操作を増やさない。Gemini の無料枠を使い切らないように | チェック画面にボタン |
 | アドバイスに欄の見出しと元情報の写し（`basis`）を保存 | 後からテンプレートや登録情報を直しても、表示中のアドバイスと元情報が食い違わない | 表示のたびに今の項目・テンプレートを読む |
 | 名前の置き換えをしない（Q-A19 回答） | 登録した情報はすべて Gemini に渡してよい前提 | 名前リストで「〇〇」に置き換える（当初案） |
 | 外部に送る内容は `AdviceContext.toExternalPayload` だけが作る | 何を送っているかを1か所で確かめられるようにしておく | GeminiAdvisor の中で組み立てる |
@@ -1068,22 +1130,24 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - **Q-A22. 献立表の読み取り方** → **Gemini で読み取ってよい**。文字のある PDF は文字を送る。献立表専用のルール読み取りは作らない。
 - **Q-A23. 項目の種類** → **種類で縛らない**。明日に関連する情報を**テンプレートに沿って**出す。項目は日付・見出し・対象・内容だけにし、アドバイスは出力テンプレートに沿って作る（1.1・3.3・4章）。
 - **Q-A24. 登録の方法** → **追加なし**（PDF・写真・テキスト・手入力の4つ）。
+- **Q-A2. アドバイスを出すリスト** → **すべてのリストで出すか、選んだリストだけで出すかを設定で選べる**ようにする（既定はすべて）。アドバイスはリストごとに作り、リスト名に関連する情報を出す（Gemini がリスト名から関連する項目を選ぶ。ルール判定のときは全部出す）（1.1・3.3・5.2）。
+- **Q-A7. 「明日」の決め方** → **0時0分〜11時59分は今日、12時0分以降は明日**のアドバイス（`adviceTargetDate`）。12時ちょうどは明日とした。
+- **Q-A8. お休みの日** → **対象日が土日で、その日の情報が1件も無ければお休みの日**。祝日の一覧は持たない（平日の祝日は普通の日）。
+- **Q-A14. 一般的な持ち物の文** → **出さない**。ルールの「水筒・帽子」を削除（4.2）。
+- **Q-A16. アドバイスの作り直し** → **管理画面 S8 に付ける**。リスト・対象日ごとに1日3回まで（5.5）。
 - **Q-A25. テンプレートの中身** → **「ひとこと」1欄だけ**。天気予報も加味する（Gemini には毎回天気を渡し、指示でも天気と明日の情報の両方を踏まえさせる。ルール判定も天気のルールが中心）。テンプレートは設定ファイルで持ち、アプリの画面からは編集しない（1.1・4章）。
 
 #### 未回答
-- **Q-A2. アドバイスを出すリスト**: 「旅行」など保育園以外のリストで準備OKになったときは出さない方がよいと考え、設定 S7 で対象のリストを選ぶようにした。すべてのリストで出す方がよいか。
 - **Q-A4. 画像の大きさ**: 長辺 1600px の JPEG にする予定。文字が小さい資料で読み間違いが多ければ大きくする（Gemini の無料枠の回数・容量との兼ね合い）。
 - **Q-A5. 降水確率**: Open-Meteo の JMA モデルでは降水確率が取れない（または一部の期間だけ）可能性がある。取れないときは降水量と天気コードだけで雨を判定する。降水確率をどうしても使いたい場合は、確率だけ別のモデル（`best_match` 等）から取る方法がある。
 - **Q-A6. 出典の表示**: 「天気データ：Open-Meteo」とリンクを出す。Open-Meteo の利用条件に沿って、気象庁のデータが元である旨（例「気象庁のデータを Open-Meteo 経由で取得」）も併記するか。
-- **Q-A7. 「明日」の決め方**: 指示どおり常に「端末の日付の翌日」にした。朝（登園前）に準備をした場合も明日のアドバイスになる。例えば **午前10時より前は「今日」のアドバイス**にする、といった切り替えが必要か。
-- **Q-A8. お休みの日**: 明日が土日のときも天気のアドバイスは出す。祝日・年末年始・土曜保育の扱い（祝日の一覧を持つか、明日の情報が無い日をお休みとみなすか）を決めたい。
 - **Q-A9. 項目の重複**: 複数の資料に同じ情報があるとき、日付が同じで見出しと内容がほぼ同じなら1件にまとめ、新しい資料の方を残す。内容が少し違う（「運動会」と「運動会（雨天時は12/9）」）ときは両方出る。これでよいか。
 - **Q-A12. バックアップ**: 設定・登録情報・アドバイスはバックアップファイルに含めない設計にした（共有モードでは Supabase にあり、資料から読み取り直せる）。含めたいか。
 - **Q-A13. 中継サーバーのデプロイ**: 第1版は手元で `wrangler deploy`。GitHub Actions で `worker/` の変更時に自動デプロイ（Cloudflare の API トークンを GitHub の Secrets に保存）にするか。
-- **Q-A14. 一般的な持ち物の文**: ルールの B4「水筒・帽子を忘れずに」は天気から出す一般論で、園の決まりと合わないこともある。こうした「登録情報に無い持ち物」をルールで出してよいか（Gemini には「渡した情報以外は書かない」と指示するので、Gemini では出ない可能性が高い。両者の差が気になる場合はルールからも外す）。
 - **Q-A15. 表示位置と持ち物のずれ**: 準備OKで上部にパレードとアドバイスと明日の情報（高さ 350px 程度）が増え、持ち物の行が下にずれる。全部チェックした後なので問題ないと考えたが、「チェックしても持ち物の位置は動かさない」方針を厳密に守るなら、リストの下に出す・シートで出す、などに変える。
-- **Q-A16. アドバイスの作り直し**: 指示どおり日付ごとに1回だけ作る。夕方に作った後で天気予報が変わったり、資料を登録し直したりしても古いまま。Gemini が失敗してルールで作った場合もその日はルールのまま。「作り直す」ボタン（1日数回まで）を付けるか。
 - **Q-A17. 1日の上限の値**: アドバイス 20回／日、読み取り 30回／日（どちらも世帯全体）を仮の値にした。Gemini の無料枠の範囲で調整する。
 - **Q-A18. 車両の色**: 仮の色はラインカラーに近い値を入れた。バス2種（小田急バス・京王バス）は車体の色、かがやき・はやぶさ・こまちは車体の帯の色の近似。好みの色があれば指定してほしい。
 - **Q-A20. ローカルモードから共有モードへの引き継ぎ**: ローカルモード（Supabase なしのビルド）で登録した資料を、共有モードに切り替えたときに引き継ぐ機能は作らない（今は共有モードで運用しているため）。必要か。
 - **Q-A21. 同じ資料を夫婦が同時に直したとき**: 後から保存した方の内容になり、先に保存した人の修正は警告なしに消える（リストと同じ後勝ち）。資料の修正は頻度が低いので十分と考えたが、「相手が先に直しています」と知らせる必要があるか。
+- **Q-A26. リスト名との関連の決め方**: 項目がどのリストに関連するかは、Gemini がリスト名と内容から判断する作りにした（Gemini が使えない日は全部表示）。判断が外れて困る場合は、資料の登録時に「どのリスト向けか」（例「12月の園だより」→ 保育園）を選ばせ、確実に絞る方法もある。Gemini 任せでよいか。
+- **Q-A27. 作り直しの回数**: リスト・対象日ごとに1日3回までにした。足りるか。また、中継サーバーの1日の上限（Q-A17、アドバイス 20回）はリストの数×（1＋作り直し）を考えて増やす必要があるかもしれない。
