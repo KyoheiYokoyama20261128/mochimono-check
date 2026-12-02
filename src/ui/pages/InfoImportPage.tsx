@@ -5,7 +5,8 @@ import { ValidationError } from '../../domain/checklist/errors';
 import type { AudienceKeywords } from '../../domain/info/AudienceKeywords';
 import { blankEntryDraft, EntryDraftError, parseTargets, type EntryDraft } from '../../domain/info/entryDrafts';
 import { INFO_CONTENT_MAX_LENGTH, INFO_HEADING_MAX_LENGTH } from '../../domain/info/InfoEntry';
-import { INFO_TITLE_MAX_LENGTH } from '../../domain/info/InfoSource';
+import { IMPORT_IMAGES_MAX, IMPORT_TEXT_MAX_LENGTH } from '../../domain/info/importRules';
+import { INFO_TITLE_MAX_LENGTH, type InfoSource } from '../../domain/info/InfoSource';
 import { INFO_ENTRIES_MAX } from '../../domain/info/InfoSourceEntry';
 import { YearMonth, YearMonthRange } from '../../domain/info/YearMonth';
 import { LocalDate } from '../../domain/shared/LocalDate';
@@ -30,45 +31,284 @@ interface Row {
 
 const toRows = (entries: readonly EntryDraft[]): Row[] => entries.map((draft) => ({ draft, targetsText: draft.targets.join('、') }));
 
-/** S9 登録・確認（design-advice.md 5.4）。/info/new は新規、/info/:id/edit は保存済みの資料を直す */
-export function InfoImportPage() {
+/**
+ * S9 登録・確認（design-advice.md 5.4）。
+ * /info/new は新規、/info/:id/edit は保存済みの資料を直す、/info/:id/replace は読み直して差し替える
+ */
+export function InfoImportPage({ replace = false }: { replace?: boolean }) {
   const { id } = useParams();
-  return id === undefined ? <NewImport /> : <EditImport sourceId={id} />;
+  if (id === undefined) return <ImportFlow replacing={null} parent="/info" />;
+  return replace ? <ReplaceImport sourceId={id} /> : <EditImport sourceId={id} />;
 }
 
-/** 新規: 登録の方法を選ぶ → 下書きを直す */
-function NewImport() {
+type ReadMethod = 'pdf' | 'image' | 'text';
+
+/** 差し替え: 元の資料の題名・対象期間・登録の方法を既定にして読み直す。保存するまで元の資料は変わらない */
+function ReplaceImport({ sourceId }: { sourceId: string }) {
+  const library = useInfoLibrary();
+  const leaving = useLeaveWhenSourceGone(sourceId, library);
+  const found = library.status === 'ready' ? library.data.source(sourceId) : null;
+  if (library.status === 'error') return <ErrorPage title="差し替え" parent={`/info/${sourceId}`} error={library.error} />;
+  if (leaving || found === null) return <div className="page" aria-busy="true" />;
+  return <ReplaceFlow key={sourceId} source={found} />;
+}
+
+/** 開いたときの資料を既定に使う（相手の更新で入力中の画面を作り直さない） */
+function ReplaceFlow({ source }: { source: InfoSource }) {
+  const [initial] = useState(source);
+  return <ImportFlow replacing={initial} parent={`/info/${initial.id}`} />;
+}
+
+/** 方法を選ぶ → （読み取り）→ 下書きを直す */
+function ImportFlow({ replacing, parent }: { replacing: InfoSource | null; parent: string }) {
   const { advice } = useServices();
-  const [draft, setDraft] = useState<ImportDraft | null>(null);
-  if (draft !== null) return <DraftEditor initial={draft} parent="/info" />;
+  const importer = advice.importer;
+  const [method, setMethod] = useState<ReadMethod | null>(() =>
+    replacing !== null && replacing.method !== 'manual' && importer.canRead ? replacing.method : null,
+  );
+  const [draft, setDraft] = useState<{ value: ImportDraft; read: boolean } | null>(null);
+  if (draft !== null) {
+    return (
+      <DraftEditor
+        initial={draft.value}
+        parent={parent}
+        heading={replacing !== null ? '差し替え' : '内容の確認'}
+        startDirty={draft.read}
+        replacingTitle={replacing?.title ?? null}
+      />
+    );
+  }
+  if (method !== null) {
+    return <ReadForm method={method} replacing={replacing} parent={parent} onChangeMethod={() => setMethod(null)} onRead={(value) => setDraft({ value, read: true })} />;
+  }
+  const title = replacing !== null ? '差し替え' : '登録';
   return (
     <div className="page">
-      <PageHeader title="登録" back={{ parent: '/info', label: '一覧' }} />
+      <PageHeader title={title} back={{ parent, label: replacing !== null ? '戻る' : '一覧' }} />
       <main className="page__content">
+        {replacing !== null && <p className="card__text">「{replacing.title}」の中身を、読み直した内容で置き換えます。保存するまで元の資料は変わりません。</p>}
         <section className="card" aria-labelledby="method-title">
           <h2 id="method-title" className="card__title">
             登録の方法
           </h2>
           <div className="method-buttons">
-            <button type="button" className="button button--secondary" disabled>
-              PDF
-            </button>
-            <button type="button" className="button button--secondary" disabled>
-              写真・画像
-            </button>
-            <button type="button" className="button button--secondary" disabled>
-              テキストを貼り付け
-            </button>
+            {(Object.keys(READ_METHODS) as ReadMethod[]).map((m) => (
+              <button key={m} type="button" className="button button--secondary" disabled={!importer.canRead} onClick={() => setMethod(m)}>
+                {READ_METHODS[m].label}
+              </button>
+            ))}
             <button
               type="button"
               className="button button--primary"
-              onClick={() => setDraft(advice.importer.blankDraft({ period: advice.importer.defaultPeriod() }))}
+              onClick={() =>
+                setDraft({
+                  value: importer.blankDraft({
+                    period: replacing?.period ?? importer.defaultPeriod(),
+                    title: replacing?.title,
+                    replacingSourceId: replacing?.id ?? null,
+                  }),
+                  read: false,
+                })
+              }
             >
               手入力
             </button>
           </div>
-          {!advice.relayAvailable && <p className="card__text">資料の読み取りは中継サーバーが設定されていないため使えません。手入力で登録できます。</p>}
+          {importer.canRead ? (
+            <p className="card__text card__text--muted">PDF・写真・テキストは AI が読み取ります。読み取った内容は保存する前に確認・修正できます。</p>
+          ) : (
+            <p className="card__text">資料の読み取りは中継サーバーが設定されていないため使えません。手入力で登録できます。</p>
+          )}
         </section>
+      </main>
+    </div>
+  );
+}
+
+const READ_METHODS: Record<ReadMethod, { label: string; title: string }> = {
+  pdf: { label: 'PDF', title: 'PDF を読み取る' },
+  image: { label: '写真・画像', title: '写真を読み取る' },
+  text: { label: 'テキストを貼り付け', title: 'テキストを読み取る' },
+};
+
+function isAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'AbortError';
+}
+
+/** ファイル・テキストと対象期間・題名を入れて読み取る。読み取り中は中止できる。失敗したら理由を出し、下書きは作らない */
+function ReadForm({
+  method,
+  replacing,
+  parent,
+  onChangeMethod,
+  onRead,
+}: {
+  method: ReadMethod;
+  replacing: InfoSource | null;
+  parent: string;
+  onChangeMethod: () => void;
+  onRead: (draft: ImportDraft) => void;
+}) {
+  const { advice } = useServices();
+  const importer = advice.importer;
+  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState('');
+  const [title, setTitle] = useState(replacing?.title ?? '');
+  const [period, setPeriod] = useState(() => replacing?.period ?? importer.defaultPeriod());
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const fileId = useId();
+  const titleId = useId();
+  const textId = useId();
+
+  // 画面を離れたら読み取りを中止する
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const ready = method === 'text' ? text.trim().length > 0 : files.length > 0;
+  const read = async () => {
+    const c = new AbortController();
+    controller.current = c;
+    setReading(true);
+    setError(null);
+    const hint = { period, title, replacingSourceId: replacing?.id ?? null };
+    try {
+      let draft: ImportDraft;
+      if (method === 'pdf') {
+        const file = files[0];
+        if (file === undefined) return;
+        draft = await importer.readPdf(await file.arrayBuffer(), file.name, hint, c.signal);
+      } else if (method === 'image') {
+        draft = await importer.readImages(files, hint, c.signal);
+      } else {
+        draft = await importer.readText(text, hint, c.signal);
+      }
+      if (!c.signal.aborted) onRead(draft);
+    } catch (e) {
+      if (!isAbort(e) && !c.signal.aborted) setError(errorMessage(e));
+    } finally {
+      if (controller.current === c) {
+        controller.current = null;
+        setReading(false);
+      }
+    }
+  };
+  const cancel = () => {
+    controller.current?.abort();
+    controller.current = null;
+    setReading(false);
+  };
+
+  const textLength = [...text].length;
+  return (
+    <div className="page page--with-bar">
+      <PageHeader title={READ_METHODS[method].title} back={{ parent, label: '戻る' }} />
+      <main className="page__content">
+        {reading && (
+          <p className="notice read-form__status" role="status">
+            読み取り中…（30秒ほどかかります）
+          </p>
+        )}
+        {error !== null && (
+          <p className="form-error form-error--block" role="alert">
+            {error}
+          </p>
+        )}
+        <fieldset className="card read-form" disabled={reading}>
+          {method === 'text' ? (
+            <div className="field">
+              <label className="field__label" htmlFor={textId}>
+                資料の文字
+              </label>
+              <textarea
+                id={textId}
+                className="field__input read-form__text"
+                rows={10}
+                value={text}
+                placeholder="おたより・メールなどの文字を貼り付けてください"
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setError(null);
+                }}
+              />
+              <p className={`field__hint${textLength > IMPORT_TEXT_MAX_LENGTH ? ' field__hint--error' : ''}`}>
+                {textLength.toLocaleString('ja-JP')} / {IMPORT_TEXT_MAX_LENGTH.toLocaleString('ja-JP')}文字
+              </p>
+            </div>
+          ) : (
+            <div className="field">
+              <span className="field__label">{method === 'pdf' ? 'PDF ファイル' : `写真・画像（${IMPORT_IMAGES_MAX}枚まで）`}</span>
+              <label htmlFor={fileId} className="button button--secondary button--block file-button">
+                {method === 'pdf' ? 'ファイルを選ぶ' : files.length > 0 ? '選び直す' : '写真を選ぶ・撮る'}
+              </label>
+              <input
+                id={fileId}
+                className="visually-hidden"
+                type="file"
+                accept={method === 'pdf' ? 'application/pdf,.pdf' : 'image/*'}
+                multiple={method === 'image'}
+                onChange={(e) => {
+                  setFiles([...(e.target.files ?? [])]);
+                  setError(null);
+                  e.target.value = '';
+                }}
+              />
+              {files.length > 0 && (
+                <ul className="file-list" aria-label="選んだファイル">
+                  {files.map((f, i) => (
+                    <li key={`${f.name}-${i}`} className="file-list__item">
+                      {f.name || `画像 ${i + 1}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {method === 'pdf' && <p className="field__hint">文字のある PDF は文字を、スキャンした PDF はページの画像（{IMPORT_IMAGES_MAX}ページまで）を読み取ります。</p>}
+            </div>
+          )}
+          <div className="field">
+            <label className="field__label" htmlFor={titleId}>
+              題名（任意）
+            </label>
+            <input
+              id={titleId}
+              className="field__input"
+              value={title}
+              maxLength={INFO_TITLE_MAX_LENGTH}
+              placeholder="空なら資料から付けます"
+              enterKeyHint="done"
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <PeriodField period={period} onChange={setPeriod} />
+          <p className="field__hint">年は対象期間から決めます。年度の資料（4月〜翌3月）は「年度」を選んでください。</p>
+        </fieldset>
+        {!reading && (
+          <button type="button" className="button button--link" onClick={onChangeMethod}>
+            登録の方法を選び直す
+          </button>
+        )}
+      </main>
+      <BottomActionBar>
+        {reading ? (
+          <button type="button" className="button button--secondary" onClick={cancel}>
+            中止
+          </button>
+        ) : (
+          <button type="button" className="button button--primary" onClick={() => void read()} disabled={!ready}>
+            読み取る
+          </button>
+        )}
+      </BottomActionBar>
+    </div>
+  );
+}
+
+function ErrorPage({ title, parent, error }: { title: string; parent: string; error: unknown }) {
+  return (
+    <div className="page">
+      <PageHeader title={title} back={{ parent, label: '戻る' }} />
+      <main className="page__content">
+        <StatusMessage>{errorMessage(error)}</StatusMessage>
       </main>
     </div>
   );
@@ -95,17 +335,8 @@ function EditImport({ sourceId }: { sourceId: string }) {
   }, [advice, sourceId]);
 
   if (leaving || state.status === 'loading') return <div className="page" aria-busy="true" />;
-  if (state.status === 'error') {
-    return (
-      <div className="page">
-        <PageHeader title="直す" back={{ parent: '/info', label: '一覧' }} />
-        <main className="page__content">
-          <StatusMessage>{errorMessage(state.error)}</StatusMessage>
-        </main>
-      </div>
-    );
-  }
-  return <DraftEditor initial={state.draft} parent={`/info/${sourceId}`} />;
+  if (state.status === 'error') return <ErrorPage title="直す" parent="/info" error={state.error} />;
+  return <DraftEditor initial={state.draft} parent={`/info/${sourceId}`} heading="直す" startDirty={false} replacingTitle={null} />;
 }
 
 type PeriodMode = 'month' | 'fiscal' | 'custom';
@@ -117,14 +348,29 @@ function modeOf(period: YearMonthRange): PeriodMode {
 }
 
 /** 下書き一式を直して保存する（確認画面）。保存前に離れようとしたら確認する */
-function DraftEditor({ initial, parent }: { initial: ImportDraft; parent: string }) {
+function DraftEditor({
+  initial,
+  parent,
+  heading,
+  startDirty,
+  replacingTitle,
+}: {
+  initial: ImportDraft;
+  parent: string;
+  heading: string;
+  /** 読み取った結果は、直していなくても離れるときに確かめる */
+  startDirty: boolean;
+  /** 差し替えなら元の資料の題名（保存の前に確かめる） */
+  replacingTitle: string | null;
+}) {
   const { advice } = useServices();
   const settings = useAdviceSettings();
   const goBack = useGoBack(parent);
   const [title, setTitle] = useState(initial.title);
   const [period, setPeriod] = useState(initial.period);
   const [rows, setRows] = useState<Row[]>(() => toRows(initial.entries));
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(startDirty);
+  const [confirmingReplace, setConfirmingReplace] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ message: string; rowIndex: number | null; field: string | null } | null>(null);
   const [saved, setSaved] = useState(false);
@@ -189,7 +435,6 @@ function DraftEditor({ initial, parent }: { initial: ImportDraft; parent: string
     }
   };
 
-  const heading = initial.sourceId === null ? '内容の確認' : '直す';
   return (
     <div className="page page--with-bar">
       <PageHeader title={heading} back={{ parent, label: '戻る' }} />
@@ -259,10 +504,27 @@ function DraftEditor({ initial, parent }: { initial: ImportDraft; parent: string
       </main>
 
       <BottomActionBar>
-        <button type="button" className="button button--primary" onClick={() => void save()} disabled={saving}>
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={() => (replacingTitle !== null ? setConfirmingReplace(true) : void save())}
+          disabled={saving}
+        >
           {saving ? '保存中…' : '保存'}
         </button>
       </BottomActionBar>
+
+      <ConfirmDialog
+        open={confirmingReplace}
+        title={`「${replacingTitle ?? ''}」を差し替えますか？`}
+        message="元の項目は、この画面の内容に置き換わります。"
+        confirmLabel="差し替える"
+        onConfirm={() => {
+          setConfirmingReplace(false);
+          void save();
+        }}
+        onCancel={() => setConfirmingReplace(false)}
+      />
 
       <ConfirmDialog
         open={blocker.state === 'blocked'}

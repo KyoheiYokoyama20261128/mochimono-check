@@ -98,6 +98,11 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
           <TrashIcon />
           削除
         </button>
+        {advice.importer.canRead && (
+          <Link to={`/info/${sourceId}/replace`} state={FORWARD} className="button button--secondary">
+            差し替え
+          </Link>
+        )}
         <Link to={`/info/${sourceId}/edit`} state={FORWARD} className="button button--primary">
           <PencilIcon />
           直す

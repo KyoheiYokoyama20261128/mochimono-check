@@ -1,5 +1,16 @@
-import { blankEntryDraft, draftsFromEntries, validateDrafts, type EntryDraft } from '../../domain/info/entryDrafts';
-import type { InfoMethod } from '../../domain/info/InfoSource';
+import type { ExtractResponsePayload } from '../../../contract/relay';
+import { ValidationError } from '../../domain/checklist/errors';
+import { blankEntryDraft, draftsFromEntries, draftsFromExtracted, validateDrafts, type EntryDraft } from '../../domain/info/entryDrafts';
+import {
+  charLength,
+  IMPORT_IMAGES_MAX,
+  IMPORT_PDF_MAX_BYTES,
+  IMPORT_TEXT_MAX_LENGTH,
+  joinPageTexts,
+  orderForReview,
+  pdfReadMode,
+} from '../../domain/info/importRules';
+import { INFO_TITLE_MAX_LENGTH, type InfoMethod } from '../../domain/info/InfoSource';
 import type { InfoRepository } from '../../domain/info/InfoRepository';
 import { InfoSourceEntry, type InfoEntryInput } from '../../domain/info/InfoSourceEntry';
 import { YearMonth, YearMonthRange } from '../../domain/info/YearMonth';
@@ -8,6 +19,10 @@ import type { IdGenerator } from '../../domain/shared/IdGenerator';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import { UserFacingError } from '../errors';
+import type { EntryExtractionGateway, ExtractionInput } from './EntryExtractionGateway';
+import type { ImagePreparer } from './ImagePreparer';
+import { ImportTooLargeError } from './importErrors';
+import type { PdfReader } from './PdfReader';
 
 /** 確認画面（S9）で直す下書き一式 */
 export interface ImportDraft {
@@ -42,7 +57,16 @@ export interface InfoImportServiceDeps {
   clock: Clock;
   ids: IdGenerator;
   member: CurrentMemberProvider;
+  /** 資料の読み取り（中継サーバーの無いビルドでは null。手入力だけ） */
+  reading?: {
+    extraction: EntryExtractionGateway;
+    pdf: PdfReader;
+    images: ImagePreparer;
+  } | null;
 }
+
+/** 読み取れた項目が無いときの注意 */
+export const NO_ENTRIES_NOTE = '項目を読み取れませんでした。手で入力するか、別の方法で登録してください';
 
 /**
  * 登録情報の登録（design-advice.md 1.2）。読み取り（ステップ 5）→ 下書き → 確認 → 保存。
@@ -50,6 +74,55 @@ export interface InfoImportServiceDeps {
  */
 export class InfoImportService {
   constructor(private readonly deps: InfoImportServiceDeps) {}
+
+  /** 資料の読み取りが使える（中継サーバーがある） */
+  get canRead(): boolean {
+    return this.reading() !== null;
+  }
+
+  /**
+   * PDF: 文字があれば文字を、無ければページ画像を読み取る（1ページ平均 50文字が境目）。
+   * 画像はページが 10 を超えたら、文字は 30,000文字を超えたら ImportTooLargeError
+   */
+  async readPdf(pdf: ArrayBuffer, fileName: string, hint: ImportHint, signal?: AbortSignal): Promise<ImportDraft> {
+    const reading = this.requireReading();
+    if (pdf.byteLength > IMPORT_PDF_MAX_BYTES) throw new ImportTooLargeError('file');
+    const pageTexts = await reading.pdf.readPageTexts(pdf);
+    signal?.throwIfAborted();
+    let input: ExtractionInput;
+    if (pdfReadMode(pageTexts) === 'text') {
+      input = this.textInput(joinPageTexts(pageTexts), hint);
+    } else {
+      if (pageTexts.length > IMPORT_IMAGES_MAX) throw new ImportTooLargeError('images');
+      const images = await reading.pdf.renderPages(pdf, IMPORT_IMAGES_MAX, signal);
+      input = { title: hint.title?.trim() ?? '', period: hint.period, text: null, images };
+    }
+    signal?.throwIfAborted();
+    const result = await reading.extraction.extract(input, signal);
+    return this.toDraft(result, 'pdf', fileName, hint);
+  }
+
+  /** 写真・画像（複数可。10枚まで）。1枚ずつ縮小して JPEG にしてから送る */
+  async readImages(images: readonly Blob[], hint: ImportHint, signal?: AbortSignal): Promise<ImportDraft> {
+    const reading = this.requireReading();
+    if (images.length === 0) throw new ValidationError('画像を選んでください', 'images');
+    if (images.length > IMPORT_IMAGES_MAX) throw new ImportTooLargeError('images');
+    const prepared = [];
+    for (const image of images) {
+      prepared.push(await reading.images.prepare(image));
+      signal?.throwIfAborted();
+    }
+    const result = await reading.extraction.extract({ title: hint.title?.trim() ?? '', period: hint.period, text: null, images: prepared }, signal);
+    const fileName = images.length === 1 && images[0] instanceof File ? images[0].name : null;
+    return this.toDraft(result, 'image', fileName, hint);
+  }
+
+  /** 貼り付けたテキスト（30,000文字まで） */
+  async readText(text: string, hint: ImportHint, signal?: AbortSignal): Promise<ImportDraft> {
+    const reading = this.requireReading();
+    const result = await reading.extraction.extract(this.textInput(text.trim(), hint), signal);
+    return this.toDraft(result, 'text', null, hint);
+  }
 
   /** 対象期間の既定（来月の1か月） */
   defaultPeriod(): YearMonthRange {
@@ -120,6 +193,42 @@ export class InfoImportService {
     }
     await this.deps.repository.saveSource(entry);
     return entry;
+  }
+
+  private reading() {
+    return this.deps.reading ?? null;
+  }
+
+  private requireReading() {
+    const reading = this.reading();
+    if (reading === null) throw new UserFacingError('資料の読み取りは使えません。手入力で登録してください');
+    return reading;
+  }
+
+  private textInput(text: string, hint: ImportHint): ExtractionInput {
+    if (text.length === 0) throw new ValidationError('文字がありません', 'text');
+    if (charLength(text) > IMPORT_TEXT_MAX_LENGTH) throw new ImportTooLargeError('text');
+    return { title: hint.title?.trim() ?? '', period: hint.period, text, images: null };
+  }
+
+  /**
+   * 読み取り結果を確認画面の下書きにする（保存はしない）。年は対象期間から決め、注意のある行を上に。
+   * 題名は入力があればそれ、無ければ AI の候補
+   */
+  private toDraft(result: ExtractResponsePayload, method: InfoMethod, fileName: string | null, hint: ImportHint): ImportDraft {
+    const entries = orderForReview(draftsFromExtracted(result.entries, hint.period, () => this.newKey()));
+    const given = hint.title?.trim() ?? '';
+    const title = given.length > 0 ? given : [...result.title.trim()].slice(0, INFO_TITLE_MAX_LENGTH).join('');
+    const notes = entries.length === 0 ? [result.notes, NO_ENTRIES_NOTE].filter((n) => n !== null).join('\n') : result.notes;
+    return {
+      sourceId: hint.replacingSourceId ?? null,
+      title,
+      method,
+      fileName,
+      period: hint.period,
+      entries: entries.length > 0 ? entries : [blankEntryDraft(this.newKey())],
+      notes,
+    };
   }
 
   private today(): LocalDate {

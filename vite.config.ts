@@ -1,5 +1,7 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv, type UserConfig } from 'vite';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -16,10 +18,53 @@ function checkSupabaseEnv(mode: string): void {
   }
 }
 
+/**
+ * pdf.js が読み込む補助ファイル（日本語の文字の対応表 cmaps・標準フォント・画像の復号 wasm・色の ICC）を
+ * `pdfjs/` に置く。資料の読み取り（S9）でだけ使うので、オフライン用のキャッシュには入れない（design-advice.md 1.3）
+ */
+const PDFJS_DIR = join(process.cwd(), 'node_modules', 'pdfjs-dist');
+const PDFJS_ASSETS: Record<string, (name: string) => boolean> = {
+  cmaps: (n) => n.endsWith('.bcmap'),
+  standard_fonts: (n) => /\.(pfb|ttf)$/.test(n),
+  wasm: (n) => /^(jbig2|openjpeg)(\.wasm|_nowasm_fallback\.js)$/.test(n) || n === 'qcms_bg.wasm',
+  iccs: (n) => n.endsWith('.icc'),
+};
+
+function pdfjsAssets(): Plugin {
+  const files = () =>
+    Object.entries(PDFJS_ASSETS).flatMap(([dir, keep]) =>
+      existsSync(join(PDFJS_DIR, dir)) ? readdirSync(join(PDFJS_DIR, dir)).filter(keep).map((name) => `${dir}/${name}`) : [],
+    );
+  return {
+    name: 'mochimono-pdfjs-assets',
+    configureServer(server) {
+      const prefix = `${BASE}pdfjs/`;
+      server.middlewares.use((req, res, next) => {
+        const url = req.url?.split('?')[0] ?? '';
+        if (!url.startsWith(prefix)) return next();
+        const rel = normalize(decodeURIComponent(url.slice(prefix.length)));
+        const [dir, name] = rel.split(sep);
+        const keep = dir === undefined ? undefined : PDFJS_ASSETS[dir];
+        if (keep === undefined || name === undefined || rel.split(sep).length !== 2 || !keep(name)) return next();
+        const path = join(PDFJS_DIR, dir as string, name);
+        if (!existsSync(path) || !statSync(path).isFile()) return next();
+        res.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
+        createReadStream(path).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const file of files()) {
+        this.emitFile({ type: 'asset', fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS_DIR, file)) });
+      }
+    },
+  };
+}
+
 const config = {
   base: BASE,
   plugins: [
     react(),
+    pdfjsAssets(),
     VitePWA({
       // 新しい版を公開したら、次に開いたときに自動で切り替える（保存データは localStorage なので影響しない）
       registerType: 'autoUpdate',
@@ -45,6 +90,8 @@ const config = {
       workbox: {
         // オフラインでも起動できるよう、ビルド成果物をすべてキャッシュする（mp3 は準備OKの効果音。design.md 4.6）
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,mp3}'],
+        // pdf.js（資料の読み取りでだけ使う。大きい）はキャッシュしない。読み取りはオンラインが前提
+        globIgnores: ['pdfjs/**', 'assets/pdf.worker*', 'assets/pdf-*'],
         navigateFallback: `${BASE}index.html`,
         cleanupOutdatedCaches: true,
       },

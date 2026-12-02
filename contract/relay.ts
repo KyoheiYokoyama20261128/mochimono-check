@@ -57,7 +57,8 @@ export const ADVICE_LIMITS = {
   entriesMax: 30,
   noticesMax: 10,
   textMaxLength: 300,
-  bodyMaxBytes: 32 * 1024,
+  // 項目・お知らせ・テンプレートをすべて上限まで使っても収まる大きさ（AdviceContext のテストで確かめる）
+  bodyMaxBytes: 96 * 1024,
 } as const;
 
 /** POST /v1/extract の本文（3.4）。text と images のどちらか一方 */

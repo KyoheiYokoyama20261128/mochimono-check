@@ -54,6 +54,7 @@ const router = createHashRouter([
       { path: '/info/new', element: <InfoImportPage /> },
       { path: '/info/:id', element: <InfoSourcePage /> },
       { path: '/info/:id/edit', element: <InfoImportPage /> },
+      { path: '/info/:id/replace', element: <InfoImportPage replace /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

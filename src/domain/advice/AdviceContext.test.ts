@@ -1,3 +1,4 @@
+import { ADVICE_LIMITS, validateAdviceRequest } from '../../../contract/relay';
 import { describe, expect, it } from 'vitest';
 import { ADVICE_TEMPLATE } from '../../config/adviceTemplate';
 import { AudienceKeywords } from '../info/AudienceKeywords';
@@ -49,5 +50,20 @@ describe('AdviceContext.toExternalPayload', () => {
     expect(p.entries).toHaveLength(30);
     expect(p.notices).toHaveLength(10);
     expect([...p.notices[0]!.content]).toHaveLength(300);
+  });
+
+  it('すべてを上限まで使っても中継サーバーの検証を通り、本文の上限に収まる', () => {
+    const long = (n: number) => 'あ'.repeat(n);
+    const big = entry(long(300), { heading: long(30), targets: Array.from({ length: 10 }, () => long(30)), sourceTitle: long(40) });
+    const sections = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, label: long(20), instruction: long(200), maxLength: 120 }));
+    const ctx = context({
+      listName: long(30),
+      entries: Array.from({ length: 40 }, () => big),
+      notices: Array.from({ length: 20 }, () => big),
+      audience: AudienceKeywords.of(Array.from({ length: 20 }, (_, i) => `${long(18)}${i}`)),
+    });
+    const p = ctx.toExternalPayload(AdviceTemplate.of(sections));
+    expect(validateAdviceRequest(p)).not.toBeNull();
+    expect(new TextEncoder().encode(JSON.stringify(p)).length).toBeLessThanOrEqual(ADVICE_LIMITS.bodyMaxBytes);
   });
 });

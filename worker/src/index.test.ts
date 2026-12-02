@@ -109,9 +109,9 @@ describe('POST /v1/advice', () => {
     expect(counters.values.size).toBe(0);
   });
 
-  it('本文が 32KB を超えたら 413', async () => {
+  it('本文が 96KB を超えたら 413', async () => {
     const { env, deps } = setup();
-    const res = await handle(request('/v1/advice', { body: { ...adviceBody(), pad: 'a'.repeat(33 * 1024) } }), env, deps);
+    const res = await handle(request('/v1/advice', { body: { ...adviceBody(), pad: 'a'.repeat(97 * 1024) } }), env, deps);
     expect(res.status).toBe(413);
     expect(await errorCode(res)).toBe('too_large');
   });

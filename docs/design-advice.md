@@ -447,6 +447,9 @@ interface ImportDraft { title: string; period: YearMonthRange; entries: EntryDra
 | `InMemory*Repository` | テスト用 |
 
 - `pdfjs-dist` は大きいので、登録画面（S9）を開いたときだけ動的 `import()` する。
+- pdf.js の補助ファイル（日本語の文字に要る cmaps・標準フォント・画像の復号 wasm・ICC）は `vite.config.ts` のプラグインで `pdfjs/` に置く。pdf.js 本体・worker・補助ファイルはオフライン用のキャッシュ（Service Worker の precache）に入れない（読み取りはオンラインが前提）。
+- PDF ファイルは 20MB まで（開く前に確かめる）。文字の並べ直しは、y が文字の高さの半分以内なら同じ行、隣の文字との隙間が高さの 0.6 倍以上ならタブ、0.25 倍以上なら空白。
+- 読み取りの画面は、読み取り中も入力を残し（変更はできない）、中止できる。読み取った下書きは直していなくても、離れるときに確認ダイアログを出す。差し替えは保存の前に確認ダイアログを出す（`/info/:id/replace`）。
 
 ### 1.4 UI 層
 
@@ -779,7 +782,7 @@ id = "…"
   "notices": [ { "heading": "避難訓練", "content": "日にちは未定です", "sourceTitle": "12月の園だより" } ]
 }
 ```
-- 上限: `template` 1〜5欄（`id` は英小文字・数字・`-`、`instruction` 200文字、`maxLength` 10〜120）、`entries` 最大 30件、`notices` 最大 10件、各 300文字、本文 32KB。
+- 上限: `template` 1〜5欄（`id` は英小文字・数字・`-`、`instruction` 200文字、`maxLength` 10〜120）、`entries` 最大 30件、`notices` 最大 10件、各 300文字、本文 96KB（すべての項目を上限まで使っても収まる大きさ）。
 
 応答（テンプレートの欄の id ごとの文と、リスト名に関連する entries の番号）
 ```json
