@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { AdviceSheet } from '../components/AdviceSheet';
+import { TrainParade } from '../components/TrainParade';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
@@ -202,7 +203,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       </BottomActionBar>
 
       {adviceEnabled && (
-        <AdviceSheet open={sheetOpen} onClose={() => setAdviceOpen(false)} checklist={{ id, name: checklist.name }} />
+        <AdviceSheet
+          open={sheetOpen}
+          onClose={() => setAdviceOpen(false)}
+          checklist={{ id, name: checklist.name }}
+          header={<TrainParade />}
+        />
       )}
 
       <ConfirmDialog

@@ -264,3 +264,157 @@
 .ready-banner-wrap > .ready-banner-region:empty {
   margin-bottom: 0;
 }
+
+/* ---- 電車パレード（design-advice.md 5.3） ---- */
+.parade {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--space-4));
+}
+
+.parade__lane {
+  position: relative;
+  height: 60px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* 線路: 2本のレールと枕木 */
+.parade__lane--track {
+  background:
+    linear-gradient(#8a8f93, #8a8f93) left bottom 13px / 100% 3px no-repeat,
+    linear-gradient(#8a8f93, #8a8f93) left bottom 6px / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, #8b5a2b 0 7px, transparent 7px 22px) left bottom 2px / 100% 16px no-repeat;
+}
+
+/* 道路: アスファルトと白い破線のセンターライン */
+.parade__lane--road {
+  background:
+    repeating-linear-gradient(90deg, #ffffff 0 18px, transparent 18px 36px) left bottom 13px / 100% 3px no-repeat,
+    linear-gradient(#5b6065, #5b6065) left bottom / 100% 30px no-repeat;
+}
+
+.vehicle {
+  position: absolute;
+  left: 100%;
+  bottom: 9px;
+  display: block;
+  /* タップ領域は画像より上下に広げる（48pt 以上） */
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  animation-duration: 12s;
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+  animation-fill-mode: backwards;
+  will-change: transform;
+}
+
+.vehicle--train {
+  animation-name: parade-train;
+}
+
+.vehicle--bus {
+  bottom: 4px;
+  animation-name: parade-bus;
+}
+
+.vehicle--paused {
+  animation-play-state: paused;
+}
+
+.vehicle__image {
+  display: block;
+  height: 40px;
+  width: auto;
+  pointer-events: none;
+}
+
+.vehicle--bus .vehicle__image {
+  height: 44px;
+}
+
+.vehicle__bubble {
+  /* レーンは overflow: hidden なので、上ではなく車体の上に重ねて出す */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--vehicle-color);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
+}
+
+/* 1周 12秒のうち、電車は 4秒・バスは 5秒で右端の外から左端の外へ（src/config/vehicles.ts の PARADE_TIMING） */
+@keyframes parade-train {
+  0% {
+    transform: translateX(0);
+  }
+  33.333% {
+    transform: translateX(calc(-100cqw - 100%));
+  }
+  100% {
+    transform: translateX(calc(-100cqw - 100%));
+  }
+}
+
+@keyframes parade-bus {
+  0% {
+    transform: translateX(0);
+  }
+  41.667% {
+    transform: translateX(calc(-100cqw - 100%));
+  }
+  100% {
+    transform: translateX(calc(-100cqw - 100%));
+  }
+}
+
+.parade__credit {
+  padding: 2px var(--space-4) 0;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+/* 止めた表示: 線路の上に電車、道路の上にバスを並べる（横スクロール） */
+.parade--still .parade__lane {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding: 0 var(--space-4);
+}
+
+.parade--still .vehicle {
+  position: relative;
+  left: auto;
+  flex: none;
+  animation: none;
+}
+
+.parade--still .parade__lane--track .vehicle {
+  margin-bottom: 9px;
+}
+
+.parade--still .parade__lane--road .vehicle {
+  margin-bottom: 4px;
+}
+
+.parade--still .vehicle {
+  bottom: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicle {
+    animation: none;
+  }
+}
