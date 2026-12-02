@@ -1014,7 +1014,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'sobu-line',     name: '総武線',     kind: 'train', image: 'vehicles/sobu-line.png',     color: '#FFD400' },
   { id: 'yamanote-line', name: '山手線',     kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32' },
   { id: 'chuo-rapid',    name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png',    color: '#F15A22' },
-  { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.png',    color: '#1E5AA8' },
+  { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.png',    color: '#D7141A' },
   { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.png',      color: '#D6006F' },
 ];
 ```

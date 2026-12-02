@@ -22,7 +22,7 @@
 | sobu-line | 総武線 | [いろいろな色の電車のイラスト](https://www.irasutoya.com/2016/03/blog-post_625.html)（黄） | 帯を総武線の黄色（#FFD400）に合わせた |
 | yamanote-line | 山手線 | [いろいろな色の電車のイラスト](https://www.irasutoya.com/2016/03/blog-post_625.html)（緑） | 帯を山手線のうぐいす色（#9ACD32）に合わせた |
 | chuo-rapid | 中央快速線 | [いろいろな色の電車のイラスト](https://www.irasutoya.com/2016/03/blog-post_625.html)（オレンジ） | 帯を中央線のオレンジ（#F15A22）に合わせた |
-| odakyu-bus | 小田急バス | [いろいろなバスのイラスト](https://www.irasutoya.com/2017/12/blog-post_542.html)（白に青い帯のバス） | 車体下部の青い帯を小田急バスの青（#1E5AA8）に寄せた（窓・前面は元のまま） |
+| odakyu-bus | 小田急バス | [いろいろなバスのイラスト](https://www.irasutoya.com/2017/12/blog-post_542.html)（屋根の縁に赤い線・赤い帯のバス） | 実車（白い車体に赤い線）に合わせ、車体下部の青を白に変え、その中に細い赤い線を1本足した（窓・ドアのガラスは元のまま） |
 | keio-bus | 京王バス | [いろいろなバスのイラスト](https://www.irasutoya.com/2017/12/blog-post_542.html)（京王バス） | 切り抜き・縮小のみ |
 
 - 色の値は一般に使われているラインカラー・車体の色に合わせたもの。実物と見比べて違っていれば、元画像から加工し直す。
