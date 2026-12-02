@@ -3,6 +3,10 @@
 name = "mochimono-relay"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# https://mochimono-relay.<アカウント>.workers.dev で公開する（アプリはこの URL を VITE_ADVICE_RELAY_URL に使う）
+workers_dev = true
+# ブランチごとの試しの URL は作らない
+preview_urls = false
 
 [vars]
 # 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
