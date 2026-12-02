@@ -1,0 +1,26 @@
+import type { AdviceBasisWeather } from '../../domain/advice/Advice';
+import { dayLabelText, weekdayText, type DayLabel } from '../../domain/advice/targetDate';
+import type { LocalDate } from '../../domain/shared/LocalDate';
+import { classifyWeatherCode, weatherLabel } from '../../domain/weather/weatherCode';
+
+/** 「明日 12/2(水)」 */
+export function targetDayText(date: LocalDate, dayLabel: DayLabel): string {
+  return `${dayLabelText(dayLabel)} ${date.month}/${date.day}(${weekdayText(date)})`;
+}
+
+/** シートの見出し「明日 12/2(水) のアドバイス」 */
+export function adviceHeading(date: LocalDate, dayLabel: DayLabel): string {
+  return `${targetDayText(date, dayLabel)} のアドバイス`;
+}
+
+/** 天気の要約「晴れ 最高12℃ 最低5℃ 降水確率10%」 */
+export function weatherSummary(w: AdviceBasisWeather): string {
+  const parts = [weatherLabel(classifyWeatherCode(w.weatherCode)), `最高${Math.round(w.tempMax)}℃`, `最低${Math.round(w.tempMin)}℃`];
+  if (w.precipitationProbabilityMax !== null) parts.push(`降水確率${Math.round(w.precipitationProbabilityMax)}%`);
+  return parts.join(' ');
+}
+
+/** 情報の1行「給食：ごはん、…」（見出しが無ければ内容だけ） */
+export function infoLine(e: { heading: string; content: string }): string {
+  return e.heading.trim() === '' ? e.content : `${e.heading}：${e.content}`;
+}

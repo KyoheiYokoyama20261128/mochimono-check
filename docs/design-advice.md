@@ -403,6 +403,7 @@ type AdviceResult =
 - 自分向けの語が未登録でも止めない（全部の項目を使う）。
 - **同じリスト・対象日の生成は1つにまとめる**: 生成中の Promise をリスト・日付ごとに持ち、2回目の呼び出しは同じ Promise を返す。夫婦の2台で同時に作った場合は `saveIfAbsent` で先に保存された方が残り、後の方はそれを表示する（Gemini を2回呼ぶことはあるが、表示は1つにそろう）。
 - 業務ルールは書かない（絞り込みは `InfoLibrary`、文面は advisor、検証は `Advice`）。
+- 実装メモ: 登録情報は `AdviceInfoQuery`（`infoFor(date, audience)` → 対象日の情報・今月のお知らせ）で受け取る（ステップ 2 では情報なし、ステップ 4 で `InfoLibrary` につなぐ）。`regenerate` は作り直した `Advice` を返し、上限は `RegenerationLimitError`・天気が取れなければ `WeatherUnavailableError`。結果には `audienceEmpty`（自分向けの語が未登録）と対象日・`dayLabel` も入れる。
 
 **`AdviceSettingsService` / `AdviceSettingsRepository`**: 設定の読み書きと購読。共有モードでは世帯で1つの設定（夫婦のどちらが変えても同じ。後勝ち）。
 

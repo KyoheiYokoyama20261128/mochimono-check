@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import type { SoundServices } from '../../composition';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
-import type { NavState } from '../navigation';
+import { FORWARD, type NavState } from '../navigation';
+import { ChevronRightIcon } from '../components/icons';
 import { useServices } from '../ServiceContext';
 import { AccountSection, HouseholdSection, LocalUploadSection } from './SharedSettingsSections';
 
@@ -63,6 +64,17 @@ export function AppSettingsPage() {
 
         {shared && <HouseholdSection shared={shared} />}
         {shared && <LocalUploadSection shared={shared} />}
+
+        <section className="card" aria-labelledby="advice-title">
+          <h2 id="advice-title" className="card__title">
+            明日のアドバイス
+          </h2>
+          <p className="card__text">準備OKになったときに、天気と登録した情報から明日（12時前は今日）のアドバイスを出します。</p>
+          <Link to="/settings/advice" state={FORWARD} className="link-row">
+            <span>アドバイスの設定</span>
+            <ChevronRightIcon />
+          </Link>
+        </section>
 
         <SoundSection sound={sound} />
 

@@ -1,3 +1,4 @@
+import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import { ChecklistService } from './application/ChecklistService';
 import type { ConnectionStatusSource } from './application/ConnectionStatus';
@@ -8,11 +9,17 @@ import type { AuthService } from './application/auth/AuthService';
 import type { HouseholdService } from './application/household/HouseholdService';
 import type { SharedSessionController } from './application/SharedSessionController';
 import type { SoundPlayer, SoundPreferenceStore } from './application/SoundFeedback';
+import { NO_CURRENT_MEMBER } from './application/CurrentMemberProvider';
+import { createAdviceServices, type AdviceServices } from './compositionAdvice';
+import { ADVICE_RETENTION_DAYS } from './config/adviceDefaults';
 import type { ResumeEventSource } from './infrastructure/BrowserLifecycle';
 import type { ChecklistRepository } from './domain/checklist/ChecklistRepository';
 import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
 import { BrowserBackupFileGateway, type BackupFileGateway } from './infrastructure/backup/BackupFileGateway';
+import { InMemoryAdviceRepository, InMemoryAdviceSettingsRepository } from './infrastructure/repository/InMemoryAdviceRepository';
+import { LocalStorageAdviceRepository } from './infrastructure/repository/LocalStorageAdviceRepository';
+import { LocalStorageAdviceSettingsRepository } from './infrastructure/repository/LocalStorageAdviceSettingsRepository';
 import {
   LocalStorageChecklistRepository,
   type StorageEventSource,
@@ -35,6 +42,8 @@ export interface Services {
   backupFiles: BackupFileGateway;
   /** 効果音（design.md 4.6）。両モードで同じ。設定は端末ごと */
   sound: SoundServices;
+  /** 明日のアドバイス（design-advice.md 1.5）。ローカルモードは localStorage、共有モードは世帯ごと */
+  advice: AdviceServices;
   /** 共有モードのときだけ。UI はこの有無で共有モードの表示（誰が・世帯・ログアウトなど）を出し分ける */
   shared?: SharedServices;
 }
@@ -79,6 +88,8 @@ export interface CreateServicesOptions {
   backupFiles?: BackupFileGateway;
   /** 既定は WebAudioSoundPlayer ＋ LocalSoundPreferenceStore（storage か window.localStorage） */
   sound?: SoundServices;
+  /** 天気の取得先（既定は Open-Meteo。テストでは偽物を渡す） */
+  weather?: WeatherGateway;
 }
 
 export interface CreateAppRuntimeOptions extends CreateServicesOptions {
@@ -107,7 +118,28 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     clock,
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
+    advice: createLocalAdviceServices(options, clock),
   };
+}
+
+/**
+ * ローカルモードのアドバイス（端末ごと。既存のリストとは別のキー。design-advice.md 2.1）。
+ * localStorage が使えない環境（テストなど）ではメモリに持つ
+ */
+export function createLocalAdviceServices(options: CreateServicesOptions, clock: Clock): AdviceServices {
+  const storage = options.storage ?? browserLocalStorage();
+  const eventSource = options.eventSource ?? (typeof window === 'undefined' ? undefined : window);
+  return createAdviceServices({
+    repository:
+      storage === null
+        ? new InMemoryAdviceRepository()
+        : new LocalStorageAdviceRepository(storage, { eventSource, retentionDays: ADVICE_RETENTION_DAYS }),
+    settingsRepository:
+      storage === null ? new InMemoryAdviceSettingsRepository() : new LocalStorageAdviceSettingsRepository(storage, { eventSource }),
+    clock,
+    member: NO_CURRENT_MEMBER,
+    weather: options.weather,
+  });
 }
 
 /** 準備OKの音声ファイル（public/sounds/junbi-ok.mp3。GitHub Pages では /mochimono-check/ の下） */

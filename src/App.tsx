@@ -2,6 +2,7 @@ import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'rea
 import type { AppRuntime, Services } from './composition';
 import { ConnectionBanner } from './ui/components/ConnectionBanner';
 import { PageHeaderBannerContext } from './ui/components/PageHeader';
+import { AdviceSettingsPage } from './ui/pages/AdviceSettingsPage';
 import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
@@ -45,6 +46,7 @@ const router = createHashRouter([
       { path: '/lists/:id/settings', element: <ChecklistSettingsPage /> },
       { path: '/settings', element: <AppSettingsPage /> },
       { path: '/settings/invite', element: <InvitePage /> },
+      { path: '/settings/advice', element: <AdviceSettingsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -32,6 +32,9 @@ import { BrowserTextShareGateway } from '../infrastructure/TextShareGateway';
 import { UuidGenerator } from '../infrastructure/UuidGenerator';
 import { FakeAuthGateway } from '../testing/FakeAuthGateway';
 import { FakeChecklistRemoteApi } from '../testing/FakeChecklistRemoteApi';
+import { FakeAdviceRemoteApi } from '../testing/FakeAdviceRemoteApi';
+import { createAdviceServices } from '../compositionAdvice';
+import { SupabaseAdviceRepository, SupabaseAdviceSettingsRepository } from '../infrastructure/supabase/SupabaseAdviceRepository';
 import { FakeHouseholdGateway } from '../testing/FakeHouseholdGateway';
 
 const INVITE_CODE = 'K7Q4MZ';
@@ -232,6 +235,13 @@ export function createFakeAppRuntime(): AppRuntime {
     },
   };
 
+  // アドバイス・設定の偽のサーバー（リストの有無は確かめない）
+  const adviceApi = withNetwork(new FakeAdviceRemoteApi({ checkChecklists: false }), [
+    'fetchAdvice',
+    'fetchAdvicesByDate',
+    'fetchSettings',
+  ]);
+
   return {
     mode: 'shared',
     shared: {
@@ -243,12 +253,19 @@ export function createFakeAppRuntime(): AppRuntime {
       createHouseholdServices(m: Membership): Services {
         const repository = new SupabaseChecklistRepository(api, m.householdId, { lifecycle });
         const serial = new SerialExecutor();
+        const member = new FixedCurrentMemberProvider(m.member.id);
         return {
-          checklistService: new ChecklistService(repository, clock, ids, serial, new FixedCurrentMemberProvider(m.member.id)),
+          checklistService: new ChecklistService(repository, clock, ids, serial, member),
           backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
           clock,
           backupFiles,
           sound,
+          advice: createAdviceServices({
+            repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
+            settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),
+            clock,
+            member,
+          }),
           shared: { membership: m, household, auth, session, connection, share },
         };
       },

@@ -20,6 +20,12 @@ export class FakeAdviceRemoteApi implements AdviceRemoteApi {
   readonly checklistIds = new Set<string>();
   offline = false;
   readonly channels: { kind: 'advice' | 'settings'; handlers: RemoteChannelHandlers }[] = [];
+  private readonly checkChecklists: boolean;
+
+  /** checkChecklists が false なら、リストの有無を確かめない（開発用の偽の共有モード） */
+  constructor(options: { checkChecklists?: boolean } = {}) {
+    this.checkChecklists = options.checkChecklists ?? true;
+  }
 
   private key = (checklistId: string, date: string) => `${checklistId}|${date}`;
   private check(): void {
@@ -40,14 +46,14 @@ export class FakeAdviceRemoteApi implements AdviceRemoteApi {
   }
   async saveDailyAdvice(p: DailyAdvicePayload) {
     this.check();
-    if (!this.checklistIds.has(p.checklist_id)) this.p0001('checklist_not_found');
+    if (this.checkChecklists && !this.checklistIds.has(p.checklist_id)) this.p0001('checklist_not_found');
     const k = this.key(p.checklist_id, p.date);
     if (!this.advices.has(k)) this.advices.set(k, { ...clone(p), regeneration_count: 0 });
     return clone(this.advices.get(k));
   }
   async regenerateDailyAdvice(p: DailyAdvicePayload) {
     this.check();
-    if (!this.checklistIds.has(p.checklist_id)) this.p0001('checklist_not_found');
+    if (this.checkChecklists && !this.checklistIds.has(p.checklist_id)) this.p0001('checklist_not_found');
     const k = this.key(p.checklist_id, p.date);
     const old = this.advices.get(k);
     if (old && old.regeneration_count >= 3) this.p0001('regeneration_limit');
