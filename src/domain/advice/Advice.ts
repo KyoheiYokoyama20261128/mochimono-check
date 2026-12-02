@@ -79,6 +79,16 @@ function validateSectionText(text: unknown, maxLength: number): string {
   return t;
 }
 
+/** テンプレートの全欄の文がそろい、空・改行・長すぎが無いか（Gemini の応答の確認に使う） */
+export function isValidAdviceTexts(template: AdviceTemplate, texts: Readonly<Record<string, unknown>>): boolean {
+  try {
+    for (const spec of template.sections) validateSectionText(texts[spec.id], spec.maxLength);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 材料から写しを作る */
 export function basisOf(context: AdviceContext, relatedEntryIndexes: readonly number[]): AdviceBasis {
   const f = context.forecast;

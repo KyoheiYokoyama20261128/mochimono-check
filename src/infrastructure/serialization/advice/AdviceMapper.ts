@@ -1,0 +1,239 @@
+import {
+  Advice,
+  type AdviceBasis,
+  type AdviceBasisEntry,
+  type AdviceBasisNotice,
+  type AdviceBasisWeather,
+  type AdviceSection,
+  type AdviceSource,
+  type FallbackReason,
+} from '../../../domain/advice/Advice';
+import { AdviceSettings, type AdviceTarget } from '../../../domain/advice/AdviceSettings';
+import { LocalDate } from '../../../domain/shared/LocalDate';
+import { CorruptDataError } from '../errors';
+import { isRecord, parseDate, requireNumber, requireString } from '../fieldReaders';
+import { migrateRoot, type RootMigration } from '../versionedRoot';
+
+/** mochimono-check:advice:v1 の形式（design-advice.md 2.4） */
+export const ADVICE_SCHEMA_VERSION = 1;
+export const ADVICE_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
+/** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 1;
+export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
+
+type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
+
+export interface AdviceDto {
+  checklistId: string;
+  date: string;
+  sections: AdviceSection[];
+  source: AdviceSource;
+  fallbackReason: FallbackReason | null;
+  regenerationCount: number;
+  generatedAt: string;
+  basis: AdviceBasis;
+}
+
+export interface AdviceRootDto {
+  schemaVersion: number;
+  advices: AdviceDto[];
+}
+
+export interface AdviceSettingsDto {
+  schemaVersion: number;
+  audienceKeywords: string[];
+  adviceTarget: AdviceTarget;
+  adviceChecklistIds: string[];
+  noDayOffChecklistIds: string[];
+  useAi: boolean;
+  updatedAt: string | null;
+}
+
+function rec(v: unknown, path: string): Record<string, unknown> {
+  if (!isRecord(v)) throw new CorruptDataError(`${path} がオブジェクトではありません`);
+  return v;
+}
+
+function arr(v: unknown, path: string): unknown[] {
+  if (!Array.isArray(v)) throw new CorruptDataError(`${path} が配列ではありません`);
+  return v;
+}
+
+function bool(obj: Record<string, unknown>, key: string, path: string): boolean {
+  if (typeof obj[key] !== 'boolean') throw new CorruptDataError(`${path}.${key} が真偽値ではありません`);
+  return obj[key];
+}
+
+function stringArray(v: unknown, path: string): string[] {
+  return arr(v, path).map((x, i) => {
+    if (typeof x !== 'string') throw new CorruptDataError(`${path}[${i}] が文字列ではありません`);
+    return x;
+  });
+}
+
+function numberOrNull(obj: Record<string, unknown>, key: string, path: string): number | null {
+  return obj[key] === null || obj[key] === undefined ? null : requireNumber(obj, key, path);
+}
+
+function periodFrom(v: unknown, path: string): PeriodDto {
+  if (v === null || v === undefined) return null;
+  const o = rec(v, path);
+  return {
+    temp: requireNumber(o, 'temp', path),
+    precipitation: requireNumber(o, 'precipitation', path),
+    weatherCode: requireNumber(o, 'weatherCode', path),
+  };
+}
+
+function weatherFrom(v: unknown, path: string): AdviceBasisWeather {
+  const o = rec(v, path);
+  return {
+    weatherCode: requireNumber(o, 'weatherCode', path),
+    tempMax: requireNumber(o, 'tempMax', path),
+    tempMin: requireNumber(o, 'tempMin', path),
+    precipitationSum: requireNumber(o, 'precipitationSum', path),
+    precipitationProbabilityMax: numberOrNull(o, 'precipitationProbabilityMax', path),
+    windSpeedMax: requireNumber(o, 'windSpeedMax', path),
+    morning: periodFrom(o.morning, `${path}.morning`),
+    evening: periodFrom(o.evening, `${path}.evening`),
+    fetchedAt: parseDate(o, 'fetchedAt', path).toISOString(),
+  };
+}
+
+function noticeFrom(v: unknown, path: string): AdviceBasisNotice {
+  const o = rec(v, path);
+  return {
+    heading: requireString(o, 'heading', path),
+    content: requireString(o, 'content', path),
+    sourceTitle: requireString(o, 'sourceTitle', path),
+  };
+}
+
+function entryFrom(v: unknown, path: string): AdviceBasisEntry {
+  const o = rec(v, path);
+  return { ...noticeFrom(o, path), related: bool(o, 'related', path) };
+}
+
+/** 元情報の写し（localStorage と Supabase の basis 列で共通） */
+export function basisFromRaw(v: unknown, path: string): AdviceBasis {
+  const o = rec(v, path);
+  const dayLabel = o.dayLabel === 'today' ? 'today' : 'tomorrow';
+  return {
+    listName: requireString(o, 'listName', path),
+    dayLabel,
+    isDayOff: bool(o, 'isDayOff', path),
+    weather: weatherFrom(o.weather, `${path}.weather`),
+    entries: arr(o.entries, `${path}.entries`).map((e, i) => entryFrom(e, `${path}.entries[${i}]`)),
+    notices: arr(o.notices, `${path}.notices`).map((e, i) => noticeFrom(e, `${path}.notices[${i}]`)),
+  };
+}
+
+/** 欄の一覧（localStorage と Supabase の sections 列で共通） */
+export function sectionsFromRaw(v: unknown, path: string): AdviceSection[] {
+  return arr(v, path).map((s, i) => {
+    const o = rec(s, `${path}[${i}]`);
+    return {
+      id: requireString(o, 'id', `${path}[${i}]`),
+      label: requireString(o, 'label', `${path}[${i}]`),
+      text: requireString(o, 'text', `${path}[${i}]`),
+    };
+  });
+}
+
+function parseLocalDate(text: string, path: string): LocalDate {
+  try {
+    return LocalDate.parse(text);
+  } catch (e) {
+    throw new CorruptDataError(`${path} が日付ではありません`, { cause: e });
+  }
+}
+
+function sourceFrom(v: unknown, path: string): AdviceSource {
+  if (v !== 'gemini' && v !== 'rule') throw new CorruptDataError(`${path} が不正です`);
+  return v;
+}
+
+function reasonFrom(v: unknown, path: string): FallbackReason | null {
+  if (v === null || v === undefined) return null;
+  if (v !== 'unavailable' && v !== 'limit' && v !== 'invalid') throw new CorruptDataError(`${path} が不正です`);
+  return v;
+}
+
+/** ドメインの検証エラーも CorruptDataError にする */
+function domain<T>(path: string, make: () => T): T {
+  try {
+    return make();
+  } catch (e) {
+    if (e instanceof CorruptDataError) throw e;
+    throw new CorruptDataError(`${path} が不正です（${e instanceof Error ? e.message : String(e)}）`, { cause: e });
+  }
+}
+
+export const AdviceMapper = {
+  toDto(a: Advice): AdviceDto {
+    return {
+      checklistId: a.checklistId,
+      date: a.date.toString(),
+      sections: a.sections.map((s) => ({ ...s })),
+      source: a.source,
+      fallbackReason: a.fallbackReason,
+      regenerationCount: a.regenerationCount,
+      generatedAt: a.generatedAt.toISOString(),
+      basis: a.basis,
+    };
+  },
+
+  fromDto(v: unknown, path: string): Advice {
+    const o = rec(v, path);
+    const snapshot = {
+      checklistId: requireString(o, 'checklistId', path),
+      date: parseLocalDate(requireString(o, 'date', path), `${path}.date`),
+      sections: sectionsFromRaw(o.sections, `${path}.sections`),
+      source: sourceFrom(o.source, `${path}.source`),
+      fallbackReason: reasonFrom(o.fallbackReason, `${path}.fallbackReason`),
+      regenerationCount: requireNumber(o, 'regenerationCount', path),
+      generatedAt: parseDate(o, 'generatedAt', path),
+      basis: basisFromRaw(o.basis, `${path}.basis`),
+    };
+    return domain(path, () => Advice.restore(snapshot));
+  },
+
+  toRoot(advices: readonly Advice[]): AdviceRootDto {
+    return { schemaVersion: ADVICE_SCHEMA_VERSION, advices: advices.map((a) => AdviceMapper.toDto(a)) };
+  },
+
+  /** 移行したあとの advices の生の配列（1件ずつ fromDto で読み、壊れた行は読み飛ばす） */
+  rawAdvicesFromRoot(raw: unknown): unknown[] {
+    const root = migrateRoot(raw, ADVICE_SCHEMA_VERSION, ADVICE_MIGRATIONS);
+    return arr(root.advices, 'advices');
+  },
+
+  settingsToDto(s: AdviceSettings): AdviceSettingsDto {
+    const snap = s.toSnapshot();
+    return {
+      schemaVersion: ADVICE_SETTINGS_SCHEMA_VERSION,
+      audienceKeywords: snap.audienceKeywords,
+      adviceTarget: snap.adviceTarget,
+      adviceChecklistIds: snap.adviceChecklistIds,
+      noDayOffChecklistIds: snap.noDayOffChecklistIds,
+      useAi: snap.useAi,
+      updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
+    };
+  },
+
+  settingsFromRoot(raw: unknown): AdviceSettings {
+    const o = migrateRoot(raw, ADVICE_SETTINGS_SCHEMA_VERSION, ADVICE_SETTINGS_MIGRATIONS);
+    const target = o.adviceTarget;
+    return domain('adviceSettings', () =>
+      AdviceSettings.restore({
+        audienceKeywords: stringArray(o.audienceKeywords, 'audienceKeywords'),
+        adviceTarget: target as AdviceTarget,
+        adviceChecklistIds: stringArray(o.adviceChecklistIds, 'adviceChecklistIds'),
+        noDayOffChecklistIds: stringArray(o.noDayOffChecklistIds ?? [], 'noDayOffChecklistIds'),
+        useAi: bool(o, 'useAi', 'adviceSettings'),
+        updatedBy: null,
+        updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
+      }),
+    );
+  },
+};
