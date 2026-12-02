@@ -18,7 +18,9 @@ import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
 import { BrowserBackupFileGateway, type BackupFileGateway } from './infrastructure/backup/BackupFileGateway';
 import { InMemoryAdviceRepository, InMemoryAdviceSettingsRepository } from './infrastructure/repository/InMemoryAdviceRepository';
+import { InMemoryInfoRepository } from './infrastructure/repository/InMemoryInfoRepository';
 import { LocalStorageAdviceRepository } from './infrastructure/repository/LocalStorageAdviceRepository';
+import { LocalStorageInfoRepository } from './infrastructure/repository/LocalStorageInfoRepository';
 import { LocalStorageAdviceSettingsRepository } from './infrastructure/repository/LocalStorageAdviceSettingsRepository';
 import {
   LocalStorageChecklistRepository,
@@ -118,7 +120,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     clock,
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
-    advice: createLocalAdviceServices(options, clock),
+    advice: createLocalAdviceServices(options, clock, ids),
   };
 }
 
@@ -126,7 +128,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
  * ローカルモードのアドバイス（端末ごと。既存のリストとは別のキー。design-advice.md 2.1）。
  * localStorage が使えない環境（テストなど）ではメモリに持つ
  */
-export function createLocalAdviceServices(options: CreateServicesOptions, clock: Clock): AdviceServices {
+export function createLocalAdviceServices(options: CreateServicesOptions, clock: Clock, ids: IdGenerator): AdviceServices {
   const storage = options.storage ?? browserLocalStorage();
   const eventSource = options.eventSource ?? (typeof window === 'undefined' ? undefined : window);
   return createAdviceServices({
@@ -136,7 +138,9 @@ export function createLocalAdviceServices(options: CreateServicesOptions, clock:
         : new LocalStorageAdviceRepository(storage, { eventSource, retentionDays: ADVICE_RETENTION_DAYS }),
     settingsRepository:
       storage === null ? new InMemoryAdviceSettingsRepository() : new LocalStorageAdviceSettingsRepository(storage, { eventSource }),
+    infoRepository: storage === null ? new InMemoryInfoRepository() : new LocalStorageInfoRepository(storage, { eventSource, clock }),
     clock,
+    ids,
     member: NO_CURRENT_MEMBER,
     weather: options.weather,
   });

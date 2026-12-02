@@ -27,6 +27,8 @@ import { createSupabaseClient } from './infrastructure/supabase/supabaseClient';
 import { SupabaseHouseholdGateway } from './infrastructure/supabase/SupabaseHouseholdGateway';
 import { SupabaseAdviceRemoteApi } from './infrastructure/supabase/AdviceRemoteApi';
 import { SupabaseAdviceRepository, SupabaseAdviceSettingsRepository } from './infrastructure/supabase/SupabaseAdviceRepository';
+import { SupabaseInfoRemoteApi } from './infrastructure/supabase/InfoRemoteApi';
+import { SupabaseInfoRepository } from './infrastructure/supabase/SupabaseInfoRepository';
 import { createAdviceServices } from './compositionAdvice';
 import { SystemClock } from './infrastructure/SystemClock';
 import { BrowserTextShareGateway } from './infrastructure/TextShareGateway';
@@ -48,6 +50,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const client = createSupabaseClient(options.supabase);
   const api = new SupabaseChecklistRemoteApi(client);
   const adviceApi = new SupabaseAdviceRemoteApi(client);
+  const infoApi = new SupabaseInfoRemoteApi(client);
   const auth = new AuthService(new SupabaseAuthGateway(client.auth));
   const household = new HouseholdService(
     new SupabaseHouseholdGateway(client),
@@ -84,7 +87,9 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         advice: createAdviceServices({
           repository: new SupabaseAdviceRepository(adviceApi, membership.householdId, { lifecycle }),
           settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, membership.householdId, { lifecycle }),
+          infoRepository: new SupabaseInfoRepository(infoApi, membership.householdId, { lifecycle }),
           clock,
+          ids,
           member,
           weather: options.weather,
         }),

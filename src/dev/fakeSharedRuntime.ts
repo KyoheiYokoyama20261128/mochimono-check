@@ -33,6 +33,8 @@ import { UuidGenerator } from '../infrastructure/UuidGenerator';
 import { FakeAuthGateway } from '../testing/FakeAuthGateway';
 import { FakeChecklistRemoteApi } from '../testing/FakeChecklistRemoteApi';
 import { FakeAdviceRemoteApi } from '../testing/FakeAdviceRemoteApi';
+import { FakeInfoRemoteApi } from '../testing/FakeInfoRemoteApi';
+import { SupabaseInfoRepository } from '../infrastructure/supabase/SupabaseInfoRepository';
 import { createAdviceServices } from '../compositionAdvice';
 import { SupabaseAdviceRepository, SupabaseAdviceSettingsRepository } from '../infrastructure/supabase/SupabaseAdviceRepository';
 import { FakeHouseholdGateway } from '../testing/FakeHouseholdGateway';
@@ -241,6 +243,7 @@ export function createFakeAppRuntime(): AppRuntime {
     'fetchAdvicesByDate',
     'fetchSettings',
   ]);
+  const infoApi = withNetwork(new FakeInfoRemoteApi(), ['fetchSources']);
 
   return {
     mode: 'shared',
@@ -263,7 +266,9 @@ export function createFakeAppRuntime(): AppRuntime {
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
             settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),
+            infoRepository: new SupabaseInfoRepository(infoApi, m.householdId, { lifecycle }),
             clock,
+            ids,
             member,
           }),
           shared: { membership: m, household, auth, session, connection, share },

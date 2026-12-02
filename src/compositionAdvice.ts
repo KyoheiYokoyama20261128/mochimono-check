@@ -1,10 +1,12 @@
 import { AdviceService } from './application/advice/AdviceService';
-import { NO_ADVICE_INFO, type AdviceInfoQuery } from './application/advice/AdviceInfoQuery';
 import { AdviceSettingsService } from './application/advice/AdviceSettingsService';
 import type { AdviceSettingsRepository } from './application/advice/AdviceSettingsRepository';
 import { FallbackAdvisor } from './application/advice/FallbackAdvisor';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import type { CurrentMemberProvider } from './application/CurrentMemberProvider';
+import { InfoImportService } from './application/info/InfoImportService';
+import { InfoLibraryService } from './application/info/InfoLibraryService';
+import { LibraryAdviceInfoQuery } from './application/info/LibraryAdviceInfoQuery';
 import {
   ADVICE_LOCATION,
   ADVICE_REGENERATION_LIMIT,
@@ -18,13 +20,19 @@ import type { AdviceRepository } from './domain/advice/AdviceRepository';
 import { AdviceTemplate } from './domain/advice/AdviceTemplate';
 import { RuleBasedAdvisor } from './domain/advice/RuleBasedAdvisor';
 import type { WeatherAdvisor } from './domain/advice/WeatherAdvisor';
+import type { InfoRepository } from './domain/info/InfoRepository';
 import type { Clock } from './domain/shared/Clock';
+import type { IdGenerator } from './domain/shared/IdGenerator';
 import { OpenMeteoWeatherGateway } from './infrastructure/weather/OpenMeteoWeatherGateway';
 
 /** 明日のアドバイスまわりのサービス（design-advice.md 1.5） */
 export interface AdviceServices {
   advice: AdviceService;
   settings: AdviceSettingsService;
+  /** 登録情報の管理画面（S8・S10）用 */
+  library: InfoLibraryService;
+  /** 登録情報の登録（S9） */
+  importer: InfoImportService;
   /** 中継サーバーがある（資料の読み取りと AI のアドバイスが使える） */
   relayAvailable: boolean;
 }
@@ -32,12 +40,12 @@ export interface AdviceServices {
 export interface AdviceServicesDeps {
   repository: AdviceRepository;
   settingsRepository: AdviceSettingsRepository;
+  infoRepository: InfoRepository;
   clock: Clock;
+  ids: IdGenerator;
   member: CurrentMemberProvider;
   /** 既定は Open-Meteo（テストでは偽物を渡す） */
   weather?: WeatherGateway;
-  /** 登録情報（未実装のうちは情報なし） */
-  info?: AdviceInfoQuery;
   /** AI のアドバイス（中継サーバーの無いビルドでは null） */
   primaryAdvisor?: WeatherAdvisor | null;
 }
@@ -55,7 +63,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
     advice: new AdviceService({
       repository: deps.repository,
       settings: deps.settingsRepository,
-      info: deps.info ?? NO_ADVICE_INFO,
+      info: new LibraryAdviceInfoQuery(deps.infoRepository),
       weather,
       advisor: new FallbackAdvisor(primary, new RuleBasedAdvisor()),
       template: ADVICE_TEMPLATE_INSTANCE,
@@ -65,6 +73,8 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
       regenerationLimit: ADVICE_REGENERATION_LIMIT,
     }),
     settings: new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member),
+    library: new InfoLibraryService(deps.infoRepository),
+    importer: new InfoImportService({ repository: deps.infoRepository, clock: deps.clock, ids: deps.ids, member: deps.member }),
     relayAvailable: primary !== null,
   };
 }
