@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import type { ParadeMotionPreferenceStore } from '../../application/ParadeMotionPreference';
 import type { SoundServices } from '../../composition';
 import { Link, useNavigate } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -13,7 +14,7 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 /** S5 アプリ設定（バックアップの書き出し・復元。共有モードでは世帯・共有に移す・アカウントも） */
 export function AppSettingsPage() {
-  const { backupService, backupFiles, shared, sound } = useServices();
+  const { backupService, backupFiles, shared, sound, parade } = useServices();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -82,6 +83,8 @@ export function AppSettingsPage() {
 
         <SoundSection sound={sound} />
 
+        <ParadeSection parade={parade} />
+
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
             バックアップを書き出す
@@ -141,6 +144,37 @@ export function AppSettingsPage() {
         onCancel={() => setPending(null)}
       />
     </div>
+  );
+}
+
+/** 「電車パレード」: 視差効果を減らす設定でも電車を走らせるか（端末ごと・既定オフ。design-advice.md 5.3、Q-A30） */
+function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
+  const [on, setOn] = useState(() => parade.alwaysRun());
+  const inputId = useId();
+
+  const change = (next: boolean) => {
+    parade.setAlwaysRun(next);
+    setOn(next);
+  };
+
+  return (
+    <section className="card" aria-labelledby="parade-title">
+      <h2 id="parade-title" className="card__title">
+        電車パレード
+      </h2>
+      <label className="switch-row" htmlFor={inputId}>
+        <span className="switch-row__label">視差効果を減らす設定でも電車を走らせる</span>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={on}
+          onChange={(e) => change(e.currentTarget.checked)}
+        />
+      </label>
+      <p className="card__text">iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。この端末だけの設定です。</p>
+    </section>
   );
 }
 

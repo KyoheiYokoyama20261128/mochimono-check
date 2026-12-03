@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { PARADE_TIMING, pickNextVehicle, runSeconds, VEHICLE_DISPLAY_HEIGHT, VEHICLES, type VehicleConfig } from '../../config/vehicles';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { useServices } from '../ServiceContext';
 
 const imageUrl = (v: VehicleConfig) => `${import.meta.env.BASE_URL}${v.image}`;
 
@@ -8,10 +9,15 @@ const imageUrl = (v: VehicleConfig) => `${import.meta.env.BASE_URL}${v.image}`;
  * 電車パレード（design-advice.md 5.3）。電車・バスからランダムに選んだ1台が、
  * 線路（バスは道路）の上を右から左へ走る。走り終えたら次の1台をランダムに選ぶ。
  * 動きは CSS アニメーション（animationend で次へ）。タップで名前の吹き出し。
- * 視差効果を減らす設定では、選んだ1台を止めて表示する
+ * 視差効果を減らす設定では、選んだ1台を止めて表示する。
+ * ただし端末ごとの設定「視差効果を減らす設定でも電車を走らせる」がオンなら走らせる（Q-A30）
  */
 export function TrainParade() {
-  const reduced = usePrefersReducedMotion();
+  const { parade } = useServices();
+  const prefersReduced = usePrefersReducedMotion();
+  // 走らせると決めたときに、全体の「動きを減らす」CSS を電車だけ上書きする印
+  const forced = prefersReduced && parade.alwaysRun();
+  const reduced = prefersReduced && !forced;
   // pass は何台目か（key にしてアニメーションを最初からやり直す）
   const [run, setRun] = useState(() => ({ vehicle: pickNextVehicle(VEHICLES, null), pass: 0 }));
   const [tapped, setTapped] = useState(false);
@@ -35,13 +41,14 @@ export function TrainParade() {
   const v = run.vehicle;
   const style = {
     '--vehicle-color': v.color,
-    animationDuration: `${runSeconds(v)}s`,
+    // 長さ・待ちは変数でも渡す（視差効果を減らす設定の !important を電車だけ上書きするため）
+    '--run-duration': `${runSeconds(v)}s`,
     // 最初の1台はすぐ、2台目からは少しあけて走らせる
-    animationDelay: run.pass === 0 ? '0.2s' : `${PARADE_TIMING.rest}s`,
+    '--run-delay': run.pass === 0 ? '0.2s' : `${PARADE_TIMING.rest}s`,
   } as CSSProperties;
 
   return (
-    <div className={reduced ? 'parade parade--still' : 'parade'}>
+    <div className={reduced ? 'parade parade--still' : forced ? 'parade parade--forced' : 'parade'}>
       <div className={`parade__lane parade__lane--${v.kind === 'train' ? 'track' : 'road'}`}>
         <button
           key={run.pass}
