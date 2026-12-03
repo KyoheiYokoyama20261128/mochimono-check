@@ -481,44 +481,89 @@
 /* ---- 空模様（design-advice.md 5.3a、Q-A32） ---- */
 /* 絵なので色はモードに関係なく固定。動きは --d（長さ）・--delay（ずらし）で渡す（視差効果を減らす設定の !important を上書きするため） */
 .sky {
+  --sky: linear-gradient(#7cc4f5, #d6efff);
+  --ground: linear-gradient(transparent, transparent);
+  /* 雨・雪が落ちる距離 */
+  --fall: 104px;
   position: relative;
   height: 96px;
   margin: 0 calc(-1 * var(--space-4));
   overflow: hidden;
   container-type: inline-size;
-  background: linear-gradient(#7cc4f5, #d6efff);
+  background: var(--ground), var(--sky);
+}
+
+/* 電車パレードを空の中に置く（Q-A34）: 空の下に草地を描き、その上の線路・道路を電車・バスが走る */
+.sky--with-ground {
+  --ground: linear-gradient(#9fd07a, #7cb35a) left bottom / 100% 22px no-repeat;
+  --fall: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 156px;
+}
+
+.sky--with-ground.sky--snow {
+  --ground: linear-gradient(#f4f8fb, #dfe7ee) left bottom / 100% 22px no-repeat;
+}
+
+/* 地面（パレード）は前に出す。雨・雪・稲光はさらに前（flex の子なので position なしで z-index が効く。
+   position を付けないのは、出典の文字を空の右上に置くため） */
+.sky__ground {
+  z-index: 1;
+}
+
+.sky__ground .parade {
+  position: static;
+  margin: 0;
+}
+
+.sky__ground .parade__credit {
+  position: absolute;
+  z-index: 3;
+  top: 4px;
+  right: var(--space-3);
+  padding: 0;
+  color: #2a3440;
+  text-shadow: 0 0 3px rgb(255 255 255 / 0.9);
+}
+
+.sky__scene {
+  inset: 0;
 }
 
 .sky--placeholder {
-  background: linear-gradient(#cfe3f3, #eef6fc);
+  --sky: linear-gradient(#cfe3f3, #eef6fc);
 }
 
 .sky--cloudy {
-  background: linear-gradient(#a9bfd4, #e3ebf2);
+  --sky: linear-gradient(#a9bfd4, #e3ebf2);
 }
 
 .sky--fog {
-  background: linear-gradient(#c3ccd4, #eef1f4);
+  --sky: linear-gradient(#c3ccd4, #eef1f4);
 }
 
 .sky--drizzle {
-  background: linear-gradient(#90a4b8, #d5dee7);
+  --sky: linear-gradient(#90a4b8, #d5dee7);
 }
 
 .sky--rain {
-  background: linear-gradient(#6f8396, #b9c6d2);
+  --sky: linear-gradient(#6f8396, #b9c6d2);
 }
 
 .sky--snow {
-  background: linear-gradient(#b8c6d6, #f1f5f9);
+  --sky: linear-gradient(#b8c6d6, #f1f5f9);
 }
 
 .sky--thunder {
-  background: linear-gradient(#46505f, #8d99a8);
+  --sky: linear-gradient(#46505f, #8d99a8);
 }
 
-.sky > * {
+.sky > :not(.sky__ground) {
   position: absolute;
+  /* 空の絵は電車のタップのじゃまをしない */
+  pointer-events: none;
 }
 
 /* 太陽：光の輪がゆっくり回る */
@@ -600,6 +645,7 @@
   height: 12px;
   border-radius: 1px;
   background: rgb(255 255 255 / 0.85);
+  z-index: 2;
   transform: translate(0, var(--y)) rotate(var(--tilt));
   animation: sky-fall var(--d) linear var(--delay) infinite;
 }
@@ -611,12 +657,14 @@
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 0 2px rgb(0 0 0 / 0.15);
+  z-index: 2;
   transform: translate(0, var(--y));
   animation: sky-snow var(--d) linear var(--delay) infinite;
 }
 
 /* 雷：ときどき光る */
 .sky__flash {
+  z-index: 2;
   inset: 0;
   background: #ffffff;
   opacity: 0;
@@ -683,6 +731,7 @@
 }
 
 .sky__label {
+  z-index: 3;
   left: var(--space-3);
   bottom: 6px;
   padding: 2px 8px;
@@ -692,6 +741,17 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.5;
+}
+
+/* 空の中に電車があるときは、文字は空の上の方、吹き流しは草地に立てる */
+.sky--with-ground .sky__label {
+  top: 6px;
+  bottom: auto;
+}
+
+.sky--with-ground .sky__pole {
+  bottom: 14px;
+  height: 84px;
 }
 
 @keyframes sky-spin {
@@ -714,7 +774,7 @@
     transform: translate(0, -16px) rotate(var(--tilt));
   }
   to {
-    transform: translate(var(--drift), 104px) rotate(var(--tilt));
+    transform: translate(var(--drift), var(--fall)) rotate(var(--tilt));
   }
 }
 
@@ -723,10 +783,10 @@
     transform: translate(0, -8px);
   }
   50% {
-    transform: translate(calc(var(--drift) * 0.5 + 6px), 46px);
+    transform: translate(calc(var(--drift) * 0.5 + 6px), calc(var(--fall) * 0.45));
   }
   100% {
-    transform: translate(calc(var(--drift) * 1.5), 102px);
+    transform: translate(calc(var(--drift) * 1.5), var(--fall));
   }
 }
 

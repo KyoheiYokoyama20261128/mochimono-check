@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { skySceneLabel, skySceneOf, windLevelLabel, type SkyScene, type SkySceneInput, type WindLevel } from '../../domain/weather/skyScene';
 import { weatherLabel, type WeatherKind } from '../../domain/weather/weatherCode';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
@@ -24,12 +24,26 @@ type Vars = CSSProperties & Record<`--${string}`, string>;
 /**
  * 空模様（design-advice.md 5.3a、Q-A32）。天気予報に合わせた空と、風の強さ（吹き流し・雲の速さ・雨の斜め・風の筋）を
  * CSS で描いて動かす。weather が null のときは空の色だけの帯で場所を取っておく（アドバイスを作っている間）。
+ * ground（電車パレード）を渡すと、空の下の地面に置き、空の中を電車が走る1枚の景色にする（Q-A34）。
+ * ground は天気が届く前後で同じ位置（最初の子）に置き、作り直されない（走っている電車が最初からにならない）ようにする。
  * 視差効果を減らす設定では止めて表示する。ただし端末ごとの設定「視差効果を減らす設定でも空を動かす」がオンなら動かす
  */
-export function WeatherSky({ weather }: { weather: SkySceneInput | null }) {
+export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null; ground?: ReactNode }) {
   const { sky } = useServices();
   const prefersReduced = usePrefersReducedMotion();
-  if (weather === null) return <div className="sky sky--placeholder" aria-hidden="true" />;
+  const withGround = ground !== undefined && ground !== null;
+  const groundSlot = withGround ? (
+    <div key="ground" className="sky__ground">
+      {ground}
+    </div>
+  ) : null;
+  if (weather === null) {
+    return (
+      <div className={`sky sky--placeholder${withGround ? ' sky--with-ground' : ''}`}>
+        {groundSlot}
+      </div>
+    );
+  }
 
   const scene = skySceneOf(weather);
   const forced = prefersReduced && sky.alwaysMove();
@@ -43,11 +57,12 @@ export function WeatherSky({ weather }: { weather: SkySceneInput | null }) {
 
   return (
     <div
-      className={`sky sky--${scene.kind} sky--wind-${scene.wind}${still ? ' sky--still' : forced ? ' sky--forced' : ''}`}
+      className={`sky sky--${scene.kind} sky--wind-${scene.wind}${withGround ? ' sky--with-ground' : ''}${still ? ' sky--still' : forced ? ' sky--forced' : ''}`}
       style={rootVars}
-      role="img"
-      aria-label={skySceneLabel(scene)}
     >
+      {groundSlot}
+      {/* 読み上げ名は空の部分にだけ付ける（電車のボタンを role="img" の中に隠さないため） */}
+      <span className="sky__scene" role="img" aria-label={skySceneLabel(scene)} />
       {scene.kind === 'clear' && <span className="sky__sun" />}
       {scene.kind === 'fog' && <Haze />}
       <Clouds kind={scene.kind} seconds={m.cloud} />
