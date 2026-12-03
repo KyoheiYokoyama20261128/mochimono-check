@@ -147,11 +147,20 @@ export function AppSettingsPage() {
   );
 }
 
-/** 「電車パレード」: 視差効果を減らす設定でも電車を走らせるか（端末ごと・既定オン。design-advice.md 5.3、Q-A30） */
+/**
+ * 「電車パレード」: 表示するか（Q-A31）と、視差効果を減らす設定でも走らせるか（Q-A30）。
+ * どちらも端末ごと・既定オン（design-advice.md 5.3）。表示しないときは走らせる設定を操作できない
+ */
 function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
+  const [visible, setVisible] = useState(() => parade.isVisible());
   const [on, setOn] = useState(() => parade.alwaysRun());
+  const visibleId = useId();
   const inputId = useId();
 
+  const changeVisible = (next: boolean) => {
+    parade.setVisible(next);
+    setVisible(next);
+  };
   const change = (next: boolean) => {
     parade.setAlwaysRun(next);
     setOn(next);
@@ -162,6 +171,17 @@ function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
       <h2 id="parade-title" className="card__title">
         電車パレード
       </h2>
+      <label className="switch-row" htmlFor={visibleId}>
+        <span className="switch-row__label">準備OKのときに電車パレードを表示する</span>
+        <input
+          id={visibleId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={visible}
+          onChange={(e) => changeVisible(e.currentTarget.checked)}
+        />
+      </label>
       <label className="switch-row" htmlFor={inputId}>
         <span className="switch-row__label">視差効果を減らす設定でも電車を走らせる</span>
         <input
@@ -170,10 +190,13 @@ function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
           role="switch"
           className="switch"
           checked={on}
+          disabled={!visible}
           onChange={(e) => change(e.currentTarget.checked)}
         />
       </label>
-      <p className="card__text">iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。この端末だけの設定です。</p>
+      <p className="card__text">
+        iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。どちらもこの端末だけの設定です。
+      </p>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LocalParadeMotionPreferenceStore, PARADE_ALWAYS_RUN_KEY } from './LocalParadeMotionPreferenceStore';
+import { LocalParadeMotionPreferenceStore, PARADE_ALWAYS_RUN_KEY, PARADE_VISIBLE_KEY } from './LocalParadeMotionPreferenceStore';
 
 class MemoryStorage {
   readonly map = new Map<string, string>();
@@ -32,6 +32,28 @@ describe('LocalParadeMotionPreferenceStore', () => {
     expect(new LocalParadeMotionPreferenceStore(storage).alwaysRun()).toBe(true);
     const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => undefined };
     expect(new LocalParadeMotionPreferenceStore(broken).alwaysRun()).toBe(true);
+  });
+
+  it('表示する：既定はオン、保存 → 読み込みで同じになる', () => {
+    const storage = new MemoryStorage();
+    expect(new LocalParadeMotionPreferenceStore(storage).isVisible()).toBe(true);
+    expect(new LocalParadeMotionPreferenceStore(null).isVisible()).toBe(true);
+    new LocalParadeMotionPreferenceStore(storage).setVisible(false);
+    expect(storage.getItem(PARADE_VISIBLE_KEY)).toBe('false');
+    expect(new LocalParadeMotionPreferenceStore(storage).isVisible()).toBe(false);
+    new LocalParadeMotionPreferenceStore(storage).setVisible(true);
+    expect(new LocalParadeMotionPreferenceStore(storage).isVisible()).toBe(true);
+  });
+
+  it('表示と走らせるは別々に保存される', () => {
+    const storage = new MemoryStorage();
+    const store = new LocalParadeMotionPreferenceStore(storage);
+    store.setVisible(false);
+    expect(store.alwaysRun()).toBe(true);
+    store.setAlwaysRun(false);
+    store.setVisible(true);
+    expect(new LocalParadeMotionPreferenceStore(storage).isVisible()).toBe(true);
+    expect(new LocalParadeMotionPreferenceStore(storage).alwaysRun()).toBe(false);
   });
 
   it('書けなくても警告だけで、この起動の間は選んだ値を使う', () => {
