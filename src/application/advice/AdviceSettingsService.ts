@@ -4,7 +4,10 @@ import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 
 type Changes = Partial<
-  Pick<AdviceSettingsSnapshot, 'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'useAi'>
+  Pick<
+    AdviceSettingsSnapshot,
+    'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'useAi' | 'showParade' | 'showSky'
+  >
 >;
 
 /** アドバイスの設定の読み書き（共有モードでは世帯で1つ。後勝ち） */

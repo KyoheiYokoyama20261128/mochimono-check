@@ -27,6 +27,8 @@ export interface AdviceSettingsPayload {
   keyword_exclusions: { word: string; checklist_ids: string[] }[];
   source_exclusions: { source_id: string; checklist_ids: string[] }[];
   use_ai: boolean;
+  show_parade: boolean;
+  show_sky: boolean;
 }
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */

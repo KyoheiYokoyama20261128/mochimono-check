@@ -12,8 +12,24 @@ describe('AdviceSettings', () => {
     expect(s.isAdviceEnabledFor('x')).toBe(true);
     expect(s.treatsWeekendAsDayOff('x')).toBe(true);
     expect(s.useAi).toBe(true);
+    expect(s.showParade).toBe(true);
+    expect(s.showSky).toBe(true);
     expect(s.audience.isEmpty).toBe(true);
     expect(s.updatedAt).toBeNull();
+  });
+
+  it('電車パレード・空模様を出すかを変えられ、値の無い古いスナップショットは出す（Q-A37）', () => {
+    const s = AdviceSettings.defaults().update({ showParade: false, showSky: false }, actor, now);
+    expect(s.showParade).toBe(false);
+    expect(s.showSky).toBe(false);
+    expect(s.updatedBy).toBe(actor);
+    expect(AdviceSettings.restore(s.toSnapshot())).toEqual(s);
+    const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = AdviceSettings.defaults().toSnapshot();
+    delete old.showParade;
+    delete old.showSky;
+    const restored = AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>);
+    expect(restored.showParade).toBe(true);
+    expect(restored.showSky).toBe(true);
   });
 
   it('選んだリストだけで出す', () => {

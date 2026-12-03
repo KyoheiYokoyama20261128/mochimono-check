@@ -23,7 +23,15 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     const storage = new MemoryStorage();
     const s = AdviceSettings.defaults()
       .update(
-        { audienceKeywords: ['さくら', '全体'], adviceTarget: 'selected', adviceChecklistIds: ['a'], noDayOffChecklistIds: ['b'], useAi: false },
+        {
+          audienceKeywords: ['さくら', '全体'],
+          adviceTarget: 'selected',
+          adviceChecklistIds: ['a'],
+          noDayOffChecklistIds: ['b'],
+          useAi: false,
+          showParade: false,
+          showSky: true,
+        },
         null,
         now,
       )
@@ -32,7 +40,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     await new LocalStorageAdviceSettingsRepository(storage).save(s);
     expect(await new LocalStorageAdviceSettingsRepository(storage).load()).toEqual(s);
     expect(JSON.parse(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)!)).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       audienceKeywords: ['さくら', '全体'],
       adviceTarget: 'selected',
       adviceChecklistIds: ['a'],
@@ -40,6 +48,8 @@ describe('LocalStorageAdviceSettingsRepository', () => {
       keywordExclusions: [{ word: 'さくら', checklistIds: ['swim'] }],
       sourceExclusions: [{ sourceId: 'src-1', checklistIds: ['swim'] }],
       useAi: false,
+      showParade: false,
+      showSky: true,
       updatedAt: '2026-12-01T10:00:00.000Z',
     });
   });
@@ -63,6 +73,30 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     expect(s.toSnapshot().keywordExclusions).toEqual([]);
     expect(s.toSnapshot().sourceExclusions).toEqual([]);
     expect(s.audienceFor('any').words).toEqual(['さくら', '幼児']);
+    // v1 → v2 → v3: 電車パレード・空模様は出す
+    expect(s.showParade).toBe(true);
+    expect(s.showSky).toBe(true);
+  });
+
+  it('v2 は v3 に移行して読む（電車パレード・空模様は出す。Q-A37）', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      ADVICE_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 2,
+        audienceKeywords: [],
+        adviceTarget: 'all',
+        adviceChecklistIds: [],
+        noDayOffChecklistIds: [],
+        keywordExclusions: [],
+        sourceExclusions: [],
+        useAi: true,
+        updatedAt: null,
+      }),
+    );
+    const s = await new LocalStorageAdviceSettingsRepository(storage).load();
+    expect(s.showParade).toBe(true);
+    expect(s.showSky).toBe(true);
   });
 
   it('壊れていれば既定の設定', async () => {
@@ -74,10 +108,10 @@ describe('LocalStorageAdviceSettingsRepository', () => {
 
   it('新しい schemaVersion は読まず・上書きしない', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 3 }));
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 4 }));
     const repo = new LocalStorageAdviceSettingsRepository(storage);
     await expect(repo.load()).rejects.toBeInstanceOf(NewerDataVersionError);
     await expect(repo.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(NewerDataVersionError);
-    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":3}');
+    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":4}');
   });
 });

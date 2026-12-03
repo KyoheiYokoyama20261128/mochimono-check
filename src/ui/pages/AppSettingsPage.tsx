@@ -1,6 +1,4 @@
 import { useId, useState } from 'react';
-import type { ParadeMotionPreferenceStore } from '../../application/ParadeMotionPreference';
-import type { SkyPreferenceStore } from '../../application/SkyPreference';
 import type { SoundServices } from '../../composition';
 import { Link, useNavigate } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -8,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { FORWARD, type NavState } from '../navigation';
 import { ChevronRightIcon } from '../components/icons';
+import { useAdviceSettings } from '../hooks/useAdvice';
 import { useServices } from '../ServiceContext';
 import { AccountSection, HouseholdSection, LocalUploadSection } from './SharedSettingsSections';
 
@@ -15,7 +14,8 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 /** S5 アプリ設定（バックアップの書き出し・復元。共有モードでは世帯・共有に移す・アカウントも） */
 export function AppSettingsPage() {
-  const { backupService, backupFiles, shared, sound, parade, sky } = useServices();
+  const { backupService, backupFiles, shared, sound, parade, sky, advice } = useServices();
+  const adviceSettings = useAdviceSettings();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -84,9 +84,31 @@ export function AppSettingsPage() {
 
         <SoundSection sound={sound} />
 
-        <ParadeSection parade={parade} />
+        <MotionSection
+          id="parade-title"
+          title="電車パレード"
+          showLabel="準備OKのときに電車パレードを表示する"
+          moveLabel="視差効果を減らす設定でも電車を走らせる"
+          description="iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。"
+          shown={adviceSettings?.showParade ?? null}
+          onShow={(on) => advice.settings.update({ showParade: on })}
+          moving={() => parade.alwaysRun()}
+          onMove={(on) => parade.setAlwaysRun(on)}
+          shared={Boolean(shared)}
+        />
 
-        <SkySection sky={sky} />
+        <MotionSection
+          id="sky-title"
+          title="空模様"
+          showLabel="アドバイスの上に空模様を表示する"
+          moveLabel="視差効果を減らす設定でも空を動かす"
+          description="天気予報に合わせた空と、風の強さ（吹き流し・雲の速さ）を動く絵で表示します。"
+          shown={adviceSettings?.showSky ?? null}
+          onShow={(on) => advice.settings.update({ showSky: on })}
+          moving={() => sky.alwaysMove()}
+          onMove={(on) => sky.setAlwaysMove(on)}
+          shared={Boolean(shared)}
+        />
 
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
@@ -151,107 +173,92 @@ export function AppSettingsPage() {
 }
 
 /**
- * 「電車パレード」: 表示するか（Q-A31）と、視差効果を減らす設定でも走らせるか（Q-A30）。
- * どちらも端末ごと・既定オン（design-advice.md 5.3）。表示しないときは走らせる設定を操作できない
+ * 「電車パレード」「空模様」の節（design-advice.md 5.3・5.3a）。
+ * - 表示するか: アドバイスの設定（AdviceSettings.showParade / showSky）。共有モードでは世帯で共通（Q-A37）
+ * - 視差効果を減らす設定でも動かすか: 端末ごと（Q-A30・Q-A32）。表示しないときは操作できない（値は残す）
  */
-function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
-  const [visible, setVisible] = useState(() => parade.isVisible());
-  const [on, setOn] = useState(() => parade.alwaysRun());
-  const visibleId = useId();
-  const inputId = useId();
-
-  const changeVisible = (next: boolean) => {
-    parade.setVisible(next);
-    setVisible(next);
-  };
-  const change = (next: boolean) => {
-    parade.setAlwaysRun(next);
-    setOn(next);
-  };
-
-  return (
-    <section className="card" aria-labelledby="parade-title">
-      <h2 id="parade-title" className="card__title">
-        電車パレード
-      </h2>
-      <label className="switch-row" htmlFor={visibleId}>
-        <span className="switch-row__label">準備OKのときに電車パレードを表示する</span>
-        <input
-          id={visibleId}
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={visible}
-          onChange={(e) => changeVisible(e.currentTarget.checked)}
-        />
-      </label>
-      <label className="switch-row" htmlFor={inputId}>
-        <span className="switch-row__label">視差効果を減らす設定でも電車を走らせる</span>
-        <input
-          id={inputId}
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={on}
-          disabled={!visible}
-          onChange={(e) => change(e.currentTarget.checked)}
-        />
-      </label>
-      <p className="card__text">
-        iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。どちらもこの端末だけの設定です。
-      </p>
-    </section>
-  );
-}
-
-/**
- * 「空模様」: アドバイスの上に出すか、視差効果を減らす設定でも動かすか（Q-A32）。
- * どちらも端末ごと・既定オン（design-advice.md 5.3a）。表示しないときは動かす設定を操作できない
- */
-function SkySection({ sky }: { sky: SkyPreferenceStore }) {
-  const [visible, setVisible] = useState(() => sky.isVisible());
-  const [move, setMove] = useState(() => sky.alwaysMove());
-  const visibleId = useId();
+function MotionSection({
+  id,
+  title,
+  showLabel,
+  moveLabel,
+  description,
+  shown,
+  onShow,
+  moving,
+  onMove,
+  shared,
+}: {
+  id: string;
+  title: string;
+  showLabel: string;
+  moveLabel: string;
+  description: string;
+  /** 設定を読み込む前は null */
+  shown: boolean | null;
+  onShow: (on: boolean) => Promise<unknown>;
+  moving: () => boolean;
+  onMove: (on: boolean) => void;
+  shared: boolean;
+}) {
+  // 保存が終わるまでは押した値を見せる（保存後は設定の通知で shown が変わる）
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [move, setMove] = useState(moving);
+  const showId = useId();
   const moveId = useId();
+  const visible = pending ?? shown;
 
-  const changeVisible = (next: boolean) => {
-    sky.setVisible(next);
-    setVisible(next);
+  const changeShow = (next: boolean) => {
+    setError(null);
+    setPending(next);
+    onShow(next)
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => setPending(null));
   };
   const changeMove = (next: boolean) => {
-    sky.setAlwaysMove(next);
+    onMove(next);
     setMove(next);
   };
 
   return (
-    <section className="card" aria-labelledby="sky-title">
-      <h2 id="sky-title" className="card__title">
-        空模様
+    <section className="card" aria-labelledby={id}>
+      <h2 id={id} className="card__title">
+        {title}
       </h2>
-      <label className="switch-row" htmlFor={visibleId}>
-        <span className="switch-row__label">アドバイスの上に空模様を表示する</span>
+      {error && (
+        <p className="form-error form-error--block" role="alert">
+          {error}
+        </p>
+      )}
+      <label className="switch-row" htmlFor={showId}>
+        <span className="switch-row__label">{showLabel}</span>
         <input
-          id={visibleId}
+          id={showId}
           type="checkbox"
           role="switch"
           className="switch"
-          checked={visible}
-          onChange={(e) => changeVisible(e.currentTarget.checked)}
+          checked={visible ?? true}
+          disabled={visible === null}
+          onChange={(e) => changeShow(e.currentTarget.checked)}
         />
       </label>
       <label className="switch-row" htmlFor={moveId}>
-        <span className="switch-row__label">視差効果を減らす設定でも空を動かす</span>
+        <span className="switch-row__label">{moveLabel}</span>
         <input
           id={moveId}
           type="checkbox"
           role="switch"
           className="switch"
           checked={move}
-          disabled={!visible}
+          disabled={visible !== true}
           onChange={(e) => changeMove(e.currentTarget.checked)}
         />
       </label>
-      <p className="card__text">天気予報に合わせた空と、風の強さ（吹き流し・雲の速さ）を動く絵で表示します。どちらもこの端末だけの設定です。</p>
+      <p className="card__text">
+        {description}
+        {shared ? '表示するかどうかは世帯のメンバーと共通、視差効果の設定はこの端末だけです。' : 'どちらもこの端末だけの設定です。'}
+      </p>
     </section>
   );
 }
