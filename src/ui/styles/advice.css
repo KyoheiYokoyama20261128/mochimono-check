@@ -54,13 +54,15 @@
 
 .advice-sheet__close {
   position: absolute;
+  /* 空模様・電車パレードの上に重なっても隠れないように前に出し、シートと同じ色の丸を敷く */
+  z-index: 5;
   top: calc(-1 * var(--space-2));
   right: calc(-1 * var(--space-2));
   width: var(--tap-min);
   height: var(--tap-min);
   border: 0;
   border-radius: 50%;
-  background: transparent;
+  background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: 26px;
   line-height: 1;
@@ -522,7 +524,8 @@
   position: absolute;
   z-index: 3;
   top: 4px;
-  right: var(--space-3);
+  /* 右上はシートの × と重なるので、その左に置く */
+  right: 52px;
   padding: 0;
   color: #2a3440;
   text-shadow: 0 0 3px rgb(255 255 255 / 0.9);
