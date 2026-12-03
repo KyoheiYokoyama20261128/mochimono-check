@@ -69,7 +69,9 @@ function KeywordsSection({ settings, onChange }: { settings: AdviceSettings; onC
       <h2 id="keywords-title" className="card__title">
         自分向けとみなす語
       </h2>
-      <p className="card__text">資料の「対象」にこの語が含まれる情報だけを出します。空なら全部出します。</p>
+      <p className="card__text">
+        資料の「対象」にこの語が含まれる情報だけを出します。空なら全部出します。「、」で区切ると、まとめて追加できます。
+      </p>
       {words.length > 0 && (
         <ul className="chip-list" aria-label="登録した語">
           {words.map((w) => (
@@ -101,7 +103,7 @@ function KeywordsSection({ settings, onChange }: { settings: AdviceSettings; onC
           id={inputId}
           className="field__input"
           value={draft}
-          maxLength={20}
+          maxLength={100}
           placeholder="例：さくら、幼児"
           autoComplete="off"
           enterKeyHint="done"
