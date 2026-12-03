@@ -1053,6 +1053,17 @@
   transform: translateX(20px);
 }
 
+/* 操作できないとき（電車パレードを表示しない間の「走らせる」など） */
+.switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.switch-row:has(.switch:disabled) {
+  cursor: not-allowed;
+  color: var(--color-text-muted);
+}
+
 .switch:focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
