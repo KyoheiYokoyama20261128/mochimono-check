@@ -24,14 +24,24 @@ describe('RelayClient', () => {
   ] as const)('HTTP %i は %s', async (status, reason) => {
     expect(relayFailureOf(status)).toBe(reason);
     const client = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => json(status, { error: { code: 'x', message: 'y' } }) });
-    await expect(client.post('/v1/extract', {}, 1000)).rejects.toMatchObject({ reason, status });
+    await expect(client.post('/v1/extract', {}, 1000)).rejects.toMatchObject({ reason, status, detail: `relay_${status}` });
+  });
+
+  it('エラー応答に原因の印があれば受け取る（形が違えば使わない）', async () => {
+    const withDetail = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => json(502, { error: { code: 'upstream_error', message: 'x', detail: 'gemini_404' } }) });
+    await expect(withDetail.post('/v1/extract', {}, 1000)).rejects.toMatchObject({ reason: 'unavailable', status: 502, detail: 'gemini_404' });
+    const odd = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => json(502, { error: { code: 'x', message: 'y', detail: 'API key <b>' } }) });
+    await expect(odd.post('/v1/extract', {}, 1000)).rejects.toMatchObject({ detail: 'relay_502' });
+    const html = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => new Response('<html>', { status: 503 }) });
+    await expect(html.post('/v1/extract', {}, 1000)).rejects.toMatchObject({ detail: 'relay_503' });
   });
 
   it('通信エラー・JSON でない応答は unavailable', async () => {
     const offline = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => Promise.reject(new TypeError('Failed to fetch')) });
-    await expect(offline.post('/v1/advice', {}, 1000)).rejects.toMatchObject({ reason: 'unavailable', status: null });
+    await expect(offline.post('/v1/advice', {}, 1000)).rejects.toMatchObject({ reason: 'unavailable', status: null, detail: 'network' });
     const html = new RelayClient({ baseUrl: 'https://relay.example', fetch: async () => new Response('<html>', { status: 200 }) });
     await expect(html.post('/v1/advice', {}, 1000)).rejects.toBeInstanceOf(RelayCallError);
+    await expect(html.post('/v1/advice', {}, 1000)).rejects.toMatchObject({ detail: 'bad_response' });
   });
 
   const hanging = vi.fn(
@@ -41,7 +51,7 @@ describe('RelayClient', () => {
 
   it('時間切れは unavailable', async () => {
     const client = new RelayClient({ baseUrl: 'https://relay.example', fetch: hanging });
-    await expect(client.post('/v1/advice', {}, 10)).rejects.toMatchObject({ reason: 'unavailable' });
+    await expect(client.post('/v1/advice', {}, 10)).rejects.toMatchObject({ reason: 'unavailable', detail: 'timeout' });
   });
 
   it('呼び出し元が中止したら AbortError（失敗にしない）', async () => {

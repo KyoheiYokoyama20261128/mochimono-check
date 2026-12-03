@@ -42,7 +42,11 @@ const MESSAGES: Record<RelayErrorCode, string> = {
 };
 
 class RelayError extends Error {
-  constructor(readonly code: RelayErrorCode) {
+  constructor(
+    readonly code: RelayErrorCode,
+    /** 応答に付ける原因の印（not_configured など） */
+    readonly detail?: string,
+  ) {
     super(code);
   }
 }
@@ -59,8 +63,8 @@ function json(status: number, body: unknown, headers: Record<string, string>): R
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 }
 
-function errorResponse(code: RelayErrorCode, headers: Record<string, string>): Response {
-  return json(STATUS[code], { error: { code, message: MESSAGES[code] } }, headers);
+function errorResponse(code: RelayErrorCode, headers: Record<string, string>, detail?: string): Response {
+  return json(STATUS[code], { error: { code, message: MESSAGES[code], ...(detail !== undefined ? { detail } : {}) } }, headers);
 }
 
 /** リクエスト1件の処理。ログは回数・ステータスだけ（中身は出さない） */
@@ -87,13 +91,14 @@ async function route(request: Request, env: Env, deps: Deps, endpoint: Endpoint 
     return json(200, result, cors);
   } catch (e) {
     if (e instanceof RelayError) {
-      deps.log(JSON.stringify({ endpoint, relayError: e.code }));
-      return errorResponse(e.code, cors);
+      deps.log(JSON.stringify({ endpoint, relayError: e.code, ...(e.detail !== undefined ? { detail: e.detail } : {}) }));
+      return errorResponse(e.code, cors, e.detail);
     }
     if (e instanceof UpstreamError) {
       // 原因を調べられるよう、状態番号と理由の種類だけを残す（中身・エラー本文は出さない）
       deps.log(JSON.stringify({ endpoint, ...e.toLog() }));
-      return errorResponse('upstream_error', cors);
+      // 原因の印（状態番号・種類だけ）を応答に付け、アプリの画面で原因を見分けられるようにする
+      return errorResponse('upstream_error', cors, e.toDetail());
     }
     deps.log(JSON.stringify({ endpoint, internal: e instanceof Error ? e.name : 'unknown' }));
     return errorResponse('internal', cors);
@@ -113,7 +118,7 @@ async function consume(env: Env, endpoint: Endpoint, deps: Deps): Promise<void> 
 
 function assertConfigured(env: Env): void {
   if (typeof env.GEMINI_API_KEY !== 'string' || env.GEMINI_API_KEY.length === 0 || env.GEMINI_MODEL.length === 0) {
-    throw new RelayError('internal');
+    throw new RelayError('internal', 'not_configured');
   }
 }
 

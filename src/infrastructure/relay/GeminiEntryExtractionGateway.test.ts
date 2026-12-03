@@ -41,6 +41,14 @@ describe('GeminiEntryExtractionGateway', () => {
     expect((error as Error).message).toContain(message);
   });
 
+  it('失敗の文の後ろに原因の印を付ける（上限・大きすぎには付けない）', async () => {
+    const gateway = new GeminiEntryExtractionGateway(respond(502, { error: { code: 'upstream_error', message: 'x', detail: 'gemini_404' } }));
+    const error = await gateway.extract({ title: '', period: DEC, text: 'x', images: null }).catch((e: unknown) => e);
+    expect((error as Error).message).toBe('読み取りに失敗しました。時間をおいてもう一度お試しください（原因: gemini_404）');
+    const limit = await new GeminiEntryExtractionGateway(respond(429, {})).extract({ title: '', period: DEC, text: 'x', images: null }).catch((e: unknown) => e);
+    expect((limit as Error).message).toBe('今日はこれ以上読み取れません。明日もう一度お試しください');
+  });
+
   it('応答の形が違えば unavailable', async () => {
     const gateway = new GeminiEntryExtractionGateway(respond(200, { title: 't' }));
     await expect(gateway.extract({ title: '', period: DEC, text: 'x', images: null })).rejects.toMatchObject({ reason: 'unavailable' });

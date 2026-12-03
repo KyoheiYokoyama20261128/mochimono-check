@@ -67,6 +67,7 @@ npx wrangler deploy
   # → 403 forbidden_origin（Origin が無いため）
   ```
 - ログ（`npx wrangler tail`、またはダッシュボードの Worker →「Observability」→「ログ」）には端点・メソッド・ステータスだけが出ます。リクエストや応答の中身は出ません。
+- 読み取りが失敗したときは、画面の文の後ろに「（原因: gemini_404）」のような印が出ます。印の意味は下のログと同じです（`network`・`timeout` はアプリから中継サーバーまでの通信エラー・時間切れ）。
 - 読み取りやアドバイスが「失敗しました」になるときは、ログの次の行で原因の種類が分かります（Gemini のエラー本文は出しません）。
   - `{"endpoint":"extract","upstreamStatus":404,"reason":"http",...}`: Gemini が HTTP エラー。400・403 は API キーの誤り、404 は `GEMINI_MODEL` のモデル名が使えない（提供終了など。Google AI Studio で使えるモデル名を確かめて `wrangler.toml` を直す）、429 は Gemini の無料枠の上限
   - `"reason":"timeout"`: Gemini が時間内（読み取り 85秒・アドバイス 20秒）に答えなかった

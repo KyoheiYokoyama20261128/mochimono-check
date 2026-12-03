@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { base64Bytes, parseAdviceResponse, parseExtractResponse, validateAdviceRequest, validateExtractRequest } from './relay';
+import { base64Bytes, parseAdviceResponse, parseExtractResponse, relayErrorDetail, validateAdviceRequest, validateExtractRequest } from './relay';
+
+describe('relayErrorDetail', () => {
+  it('原因の印は英数字と _ の 40文字までだけ受け取る', () => {
+    expect(relayErrorDetail({ error: { code: 'upstream_error', message: 'x', detail: 'gemini_404' } })).toBe('gemini_404');
+    expect(relayErrorDetail({ error: { code: 'x', message: 'y' } })).toBeNull();
+    expect(relayErrorDetail({ error: { detail: 'API key not valid' } })).toBeNull();
+    expect(relayErrorDetail({ error: { detail: 'a'.repeat(41) } })).toBeNull();
+    expect(relayErrorDetail(null)).toBeNull();
+  });
+});
 
 const template = [{ id: 'note', label: 'ひとこと', instruction: 'x', maxLength: 20 }];
 

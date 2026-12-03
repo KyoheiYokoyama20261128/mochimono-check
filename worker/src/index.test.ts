@@ -149,6 +149,8 @@ describe('POST /v1/advice', () => {
     expect(logs.join('\n')).not.toContain('not valid');
     // 原因を調べられるよう、状態番号と理由の種類だけはログに残す
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', upstreamStatus: 400, reason: 'http', finishReason: null }));
+    // 応答には原因の印（状態番号）だけを付ける
+    expect(JSON.parse(text)).toEqual({ error: { code: 'upstream_error', message: 'AI の応答を得られませんでした', detail: 'gemini_400' } });
   });
 
   it('Gemini の応答が途中で切れたら、finishReason の種類だけをログに残す', async () => {
@@ -156,6 +158,7 @@ describe('POST /v1/advice', () => {
     const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
     expect(res.status).toBe(502);
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', upstreamStatus: 200, reason: 'no_text', finishReason: 'MAX_TOKENS' }));
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_max_tokens');
     expect(logs.join('\n')).not.toContain('上履き');
   });
 
@@ -164,7 +167,8 @@ describe('POST /v1/advice', () => {
     const res = await handle(request('/v1/advice', { body: adviceBody() }), testEnv({ GEMINI_API_KEY: '' }), deps);
     expect(res.status).toBe(500);
     expect(fetch).not.toHaveBeenCalled();
-    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', relayError: 'internal' }));
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', relayError: 'internal', detail: 'not_configured' }));
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('not_configured');
   });
 
   it('成功したときのログは端点・メソッド・ステータスだけで、中身を出さない', async () => {

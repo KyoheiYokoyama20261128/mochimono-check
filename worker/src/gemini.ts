@@ -12,6 +12,13 @@ export class UpstreamError extends Error {
     super('upstream_error');
   }
 
+  /** 応答に付ける原因の印（gemini_404・gemini_timeout・gemini_max_tokens など） */
+  toDetail(): string {
+    if (this.reason === 'http' && this.status !== null) return `gemini_${this.status}`;
+    if (this.finishReason !== null) return `gemini_${this.finishReason.toLowerCase()}`.slice(0, 40);
+    return `gemini_${this.reason}`;
+  }
+
   /** ログに出す形（状態番号・理由の種類だけ） */
   toLog(): { upstreamStatus: number | null; reason: UpstreamReason; finishReason: string | null } {
     return { upstreamStatus: this.status, reason: this.reason, finishReason: this.finishReason };

@@ -28,7 +28,7 @@ export class GeminiEntryExtractionGateway implements EntryExtractionGateway {
     try {
       raw = await this.client.post('/v1/extract', toExtractRequest(input), this.timeoutMs, signal);
     } catch (e) {
-      if (e instanceof RelayCallError) throw new ExtractionError(e.reason, { cause: e });
+      if (e instanceof RelayCallError) throw new ExtractionError(e.reason, { cause: e }, e.detail);
       throw e;
     }
     const parsed = parseExtractResponse(raw);

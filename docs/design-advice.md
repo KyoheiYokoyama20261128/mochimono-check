@@ -741,7 +741,8 @@ id = "…"
 ### 3.2 共通の仕様
 - すべて `POST`、`Content-Type: application/json`、応答も JSON。パスはバージョン付き `/v1/…`。
 - `OPTIONS`（CORS のプリフライト）には、許可オリジンのときだけ `Access-Control-Allow-Origin: <そのオリジン>`、`Access-Control-Allow-Methods: POST`、`Access-Control-Allow-Headers: Content-Type`、`Access-Control-Max-Age: 86400`、`Vary: Origin` を返す。
-- エラー応答の形: `{ "error": { "code": "…", "message": "…" } }`
+- エラー応答の形: `{ "error": { "code": "…", "message": "…", "detail": "…" } }`。`detail` は原因の短い印（任意。英数字と `_` の 40文字まで）: Gemini の失敗は `gemini_<HTTP 状態番号>`（`gemini_404` 等）・`gemini_timeout`・`gemini_network`・`gemini_<finishReason を小文字>`（`gemini_max_tokens` 等）、API キー未登録は `not_configured`。中身・Gemini のエラー本文は入れない。
+- 読み取りの失敗（`unavailable`・`invalid`）では、画面の文の後ろに「（原因: gemini_404）」のように印を出す（原因を調べやすくするため）。中継サーバーの印が無いときは、フロントで `relay_<HTTP 状態番号>`・`timeout`（時間切れ）・`network`（通信エラー）・`bad_response`（JSON でない応答）を付ける。
 
 | HTTP | code | いつ | フロントの扱い |
 |---|---|---|---|
