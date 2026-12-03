@@ -11,7 +11,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   checklist: AdviceChecklistRef;
-  /** シートの上部に出すもの（電車パレード） */
+  /** シートの上部に出すもの（電車パレード。空模様を出すときは空の中の地面に置く） */
   header?: ReactNode;
   /** アドバイスの上に空模様を出すか（端末ごとの設定。design-advice.md 5.3a） */
   showSky?: boolean;
@@ -29,14 +29,15 @@ export function AdviceSheet({ open, onClose, checklist, header, showSky = false 
   const target =
     state.status === 'done' && state.result.status !== 'disabled' ? state.result : advice.advice.target();
   const dayOff = state.status === 'done' && state.result.status === 'ready' && state.result.advice.basis.isDayOff;
-  // 空模様はアドバイスの元になった天気で描く。作っている間は場所だけ取り、天気が無ければ出さない
-  const sky = !showSky
-    ? null
+  // 空模様はアドバイスの元になった天気で描く。作っている間は場所だけ取り、天気が無ければ出さない。
+  // 電車パレード（header）があれば空の中を走らせる（Q-A34）。空を出さないときはこれまでどおりパレードだけ
+  const skyWeather = !showSky
+    ? undefined
     : state.status === 'loading'
-      ? <WeatherSky weather={null} />
+      ? null
       : state.status === 'done' && state.result.status === 'ready'
-        ? <WeatherSky weather={state.result.advice.basis.weather} />
-        : null;
+        ? state.result.advice.basis.weather
+        : undefined;
 
   return (
     <Modal open={open} onClose={onClose} variant="sheet" labelledBy={titleId}>
@@ -45,8 +46,7 @@ export function AdviceSheet({ open, onClose, checklist, header, showSky = false 
         <button type="button" className="advice-sheet__close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>
-        {header}
-        {sky}
+        {skyWeather === undefined ? header : <WeatherSky weather={skyWeather} ground={header} />}
         <h2 id={titleId} className="advice-sheet__title">
           {adviceHeading(target.date, target.dayLabel)}
           {dayOff && <span className="advice-sheet__badge">お休みの日</span>}
