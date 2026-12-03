@@ -15,7 +15,8 @@ enabled = true
 [vars]
 # 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
 ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
-GEMINI_MODEL = "gemini-2.5-flash"
+# 最新の Flash を指す別名（特定の版は提供終了で使えなくなる。gemini-2.5-flash は 2026-12-01 に終了し 404 になった）
+GEMINI_MODEL = "gemini-flash-latest"
 DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"
 

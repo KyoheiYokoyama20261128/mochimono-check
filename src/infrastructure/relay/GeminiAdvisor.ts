@@ -5,7 +5,7 @@ import { AdvisorError, type AdvisorOutput, type WeatherAdvisor } from '../../dom
 import { RelayCallError, type RelayClient } from './RelayClient';
 
 /** アドバイスの時間切れ（design-advice.md 1.3） */
-export const ADVICE_TIMEOUT_MS = 15_000;
+export const ADVICE_TIMEOUT_MS = 25_000;
 
 /**
  * 中継サーバーの /v1/advice でアドバイスを作る。送る内容は AdviceContext.toExternalPayload だけが作る。

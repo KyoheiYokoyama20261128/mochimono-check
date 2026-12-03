@@ -96,7 +96,8 @@ describe('POST /v1/advice', () => {
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body.generationConfig.responseSchema.properties.sections.required).toEqual(['note']);
     expect(body.generationConfig.temperature).toBe(0.3);
-    expect(body.generationConfig.maxOutputTokens).toBe(400);
+    expect(body.generationConfig.maxOutputTokens).toBe(8_192);
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
     expect(JSON.parse(body.contents[0].parts[0].text)).toEqual(adviceBody());
   });
 

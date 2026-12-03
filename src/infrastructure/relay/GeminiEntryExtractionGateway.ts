@@ -4,7 +4,7 @@ import { ExtractionError } from '../../application/info/importErrors';
 import { RelayCallError, type RelayClient } from './RelayClient';
 
 /** 読み取りの時間切れ（design-advice.md 1.3） */
-export const EXTRACT_TIMEOUT_MS = 60_000;
+export const EXTRACT_TIMEOUT_MS = 90_000;
 
 /** 送る形（年月は YYYY-MM） */
 export function toExtractRequest(input: ExtractionInput): ExtractRequestPayload {

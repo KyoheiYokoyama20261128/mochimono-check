@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildGeminiBody, callGemini, generateContentUrl, UpstreamError, type GeminiRequest } from './gemini';
+import { buildGeminiBody, callGemini, generateContentUrl, thinkingConfigFor, UpstreamError, type GeminiRequest } from './gemini';
 import { geminiResponse, SECRET } from './testing';
 
 const req: GeminiRequest = {
@@ -37,6 +37,14 @@ describe('callGemini', () => {
       },
     });
     expect((buildGeminiBody({ ...req, model: 'gemini-2.5-pro' }) as { generationConfig: object }).generationConfig).not.toHaveProperty('thinkingConfig');
+  });
+
+  it('考える量: 2.x の flash は 0、2.x のそれ以外は指定なし、3 以降・別名は low', () => {
+    expect(thinkingConfigFor('gemini-2.5-flash')).toEqual({ thinkingConfig: { thinkingBudget: 0 } });
+    expect(thinkingConfigFor('gemini-2.5-flash-lite')).toEqual({ thinkingConfig: { thinkingBudget: 0 } });
+    expect(thinkingConfigFor('gemini-2.5-pro')).toEqual({});
+    expect(thinkingConfigFor('gemini-flash-latest')).toEqual({ thinkingConfig: { thinkingLevel: 'low' } });
+    expect(thinkingConfigFor('gemini-3.5-flash')).toEqual({ thinkingConfig: { thinkingLevel: 'low' } });
     expect(generateContentUrl('a/b')).toContain('a%2Fb');
   });
 

@@ -206,7 +206,7 @@ function ReadForm({
       <main className="page__content">
         {reading && (
           <p className="notice read-form__status" role="status">
-            読み取り中…（30秒ほどかかります）
+            読み取り中…（1分ほどかかることがあります）
           </p>
         )}
         {error !== null && (

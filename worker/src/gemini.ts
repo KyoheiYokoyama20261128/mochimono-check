@@ -49,10 +49,20 @@ export function buildGeminiBody(req: Omit<GeminiRequest, 'apiKey' | 'timeoutMs'>
       responseSchema: req.responseSchema,
       temperature: req.temperature,
       maxOutputTokens: req.maxOutputTokens,
-      // flash は考える時間を使わない（出力トークンを使い切らないように）
-      ...(req.model.includes('flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      ...thinkingConfigFor(req.model),
     },
   };
+}
+
+/**
+ * 考える量の指定（読み取り・短い文には深い思考はいらないので少なめにして、速さと出力の上限を守る）。
+ * - gemini-2.x の flash: thinkingBudget 0（考えない）
+ * - gemini-2.x のそれ以外（pro など）: 指定しない（0 にできないため）
+ * - それ以外（gemini-3 以降・gemini-flash-latest などの別名）: thinkingLevel 'low'
+ */
+export function thinkingConfigFor(model: string): { thinkingConfig?: Record<string, unknown> } {
+  if (/^gemini-2\./.test(model)) return model.includes('flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {};
+  return { thinkingConfig: { thinkingLevel: 'low' } };
 }
 
 /** Gemini を呼び、応答の JSON を返す。失敗はすべて UpstreamError */
