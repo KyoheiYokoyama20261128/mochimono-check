@@ -14,8 +14,10 @@ import { callGemini, UpstreamError, type FetchLike, type GeminiPart } from './ge
 import { allowedOrigin, corsHeaders, preflightHeaders } from './origin';
 import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA, extractSystemInstruction } from './prompts';
 
-/** 中継サーバーの時間切れ（フロントの時間切れ 15秒・60秒より少し短く） */
-export const GEMINI_TIMEOUT_MS = { advice: 12_000, extract: 55_000 } as const;
+/** 中継サーバーの時間切れ（フロントの時間切れ 25秒・90秒より少し短く） */
+export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000 } as const;
+/** 出力の上限（考えた分も含まれるので、欲しい出力より大きめに） */
+export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536 } as const;
 
 const STATUS: Record<RelayErrorCode, number> = {
   bad_request: 400,
@@ -128,7 +130,7 @@ async function advice(request: Request, env: Env, deps: Deps) {
       parts: [{ text: JSON.stringify(req) }],
       responseSchema: adviceResponseSchema(req.template),
       temperature: 0.3,
-      maxOutputTokens: 400,
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.advice,
       timeoutMs: GEMINI_TIMEOUT_MS.advice,
     },
     deps.fetch,
@@ -156,7 +158,7 @@ async function extract(request: Request, env: Env, deps: Deps) {
       parts,
       responseSchema: EXTRACT_RESPONSE_SCHEMA,
       temperature: 0,
-      maxOutputTokens: 32_768,
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.extract,
       timeoutMs: GEMINI_TIMEOUT_MS.extract,
     },
     deps.fetch,

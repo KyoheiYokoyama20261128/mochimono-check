@@ -40,7 +40,7 @@ PC が無くても、GitHub と連携した自動デプロイ（Workers Builds�
 | 名前 | 内容 | 例 |
 |---|---|---|
 | `ALLOWED_ORIGINS` | アプリのオリジン（カンマ区切り・完全一致。パスは付けない） | `https://<ユーザー名>.github.io` |
-| `GEMINI_MODEL` | 使うモデル（無料枠で使えるものは変わるので、ここで替える） | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | 使うモデル（無料枠で使えるものは変わるので、ここで替える。特定の版は提供終了で 404 になるので、最新の Flash を指す別名を使う） | `gemini-flash-latest` |
 | `DAILY_LIMIT_ADVICE` | アドバイスの1日の上限（日本時間で数える） | `50` |
 | `DAILY_LIMIT_EXTRACT` | 読み取りの1日の上限 | `30` |
 
@@ -68,8 +68,8 @@ npx wrangler deploy
   ```
 - ログ（`npx wrangler tail`、またはダッシュボードの Worker →「Observability」→「ログ」）には端点・メソッド・ステータスだけが出ます。リクエストや応答の中身は出ません。
 - 読み取りやアドバイスが「失敗しました」になるときは、ログの次の行で原因の種類が分かります（Gemini のエラー本文は出しません）。
-  - `{"endpoint":"extract","upstreamStatus":404,"reason":"http",...}`: Gemini が HTTP エラー。400・403 は API キーの誤り、404 は `GEMINI_MODEL` のモデル名が使えない、429 は Gemini の無料枠の上限
-  - `"reason":"timeout"`: Gemini が時間内（読み取り 55秒・アドバイス 12秒）に答えなかった
+  - `{"endpoint":"extract","upstreamStatus":404,"reason":"http",...}`: Gemini が HTTP エラー。400・403 は API キーの誤り、404 は `GEMINI_MODEL` のモデル名が使えない（提供終了など。Google AI Studio で使えるモデル名を確かめて `wrangler.toml` を直す）、429 は Gemini の無料枠の上限
+  - `"reason":"timeout"`: Gemini が時間内（読み取り 85秒・アドバイス 20秒）に答えなかった
   - `"reason":"no_text","finishReason":"MAX_TOKENS"`: 応答が長すぎて途中で切れた
   - `{"endpoint":"extract","relayError":"internal"}`: API キー（`GEMINI_API_KEY`）が登録されていない
 

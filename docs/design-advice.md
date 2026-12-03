@@ -441,7 +441,7 @@ interface ImportDraft { title: string; period: YearMonthRange; entries: EntryDra
 | `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 8秒 |
 | `PdfJsReader` | `pdfjs-dist` でページ数・文字（`getTextContent()` を行ごとに並べ直す）・ページ画像（`page.render()` → JPEG）を返す |
 | `CanvasImagePreparer` | 写真を縮小して JPEG にする（向きの補正を含む） |
-| `RelayClient` | 中継サーバーへの `fetch`。タイムアウト（アドバイス 15秒、読み取り 60秒）、HTTP ステータス → エラーの理由に変換（429→`limit`、その他→`unavailable`）、応答の検証は `contract/relay.ts` |
+| `RelayClient` | 中継サーバーへの `fetch`。タイムアウト（アドバイス 25秒、読み取り 90秒。中継サーバー側は 20秒・85秒）、HTTP ステータス → エラーの理由に変換（429→`limit`、その他→`unavailable`）、応答の検証は `contract/relay.ts` |
 | `GeminiAdvisor` | `WeatherAdvisor` の実装。`context.toExternalPayload(template)` を `/v1/advice` に送る |
 | `GeminiEntryExtractionGateway` | `EntryExtractionGateway` の実装。`/v1/extract` |
 | `Supabase*Repository` | 共有モードの実装（2.6）。読み込みはテーブルを RLS の下で select、書き込みは RPC だけ。Realtime で相手の変更を受けて `subscribe` に通知（既存の `SupabaseChecklistRepository` と同じく、通知の中身は使わず取り直す。復帰・再接続時も取り直す） |
@@ -717,7 +717,7 @@ alter publication supabase_realtime add table public.info_sources, public.househ
 
 ### 3.1 構成
 - `worker/` に独立したプロジェクト（`package.json`、`wrangler.toml`、TypeScript、Vitest）。フロントのビルド・テストとは別に `npm --prefix worker test` で動かす。
-- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（例 `gemini-2.5-flash`。無料枠で使えるモデルは変わるので設定で替えられるようにする）。
+- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。
 - **API キーは `wrangler secret put GEMINI_API_KEY` で Workers のシークレットに保存**。リポジトリ・`wrangler.toml`・フロントのコード・GitHub Actions のログには書かない。
 - 1日の回数は **Workers KV**（無料枠）に `count:<YYYY-MM-DD(JST)>:<endpoint>` で保存（有効期限 2日）。
 
@@ -729,7 +729,7 @@ compatibility_date = "2026-11-01"
 
 [vars]
 ALLOWED_ORIGINS = "https://<user>.github.io"   # カンマ区切り。開発時だけ http://localhost:5173 を足した別環境を使う
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-flash-latest"
 DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"
 
@@ -1052,7 +1052,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - 流れ: S8 の「＋ 登録」→ **登録の方法**を選ぶ（PDF／写真・画像／テキストを貼り付け／手入力）→ ファイル選択（`accept="application/pdf"` または `image/*`。写真は複数可、iPhone ではカメラで撮ることもできる）またはテキスト入力 → **対象期間**（既定は来月1か月。「1か月」「年度（4月〜翌3月）」「期間を指定」から選ぶ）と題名（任意）→「読み取る」→ 下書きの一覧 → 直す → 「保存」。
 - 手入力は読み取りをせず、空の一覧から始める。
 - 一覧: 項目ごとに 日付（日付なしも選べる。日付なしのときは月も選べる）・見出し（自由入力、空でよい）・対象（文字、カンマ区切り）・内容。並びは資料の順（行の↑↓で並べ替え）。各行に、自分向けの語での絞り込みで「表示される／表示されない」を小さく表示（`AudienceKeywords.isTargetOf` の結果。絞り込みの結果をその場で確かめられる）。注意のある行（日付が解決できない等）は上にまとめて「確認してください」の印。行の追加・削除。AI の `notes` は一覧の上に表示。題名・対象期間もこの画面で直せる。
-- 読み取り中は「読み取り中…（30秒ほどかかります）」と中止ボタン。失敗したら理由（3.2 の表）を表示し、下書きは作らない。
+- 読み取り中は「読み取り中…（1分ほどかかることがあります）」と中止ボタン。失敗したら理由（3.2 の表）を表示し、下書きは作らない。
 - 既存の資料の「直す」は、保存済みの項目を一覧に入れて開く。「差し替え」は、方法を選んで読み直した結果で一覧を置き換える（保存するまでは元の資料は変わらない）。
 - 保存前に画面を離れようとしたら確認ダイアログ（作業が消えるため）。
 

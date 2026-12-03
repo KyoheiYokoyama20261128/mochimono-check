@@ -21,7 +21,7 @@ export const SECRET = 'test-secret-key-do-not-log';
 export function testEnv(overrides: Partial<Env> = {}): Env {
   return {
     ALLOWED_ORIGINS: `${ORIGIN}, http://localhost:5173`,
-    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_MODEL: 'gemini-flash-latest',
     DAILY_LIMIT_ADVICE: '3',
     DAILY_LIMIT_EXTRACT: '2',
     GEMINI_API_KEY: SECRET,
