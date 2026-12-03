@@ -66,6 +66,7 @@
 | backpack | リュック | [リュックサックのイラスト](https://www.irasutoya.com/2014/01/blog-post_1406.html) |
 | contact-book | 連絡帳 | [れんらく帳のイラスト](https://www.irasutoya.com/2017/07/blog-post_957.html) |
 | picture-book | 絵本 | [児童書のイラスト](https://www.irasutoya.com/2016/08/blog-post_596.html)（表紙に女の子とクマが描かれた絵本） |
+| umbrella | 傘 | [いろいろな傘のイラスト](https://www.irasutoya.com/2020/09/blog-post_737.html)（黄色の傘。子ども用の傘に近い色を選んだ） |
 
 ## 新しいアイコンの追加手順
 
