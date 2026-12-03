@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { skySceneLabel, skySceneOf, windLevelLabel, type SkyScene, type SkySceneInput, type WindLevel } from '../../domain/weather/skyScene';
+import { skyViewLabel, skyViewOf, windLevelLabel, type SkyScene, type SkySceneInput, type WindLevel } from '../../domain/weather/skyScene';
 import { weatherLabel, type WeatherKind } from '../../domain/weather/weatherCode';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useServices } from '../ServiceContext';
@@ -45,27 +45,67 @@ export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null;
     );
   }
 
-  const scene = skySceneOf(weather);
+  const view = skyViewOf(weather);
+  // 風・ラベルは左右で共通（1日の最大風速）
+  const wind = view.split ? view.morning : view.scene;
   const forced = prefersReduced && sky.alwaysMove();
   const still = prefersReduced && !forced;
-  const m = WIND_MOTION[scene.wind];
+  const m = WIND_MOTION[wind.wind];
   const rootVars: Vars = {
     '--tilt': `${m.tilt}deg`,
     '--drift': `${m.drift}px`,
     '--sock-angle': `${m.sock}deg`,
   };
+  const kindClass = view.split ? `sky--split sky--${view.morning.kind}-${view.evening.kind}` : `sky--${view.scene.kind}`;
+  const weatherText = view.split
+    ? `${weatherLabel(view.morning.kind)}→${weatherLabel(view.evening.kind)}`
+    : weatherLabel(view.scene.kind);
 
   return (
     <div
-      className={`sky sky--${scene.kind} sky--wind-${scene.wind}${withGround ? ' sky--with-ground' : ''}${still ? ' sky--still' : forced ? ' sky--forced' : ''}`}
+      className={`sky ${kindClass} sky--wind-${wind.wind}${withGround ? ' sky--with-ground' : ''}${still ? ' sky--still' : forced ? ' sky--forced' : ''}`}
       style={rootVars}
     >
       {groundSlot}
       {/* 読み上げ名は空の部分にだけ付ける（電車のボタンを role="img" の中に隠さないため） */}
-      <span className="sky__scene" role="img" aria-label={skySceneLabel(scene)} />
+      <span className="sky__scene" role="img" aria-label={skyViewLabel(view)} />
+      {view.split ? (
+        <>
+          {/* 左が朝・右が夕方（晴れのち雨など。Q-A35）。境目はなだらかにつなぐ */}
+          <div className={`sky__half sky__half--morning sky--${view.morning.kind}`}>
+            <SkyLayer scene={view.morning} cloudSeconds={m.cloud} />
+          </div>
+          <div className={`sky__half sky__half--evening sky--${view.evening.kind}`}>
+            <SkyLayer scene={view.evening} cloudSeconds={m.cloud} />
+          </div>
+          <span className="sky__when sky__when--morning" aria-hidden="true">
+            朝
+          </span>
+          <span className="sky__when sky__when--evening" aria-hidden="true">
+            夕方
+          </span>
+        </>
+      ) : (
+        <SkyLayer scene={view.scene} cloudSeconds={m.cloud} />
+      )}
+      <Gusts count={m.gusts} seconds={m.gust} />
+      <span className="sky__pole">
+        <span className="sky__sock" style={{ '--d': `${m.flutter}s` } as Vars} />
+      </span>
+      <span className="sky__label" aria-hidden="true">
+        {weatherText}・風 {wind.windSpeed}m/s {windLevelLabel(wind.wind)}
+      </span>
+    </div>
+  );
+}
+
+/** 1つの空の中身（太陽・もや・雲・雨や雪・稲光） */
+function SkyLayer({ scene, cloudSeconds }: { scene: SkyScene; cloudSeconds: number }) {
+  return (
+    <>
       {scene.kind === 'clear' && <span className="sky__sun" />}
       {scene.kind === 'fog' && <Haze />}
-      <Clouds kind={scene.kind} seconds={m.cloud} />
+      <Clouds kind={scene.kind} seconds={cloudSeconds} />
       <Falling scene={scene} />
       {scene.kind === 'thunder' && (
         <>
@@ -73,14 +113,7 @@ export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null;
           <span className="sky__bolt" />
         </>
       )}
-      <Gusts count={m.gusts} seconds={m.gust} />
-      <span className="sky__pole">
-        <span className="sky__sock" style={{ '--d': `${m.flutter}s` } as Vars} />
-      </span>
-      <span className="sky__label" aria-hidden="true">
-        {weatherLabel(scene.kind)}・風 {scene.windSpeed}m/s {windLevelLabel(scene.wind)}
-      </span>
-    </div>
+    </>
   );
 }
 

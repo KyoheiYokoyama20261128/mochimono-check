@@ -373,7 +373,7 @@
 
 .vehicle {
   position: absolute;
-  left: 100%;
+  left: 0;
   bottom: 9px;
   display: block;
   /* タップ領域は画像より上下に広げる（48pt 以上） */
@@ -400,6 +400,8 @@
 }
 
 .vehicle__image {
+  /* 画像は先頭が左向きなので、左右を反転して右向きに走らせる（Q-A36） */
+  transform: scaleX(-1);
   /* 高さは src/config/vehicles.ts の VEHICLE_DISPLAY_HEIGHT（style で指定） */
   display: block;
   width: auto;
@@ -423,13 +425,13 @@
   text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
 }
 
-/* 右端の外から左端の外へ（長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
+/* 左端の外から右端の外へ（Q-A36。長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
 @keyframes parade-run {
   from {
-    transform: translateX(0);
+    transform: translateX(-100%);
   }
   to {
-    transform: translateX(calc(-100cqw - 100%));
+    transform: translateX(100cqw);
   }
 }
 
@@ -561,6 +563,68 @@
 
 .sky--thunder {
   --sky: linear-gradient(#46505f, #8d99a8);
+}
+
+/* 朝と夕方で天気が違う日（晴れのち雨など。Q-A35）: 左が朝・右が夕方。
+   朝の空の上に、左端をぼかした夕方の空を重ねてなだらかにつなぐ。地面（草地）もそれぞれの空に描く */
+.sky__half {
+  top: 0;
+  bottom: 0;
+  width: 60%;
+  overflow: hidden;
+  container-type: inline-size;
+  background: var(--ground), var(--sky);
+}
+
+.sky__half--morning {
+  left: 0;
+}
+
+.sky__half--evening {
+  right: 0;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 34%);
+  mask-image: linear-gradient(to right, transparent, #000 34%);
+}
+
+.sky--with-ground .sky__half.sky--snow {
+  --ground: linear-gradient(#f4f8fb, #dfe7ee) left bottom / 100% 22px no-repeat;
+}
+
+.sky__half > * {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* 「朝」「夕方」の札 */
+.sky__when {
+  z-index: 3;
+  top: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.4);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.sky__when--morning {
+  left: var(--space-3);
+}
+
+.sky__when--evening {
+  right: 60px;
+}
+
+/* 電車と一緒のときは、天気の文字・出典の下に置く */
+.sky--with-ground .sky__when {
+  top: 36px;
+}
+
+/* 電車と一緒のときは、太陽を天気の文字の下に出す（文字に隠れないように） */
+.sky--with-ground .sky__sun {
+  top: 40px;
+  left: 30%;
 }
 
 .sky > :not(.sky__ground) {
