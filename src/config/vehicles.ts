@@ -36,7 +36,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 /** 画面に出す高さ（px） */
 export const VEHICLE_DISPLAY_HEIGHT: Record<VehicleKind, number> = { train: 40, bus: 44 };
 
-/** 走り方。1台ずつ、右端の外から左端の外まで同じ速さで。走り終えたら rest 秒あけて次の1台 */
+/** 走り方。1台ずつ、左端の外から右端の外まで同じ速さで。走り終えたら rest 秒あけて次の1台 */
 export const PARADE_TIMING = {
   /** 既定の速さ（画面上の px/秒） */
   speed: { train: 130, bus: 100 } satisfies Record<VehicleKind, number>,
@@ -52,7 +52,7 @@ export function vehicleDisplayWidth(v: VehicleConfig): number {
   return (v.imageWidth * VEHICLE_DISPLAY_HEIGHT[v.kind]) / VEHICLE_IMAGE_HEIGHT;
 }
 
-/** 右端の外から左端の外まで走る秒数（長い編成ほど長く。速さは同じ） */
+/** 左端の外から右端の外まで走る秒数（長い編成ほど長く。速さは同じ） */
 export function runSeconds(v: VehicleConfig, laneWidth: number = PARADE_TIMING.laneWidth): number {
   const speed = v.speed ?? PARADE_TIMING.speed[v.kind];
   return Math.round(((laneWidth + vehicleDisplayWidth(v)) / speed) * 10) / 10;

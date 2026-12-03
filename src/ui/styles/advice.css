@@ -373,7 +373,7 @@
 
 .vehicle {
   position: absolute;
-  left: 100%;
+  left: 0;
   bottom: 9px;
   display: block;
   /* タップ領域は画像より上下に広げる（48pt 以上） */
@@ -400,6 +400,8 @@
 }
 
 .vehicle__image {
+  /* 画像は先頭が左向きなので、左右を反転して右向きに走らせる（Q-A36） */
+  transform: scaleX(-1);
   /* 高さは src/config/vehicles.ts の VEHICLE_DISPLAY_HEIGHT（style で指定） */
   display: block;
   width: auto;
@@ -423,13 +425,13 @@
   text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
 }
 
-/* 右端の外から左端の外へ（長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
+/* 左端の外から右端の外へ（Q-A36。長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
 @keyframes parade-run {
   from {
-    transform: translateX(0);
+    transform: translateX(-100%);
   }
   to {
-    transform: translateX(calc(-100cqw - 100%));
+    transform: translateX(100cqw);
   }
 }
 
