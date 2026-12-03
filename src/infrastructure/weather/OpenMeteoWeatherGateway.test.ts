@@ -40,6 +40,11 @@ describe('openMeteoUrl', () => {
     expect(url.searchParams.get('start_date')).toBe('2026-12-02');
     expect(url.searchParams.get('end_date')).toBe('2026-12-02');
   });
+
+  it('風速は m/s で受け取る（既定の km/h ではなく。Q-A33）', () => {
+    const url = new URL(openMeteoUrl(location, date, 'Asia/Tokyo'));
+    expect(url.searchParams.get('wind_speed_unit')).toBe('ms');
+  });
 });
 
 describe('OpenMeteoWeatherGateway（fetch は偽物。実際には接続しない）', () => {

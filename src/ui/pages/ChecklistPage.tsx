@@ -53,7 +53,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound, parade } = useServices();
+  const { checklistService, shared, sound, parade, sky } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -208,6 +208,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           onClose={() => setAdviceOpen(false)}
           checklist={{ id, name: checklist.name }}
           header={parade.isVisible() ? <TrainParade /> : undefined}
+          showSky={sky.isVisible()}
         />
       )}
 
