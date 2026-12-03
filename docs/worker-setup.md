@@ -66,7 +66,12 @@ npx wrangler deploy
   curl -i -X POST https://mochimono-relay.<アカウント>.workers.dev/v1/advice -H 'Content-Type: application/json' -d '{}'
   # → 403 forbidden_origin（Origin が無いため）
   ```
-- ログ（`npx wrangler tail`）には端点・メソッド・ステータスだけが出ます。リクエストや応答の中身は出ません。
+- ログ（`npx wrangler tail`、またはダッシュボードの Worker →「Observability」→「ログ」）には端点・メソッド・ステータスだけが出ます。リクエストや応答の中身は出ません。
+- 読み取りやアドバイスが「失敗しました」になるときは、ログの次の行で原因の種類が分かります（Gemini のエラー本文は出しません）。
+  - `{"endpoint":"extract","upstreamStatus":404,"reason":"http",...}`: Gemini が HTTP エラー。400・403 は API キーの誤り、404 は `GEMINI_MODEL` のモデル名が使えない、429 は Gemini の無料枠の上限
+  - `"reason":"timeout"`: Gemini が時間内（読み取り 55秒・アドバイス 12秒）に答えなかった
+  - `"reason":"no_text","finishReason":"MAX_TOKENS"`: 応答が長すぎて途中で切れた
+  - `{"endpoint":"extract","relayError":"internal"}`: API キー（`GEMINI_API_KEY`）が登録されていない
 
 ## 上限とエラー
 | 状況 | 中継サーバー | アプリの動き |

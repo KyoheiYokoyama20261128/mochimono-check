@@ -84,8 +84,16 @@ async function route(request: Request, env: Env, deps: Deps, endpoint: Endpoint 
     const result = endpoint === 'advice' ? await advice(request, env, deps) : await extract(request, env, deps);
     return json(200, result, cors);
   } catch (e) {
-    if (e instanceof RelayError) return errorResponse(e.code, cors);
-    if (e instanceof UpstreamError) return errorResponse('upstream_error', cors);
+    if (e instanceof RelayError) {
+      deps.log(JSON.stringify({ endpoint, relayError: e.code }));
+      return errorResponse(e.code, cors);
+    }
+    if (e instanceof UpstreamError) {
+      // 原因を調べられるよう、状態番号と理由の種類だけを残す（中身・エラー本文は出さない）
+      deps.log(JSON.stringify({ endpoint, ...e.toLog() }));
+      return errorResponse('upstream_error', cors);
+    }
+    deps.log(JSON.stringify({ endpoint, internal: e instanceof Error ? e.name : 'unknown' }));
     return errorResponse('internal', cors);
   }
 }

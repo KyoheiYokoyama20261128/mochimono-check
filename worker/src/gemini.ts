@@ -1,7 +1,20 @@
+/** Gemini が使えなかった理由の種類（ログ用。中身は含まない） */
+export type UpstreamReason = 'http' | 'timeout' | 'network' | 'not_json' | 'no_text' | 'text_not_json' | 'bad_shape';
+
 /** Gemini が使えなかった（エラー・時間切れ・JSON でない）。中身（Gemini のエラー本文）は持たない */
 export class UpstreamError extends Error {
-  constructor(readonly status: number | null) {
+  constructor(
+    readonly status: number | null,
+    readonly reason: UpstreamReason = 'http',
+    /** 候補の finishReason（MAX_TOKENS・SAFETY など。英大文字と _ だけ） */
+    readonly finishReason: string | null = null,
+  ) {
     super('upstream_error');
+  }
+
+  /** ログに出す形（状態番号・理由の種類だけ） */
+  toLog(): { upstreamStatus: number | null; reason: UpstreamReason; finishReason: string | null } {
+    return { upstreamStatus: this.status, reason: this.reason, finishReason: this.finishReason };
   }
 }
 
@@ -55,7 +68,7 @@ export async function callGemini(req: GeminiRequest, fetchImpl: FetchLike): Prom
       signal: controller.signal,
     });
   } catch {
-    throw new UpstreamError(null);
+    throw new UpstreamError(null, controller.signal.aborted ? 'timeout' : 'network');
   } finally {
     clearTimeout(timer);
   }
@@ -68,15 +81,27 @@ export async function callGemini(req: GeminiRequest, fetchImpl: FetchLike): Prom
   try {
     data = await res.json();
   } catch {
-    throw new UpstreamError(res.status);
+    throw new UpstreamError(res.status, 'not_json');
   }
   const text = responseText(data);
-  if (text === null) throw new UpstreamError(res.status);
+  if (text === null) throw new UpstreamError(res.status, 'no_text', finishReasonOf(data));
   try {
     return JSON.parse(text);
   } catch {
-    throw new UpstreamError(res.status);
+    throw new UpstreamError(res.status, 'text_not_json', finishReasonOf(data));
   }
+}
+
+/** 候補の finishReason（ログ用。英大文字と _ の 40文字までだけを返す） */
+function finishReasonOf(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const candidates = (data as { candidates?: unknown }).candidates;
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    const block = (data as { promptFeedback?: { blockReason?: unknown } }).promptFeedback?.blockReason;
+    return typeof block === 'string' && /^[A-Z_]{1,40}$/.test(block) ? `BLOCKED_${block}`.slice(0, 48) : 'NO_CANDIDATES';
+  }
+  const r = (candidates[0] as { finishReason?: unknown }).finishReason;
+  return typeof r === 'string' && /^[A-Z_]{1,40}$/.test(r) ? r : null;
 }
 
 /** candidates[0].content.parts[].text をつなぐ。途中で切れた（MAX_TOKENS 等）ものは null */
