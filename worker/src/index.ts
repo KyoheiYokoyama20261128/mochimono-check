@@ -21,8 +21,8 @@ export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536 } as co
 /** やり直しの前に待つ時間（読み取りの2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
 export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 /**
- * アドバイスの1回目に待つ時間。これを過ぎたら打ち切り、残りの時間で GEMINI_FALLBACK_MODEL（軽いモデル）に頼む。
- * 通常のモデルが 20秒以内に答えないことがあったため（2026-12-03）
+ * アドバイスの1回目に待つ時間。これを過ぎたら打ち切り、残りの時間でもう一度頼む。
+ * アドバイスは最初から GEMINI_FALLBACK_MODEL（軽いモデル）を使う（通常のモデルが 20秒以内に答えないことがあったため。2026-12-03）
  */
 export const ADVICE_FIRST_ATTEMPT_MS = 10_000;
 /** 残り時間がこれより短ければ、やり直さない */
@@ -37,13 +37,13 @@ interface Attempt {
 }
 
 /**
- * 呼び方の計画。
- * - アドバイス: 通常のモデルを 10秒まで待ち、時間切れ・混雑なら、すぐ軽いモデルで残りの時間（約10秒）を使う
+ * 呼び方の計画（'fallback' は GEMINI_FALLBACK_MODEL＝軽いモデル。未設定なら GEMINI_MODEL）。
+ * - アドバイス: 最初から軽いモデル。10秒まで待ち、時間切れ・混雑なら、すぐ軽いモデルでもう一度（残りの約10秒）
  * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。3回目は軽いモデル（時間切れはやり直さない。85秒まるごと待つ）
  */
 const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
   advice: [
-    { model: 'main', delayMs: 0, maxMs: ADVICE_FIRST_ATTEMPT_MS },
+    { model: 'fallback', delayMs: 0, maxMs: ADVICE_FIRST_ATTEMPT_MS },
     { model: 'fallback', delayMs: 0 },
   ],
   extract: [
