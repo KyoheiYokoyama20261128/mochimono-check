@@ -34,9 +34,29 @@ describe('suggestItemIcon', () => {
     expect(suggestItemIcon('上履き')).toBe('indoor-shoes');
   });
 
-  it('一致しなければ null（部分一致はしない）', () => {
+  it('名前がラベルを含めばそのアイコン（部分一致）', () => {
+    expect(suggestItemIcon('Tシャツ2枚')).toBe('tshirt');
+    expect(suggestItemIcon('替えの靴下')).toBe('socks');
+    expect(suggestItemIcon('折りたたみ傘')).toBe(itemIdOfLabel('傘'));
+  });
+
+  it('複数のラベルを含むときは長いラベルを優先し、同じ長さなら名前の中で先に出てくる方', () => {
+    expect(suggestItemIcon('半ズボン')).toBe(itemIdOfLabel('半ズボン'));
+    expect(suggestItemIcon('コップ袋')).toBe(itemIdOfLabel('コップ袋'));
+    expect(suggestItemIcon('長袖Tシャツ')).toBe('tshirt');
+    expect(suggestItemIcon('長靴と帽子')).toBe(itemIdOfLabel('長靴'));
+  });
+
+  it('ラベルを含まなければ null（空白だけの名前も null）', () => {
     expect(suggestItemIcon('')).toBeNull();
-    expect(suggestItemIcon('Tシャツ2枚')).toBeNull();
+    expect(suggestItemIcon('　 ')).toBeNull();
     expect(suggestItemIcon('シャツ')).toBeNull();
+    expect(suggestItemIcon('名札')).toBeNull();
   });
 });
+
+function itemIdOfLabel(label: string): string {
+  const icon = ITEM_ICONS.find((i) => i.label === label);
+  if (icon === undefined) throw new Error(`no icon: ${label}`);
+  return icon.id;
+}

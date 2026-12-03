@@ -31,14 +31,28 @@ export const ITEM_ICONS: readonly ItemIcon[] = Object.freeze(
 );
 
 const BY_ID = new Map(ITEM_ICONS.map((icon) => [icon.id, icon]));
-const BY_LABEL = new Map(ITEM_ICONS.map((icon) => [icon.label, icon.id]));
 
 /** アイコンの ID から表示用の情報。null・一覧に無い ID（新しい版のアイコンなど）は null（何も表示しない） */
 export function itemIconOf(id: ItemIconId | null): ItemIcon | null {
   return id === null ? null : (BY_ID.get(id) ?? null);
 }
 
-/** 持ち物の名前（前後の空白を除く）が一覧のラベルと完全に一致すれば、そのアイコンの ID */
+/**
+ * 持ち物の名前が一覧のラベルを含めば（部分一致）、そのアイコンの ID（design.md 5.7）。
+ * 複数のラベルを含むときは長いラベルを優先する（「半ズボン」は「ズボン」ではなく「半ズボン」）。
+ * 同じ長さなら名前の中で先に出てくる方、それも同じなら一覧の順。
+ */
 export function suggestItemIcon(name: string): ItemIconId | null {
-  return BY_LABEL.get(name.trim()) ?? null;
+  const target = name.trim();
+  if (target === '') return null;
+  let best: { id: ItemIconId; length: number; index: number } | null = null;
+  for (const icon of ITEM_ICONS) {
+    const index = target.indexOf(icon.label);
+    if (index < 0) continue;
+    const length = icon.label.length;
+    if (best === null || length > best.length || (length === best.length && index < best.index)) {
+      best = { id: icon.id, length, index };
+    }
+  }
+  return best?.id ?? null;
 }
