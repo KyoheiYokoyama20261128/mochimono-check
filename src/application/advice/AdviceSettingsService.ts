@@ -32,6 +32,23 @@ export class AdviceSettingsService {
     return this.apply((s) => s.withWeekendDayOff(checklistId, dayOff, this.member.currentMemberId(), this.clock.now()));
   }
 
+  /** 自分向けの語をこのリストで使う・使わない（Q-A29） */
+  async setKeywordUsed(word: string, checklistId: string, used: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withKeywordUsed(word, checklistId, used, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 資料をこのリストで使う・使わない（Q-A29） */
+  async setSourceUsed(sourceId: string, checklistId: string, used: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withSourceUsed(sourceId, checklistId, used, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 削除した資料のリストごとの設定を消す（無ければ保存しない） */
+  async forgetSource(sourceId: string): Promise<void> {
+    const current = await this.repository.load();
+    const next = current.withoutSource(sourceId, this.member.currentMemberId(), this.clock.now());
+    if (next !== current) await this.repository.save(next);
+  }
+
   subscribe(listener: () => void): () => void {
     return this.repository.subscribe(listener);
   }

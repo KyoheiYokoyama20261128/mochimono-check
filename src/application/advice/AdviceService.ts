@@ -125,7 +125,9 @@ export class AdviceService {
     const { clock, settings: settingsRepo, info, weather, advisor, template, location } = this.deps;
     const { date, dayLabel } = this.target();
     const settings = await settingsRepo.load();
-    const { entries, notices } = await info.infoFor(date, settings.audience);
+    // リストごとの設定で、使う語・使う資料を絞る（Q-A29）
+    const audience = settings.audienceFor(checklist.id);
+    const { entries, notices } = await info.infoFor(date, { audience, usesSource: (id) => settings.usesSource(id, checklist.id) });
     let forecast;
     try {
       forecast = await weather.fetchDaily(location, date);
@@ -140,7 +142,7 @@ export class AdviceService {
       forecast,
       entries,
       notices,
-      audience: settings.audience,
+      audience,
       isDayOff: isDayOff(date, entries.length, settings.treatsWeekendAsDayOff(checklist.id)),
     });
     const result = await advisor.advise(context, template, settings.useAi);

@@ -8,7 +8,7 @@ import {
   type AdviceSource,
   type FallbackReason,
 } from '../../../domain/advice/Advice';
-import { AdviceSettings, type AdviceTarget } from '../../../domain/advice/AdviceSettings';
+import { AdviceSettings, type AdviceTarget, type KeywordExclusion, type SourceExclusion } from '../../../domain/advice/AdviceSettings';
 import { LocalDate } from '../../../domain/shared/LocalDate';
 import { CorruptDataError } from '../errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../fieldReaders';
@@ -18,8 +18,11 @@ import { migrateRoot, type RootMigration } from '../versionedRoot';
 export const ADVICE_SCHEMA_VERSION = 1;
 export const ADVICE_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 1;
-export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 2;
+export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
+  // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
+  1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
+};
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
 
@@ -45,6 +48,8 @@ export interface AdviceSettingsDto {
   adviceTarget: AdviceTarget;
   adviceChecklistIds: string[];
   noDayOffChecklistIds: string[];
+  keywordExclusions: KeywordExclusion[];
+  sourceExclusions: SourceExclusion[];
   useAi: boolean;
   updatedAt: string | null;
 }
@@ -68,6 +73,22 @@ function stringArray(v: unknown, path: string): string[] {
   return arr(v, path).map((x, i) => {
     if (typeof x !== 'string') throw new CorruptDataError(`${path}[${i}] が文字列ではありません`);
     return x;
+  });
+}
+
+/** 語ごとの「使わないリスト」（localStorage・Supabase で共通。キーの名前だけ違う） */
+export function keywordExclusionsFromRaw(v: unknown, path: string, keys = { word: 'word', ids: 'checklistIds' }): KeywordExclusion[] {
+  return arr(v, path).map((x, i) => {
+    const o = rec(x, `${path}[${i}]`);
+    return { word: requireString(o, keys.word, `${path}[${i}]`), checklistIds: stringArray(o[keys.ids], `${path}[${i}].${keys.ids}`) };
+  });
+}
+
+/** 資料ごとの「使わないリスト」（localStorage・Supabase で共通。キーの名前だけ違う） */
+export function sourceExclusionsFromRaw(v: unknown, path: string, keys = { sourceId: 'sourceId', ids: 'checklistIds' }): SourceExclusion[] {
+  return arr(v, path).map((x, i) => {
+    const o = rec(x, `${path}[${i}]`);
+    return { sourceId: requireString(o, keys.sourceId, `${path}[${i}]`), checklistIds: stringArray(o[keys.ids], `${path}[${i}].${keys.ids}`) };
   });
 }
 
@@ -216,6 +237,8 @@ export const AdviceMapper = {
       adviceTarget: snap.adviceTarget,
       adviceChecklistIds: snap.adviceChecklistIds,
       noDayOffChecklistIds: snap.noDayOffChecklistIds,
+      keywordExclusions: snap.keywordExclusions,
+      sourceExclusions: snap.sourceExclusions,
       useAi: snap.useAi,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
@@ -230,6 +253,8 @@ export const AdviceMapper = {
         adviceTarget: target as AdviceTarget,
         adviceChecklistIds: stringArray(o.adviceChecklistIds, 'adviceChecklistIds'),
         noDayOffChecklistIds: stringArray(o.noDayOffChecklistIds ?? [], 'noDayOffChecklistIds'),
+        keywordExclusions: keywordExclusionsFromRaw(o.keywordExclusions, 'keywordExclusions'),
+        sourceExclusions: sourceExclusionsFromRaw(o.sourceExclusions, 'sourceExclusions'),
         useAi: bool(o, 'useAi', 'adviceSettings'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),

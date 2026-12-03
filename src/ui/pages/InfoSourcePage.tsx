@@ -10,7 +10,9 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { entryCountText, METHOD_LABELS, periodText, shortDateText, sourceByText, undatedLabel } from '../format/infoFormat';
+import { ListToggles } from '../components/ListToggles';
 import { useAdviceSettings } from '../hooks/useAdvice';
+import { useChecklists } from '../hooks/useChecklists';
 import { useInfoLibrary } from '../hooks/useInfoLibrary';
 import { useLeaveWhenSourceGone } from '../hooks/useLeaveWhenSourceGone';
 import { useMemberNames } from '../hooks/useMemberNames';
@@ -60,7 +62,9 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
   const navigate = useNavigate();
   const names = useMemberNames();
   const settings = useAdviceSettings();
+  const lists = useChecklists();
   const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const source = library.source(sourceId);
   if (source === null) return null;
   const entries = library.entriesOf(sourceId);
@@ -80,6 +84,30 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
             {by !== null && `・${by}`}
           </p>
         </section>
+
+        {/* リストが2つ以上あるときだけ、この資料を使うリストを選べる（Q-A29） */}
+        {settings !== null && lists.status === 'ready' && lists.data.length >= 2 && (
+          <section className="card" aria-labelledby="source-lists-title">
+            <h2 id="source-lists-title" className="card__title">
+              この資料を使うリスト
+            </h2>
+            <p className="card__text">オフにしたリストのアドバイスには、この資料を使いません。</p>
+            {error && (
+              <p className="form-error form-error--block" role="alert">
+                {error}
+              </p>
+            )}
+            <ListToggles
+              label="この資料を使うリスト"
+              lists={lists.data}
+              isOn={(listId) => settings.usesSource(sourceId, listId)}
+              onToggle={(listId, on) => {
+                setError(null);
+                advice.settings.setSourceUsed(sourceId, listId, on).catch((e: unknown) => setError(errorMessage(e)));
+              }}
+            />
+          </section>
+        )}
 
         {groupByDate(entries).map((g) => (
           <section key={g.key} className="info-group" aria-label={g.label}>

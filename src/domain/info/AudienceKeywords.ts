@@ -20,6 +20,9 @@ export function normalizeAudienceText(text: string): string {
   return out.replace(/\s+/gu, '').toLowerCase();
 }
 
+/** 1つの入力に複数の語を書いたときの区切り（読点・カンマ・中黒・スラッシュ） */
+const WORD_SEPARATORS = /[、,，・/／]/u;
+
 /** 語の末尾の「組」「ぐみ」を外す（「さくら組」→「さくら」） */
 function stripClassSuffix(normalized: string): string {
   const stripped = normalized.replace(/(組|ぐみ)$/u, '');
@@ -42,26 +45,48 @@ export class AudienceKeywords {
     return new AudienceKeywords([]);
   }
 
-  /** 前後空白の除去・空の除去・重複の除去をして作る。長すぎ・多すぎは ValidationError */
+  /**
+   * 区切り（「、」「,」「・」「/」）で分け、前後空白の除去・空の除去・重複の除去をして作る。長すぎ・多すぎは ValidationError。
+   * 「さくら、幼児」は「さくら」「幼児」の2語になる（保存済みの1語もここで分かれる）
+   */
   static of(words: readonly string[]): AudienceKeywords {
     const result: string[] = [];
     const seen = new Set<string>();
     for (const raw of words) {
       if (typeof raw !== 'string') throw new ValidationError('語が不正です', 'audienceKeywords');
-      const w = raw.trim();
-      if (w.length === 0) continue;
-      if ([...w].length > AUDIENCE_KEYWORD_MAX_LENGTH) {
-        throw new ValidationError(`語は${AUDIENCE_KEYWORD_MAX_LENGTH}文字以内にしてください`, 'audienceKeywords');
+      for (const part of raw.split(WORD_SEPARATORS)) {
+        const w = part.trim();
+        if (w.length === 0) continue;
+        if ([...w].length > AUDIENCE_KEYWORD_MAX_LENGTH) {
+          throw new ValidationError(`語は${AUDIENCE_KEYWORD_MAX_LENGTH}文字以内にしてください`, 'audienceKeywords');
+        }
+        const key = stripClassSuffix(normalizeAudienceText(w));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(w);
       }
-      const key = stripClassSuffix(normalizeAudienceText(w));
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push(w);
     }
     if (result.length > AUDIENCE_KEYWORDS_MAX) {
       throw new ValidationError(`語は${AUDIENCE_KEYWORDS_MAX}個までにしてください`, 'audienceKeywords');
     }
     return new AudienceKeywords(Object.freeze(result));
+  }
+
+  /** 同じ語とみなすための照合キー（「さくら組」と「サクラ」は同じキー） */
+  static keyOf(word: string): string {
+    return stripClassSuffix(normalizeAudienceText(word.trim()));
+  }
+
+  /** 登録した語のうち、keyOf が同じ語（無ければ null） */
+  find(word: string): string | null {
+    const key = AudienceKeywords.keyOf(word);
+    const i = this.normalized.indexOf(key);
+    return i < 0 ? null : (this.words[i] ?? null);
+  }
+
+  /** 条件に合う語だけの新しいインスタンス */
+  only(keep: (word: string) => boolean): AudienceKeywords {
+    return AudienceKeywords.of(this.words.filter(keep));
   }
 
   get isEmpty(): boolean {

@@ -6,7 +6,7 @@ import { AdviceSettings, type AdviceTarget } from '../../domain/advice/AdviceSet
 import type { HouseholdId } from '../../domain/household/Member';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import type { ResumeEventSource } from '../BrowserLifecycle';
-import { basisFromRaw, sectionsFromRaw } from '../serialization/advice/AdviceMapper';
+import { basisFromRaw, keywordExclusionsFromRaw, sectionsFromRaw, sourceExclusionsFromRaw } from '../serialization/advice/AdviceMapper';
 import { CorruptDataError } from '../serialization/errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../serialization/fieldReaders';
 import type { AdviceRemoteApi, AdviceSettingsPayload, DailyAdvicePayload } from './AdviceRemoteApi';
@@ -70,11 +70,14 @@ export const SupabaseAdviceRowMapper = {
   },
 
   settingsToPayload(s: AdviceSettings): AdviceSettingsPayload {
+    const snap = s.toSnapshot();
     return {
       audience_keywords: [...s.audience.words],
       advice_target: s.adviceTarget,
       advice_checklist_ids: [...s.adviceChecklistIds],
       no_day_off_checklist_ids: [...s.noDayOffChecklistIds],
+      keyword_exclusions: snap.keywordExclusions.map((x) => ({ word: x.word, checklist_ids: x.checklistIds })),
+      source_exclusions: snap.sourceExclusions.map((x) => ({ source_id: x.sourceId, checklist_ids: x.checklistIds })),
       use_ai: s.useAi,
     };
   },
@@ -88,6 +91,12 @@ export const SupabaseAdviceRowMapper = {
         adviceTarget: requireString(o, 'advice_target', path) as AdviceTarget,
         adviceChecklistIds: stringArray(o.advice_checklist_ids, `${path}.advice_checklist_ids`),
         noDayOffChecklistIds: stringArray(o.no_day_off_checklist_ids, `${path}.no_day_off_checklist_ids`),
+        // 列を足す前の行（マイグレーション前の Supabase）でも読めるように、無ければ空
+        keywordExclusions: keywordExclusionsFromRaw(o.keyword_exclusions ?? [], `${path}.keyword_exclusions`, { word: 'word', ids: 'checklist_ids' }),
+        sourceExclusions: sourceExclusionsFromRaw(o.source_exclusions ?? [], `${path}.source_exclusions`, {
+          sourceId: 'source_id',
+          ids: 'checklist_ids',
+        }),
         useAi: o.use_ai,
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),

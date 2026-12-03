@@ -95,21 +95,22 @@ export class InfoLibrary {
    * その日の情報。自分向けの語で絞り込み、重複をまとめる。
    * 並びは 資料の対象期間の短い順 → 資料の新しい順 → 資料の中の順
    */
-  entriesOn(date: LocalDate, audience: AudienceKeywords): InfoEntry[] {
-    return this.collect((e) => e.date !== null && e.date.equals(date), audience);
+  entriesOn(date: LocalDate, audience: AudienceKeywords, usesSource: SourceFilter = ALL_SOURCES): InfoEntry[] {
+    return this.collect((e) => e.date !== null && e.date.equals(date), audience, usesSource);
   }
 
   /**
    * 今月のお知らせ。日付のない項目のうち、月が date の月のもの、
    * または月の指定が無く資料の対象期間が date を含むもの
    */
-  noticesFor(date: LocalDate, audience: AudienceKeywords): InfoEntry[] {
+  noticesFor(date: LocalDate, audience: AudienceKeywords, usesSource: SourceFilter = ALL_SOURCES): InfoEntry[] {
     const ym = YearMonth.fromDate(date);
-    return this.collect((e, s) => e.date === null && (e.month === null ? s.period.contains(date) : e.month.equals(ym)), audience);
+    return this.collect((e, s) => e.date === null && (e.month === null ? s.period.contains(date) : e.month.equals(ym)), audience, usesSource);
   }
 
-  private collect(match: (e: InfoEntry, s: InfoSource) => boolean, audience: AudienceKeywords): InfoEntry[] {
-    const ordered = [...this.items].sort(
+  private collect(match: (e: InfoEntry, s: InfoSource) => boolean, audience: AudienceKeywords, usesSource: SourceFilter): InfoEntry[] {
+    // 使わない資料（リストごとの設定）は、重複のまとめより先に外す
+    const ordered = this.items.filter((item) => usesSource(item.source.id)).sort(
       (a, b) =>
         a.source.period.months - b.source.period.months ||
         b.source.updatedAt.getTime() - a.source.updatedAt.getTime() ||
@@ -129,6 +130,10 @@ export class InfoLibrary {
     return ordered.flatMap((item) => item.entries.filter((e) => kept.has(e.id)));
   }
 }
+
+/** 使う資料か（リストごとの設定。design-advice.md 1.1 Q-A29） */
+export type SourceFilter = (sourceId: string) => boolean;
+const ALL_SOURCES: SourceFilter = () => true;
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

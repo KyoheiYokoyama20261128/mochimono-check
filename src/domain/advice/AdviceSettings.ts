@@ -6,12 +6,28 @@ export type AdviceTarget = 'all' | 'selected';
 
 /** リスト ID の一覧の上限 */
 export const ADVICE_CHECKLIST_IDS_MAX = 50;
+/** 資料ごとの「使わないリスト」の行の上限 */
+export const SOURCE_EXCLUSIONS_MAX = 100;
+
+/** 自分向けの語を使わないリスト（Q-A29） */
+export interface KeywordExclusion {
+  word: string;
+  checklistIds: string[];
+}
+
+/** 資料を使わないリスト（Q-A29） */
+export interface SourceExclusion {
+  sourceId: string;
+  checklistIds: string[];
+}
 
 export interface AdviceSettingsSnapshot {
   audienceKeywords: string[];
   adviceTarget: AdviceTarget;
   adviceChecklistIds: string[];
   noDayOffChecklistIds: string[];
+  keywordExclusions: KeywordExclusion[];
+  sourceExclusions: SourceExclusion[];
   useAi: boolean;
   updatedBy: MemberId | null;
   updatedAt: Date | null;
@@ -21,6 +37,48 @@ function ids(list: readonly string[], field: string): readonly string[] {
   const unique = [...new Set(list.filter((x) => typeof x === 'string' && x.length > 0))];
   if (unique.length > ADVICE_CHECKLIST_IDS_MAX) throw new ValidationError('リストが多すぎます', field);
   return Object.freeze(unique);
+}
+
+type ExclusionMap = ReadonlyMap<string, readonly string[]>;
+
+/** 語ごとの「使わないリスト」。登録した語に無い語・空の行は捨て、同じ語の行はまとめる */
+function keywordExclusionsOf(list: readonly KeywordExclusion[], audience: AudienceKeywords): ExclusionMap {
+  const map = new Map<string, readonly string[]>();
+  for (const x of list) {
+    if (typeof x !== 'object' || x === null || typeof x.word !== 'string' || !Array.isArray(x.checklistIds)) {
+      throw new ValidationError('語ごとのリストの指定が不正です', 'keywordExclusions');
+    }
+    const word = audience.find(x.word);
+    if (word === null) continue;
+    const merged = ids([...(map.get(word) ?? []), ...x.checklistIds], 'keywordExclusions');
+    if (merged.length > 0) map.set(word, merged);
+  }
+  return map;
+}
+
+/** 資料ごとの「使わないリスト」。空の行は捨て、同じ資料の行はまとめる */
+function sourceExclusionsOf(list: readonly SourceExclusion[]): ExclusionMap {
+  const map = new Map<string, readonly string[]>();
+  for (const x of list) {
+    if (typeof x !== 'object' || x === null || typeof x.sourceId !== 'string' || x.sourceId.length === 0 || !Array.isArray(x.checklistIds)) {
+      throw new ValidationError('資料ごとのリストの指定が不正です', 'sourceExclusions');
+    }
+    const merged = ids([...(map.get(x.sourceId) ?? []), ...x.checklistIds], 'sourceExclusions');
+    if (merged.length > 0) map.set(x.sourceId, merged);
+    else map.delete(x.sourceId);
+  }
+  if (map.size > SOURCE_EXCLUSIONS_MAX) throw new ValidationError('資料が多すぎます', 'sourceExclusions');
+  return map;
+}
+
+/** key の「使わないリスト」に checklistId を足す・外す */
+function toggled(map: ExclusionMap, key: string, checklistId: string, use: boolean): Map<string, readonly string[]> {
+  const next = new Map(map);
+  const rest = (map.get(key) ?? []).filter((x) => x !== checklistId);
+  const value = use ? rest : [...rest, checklistId];
+  if (value.length > 0) next.set(key, value);
+  else next.delete(key);
+  return next;
 }
 
 /**
@@ -33,6 +91,8 @@ export class AdviceSettings {
     readonly adviceTarget: AdviceTarget,
     readonly adviceChecklistIds: readonly string[],
     readonly noDayOffChecklistIds: readonly string[],
+    private readonly keywordExclusionMap: ExclusionMap,
+    private readonly sourceExclusionMap: ExclusionMap,
     readonly useAi: boolean,
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
@@ -42,18 +102,24 @@ export class AdviceSettings {
 
   /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う） */
   static defaults(): AdviceSettings {
-    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], true, null, null);
+    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, null, null);
   }
 
   static restore(s: AdviceSettingsSnapshot): AdviceSettings {
     if (s.adviceTarget !== 'all' && s.adviceTarget !== 'selected') {
       throw new ValidationError('アドバイスを出すリストの指定が不正です', 'adviceTarget');
     }
+    if (!Array.isArray(s.keywordExclusions) || !Array.isArray(s.sourceExclusions)) {
+      throw new ValidationError('リストごとの指定が不正です', 'exclusions');
+    }
+    const audience = AudienceKeywords.of(s.audienceKeywords);
     return new AdviceSettings(
-      AudienceKeywords.of(s.audienceKeywords),
+      audience,
       s.adviceTarget,
       ids(s.adviceChecklistIds, 'adviceChecklistIds'),
       ids(s.noDayOffChecklistIds, 'noDayOffChecklistIds'),
+      keywordExclusionsOf(s.keywordExclusions, audience),
+      sourceExclusionsOf(s.sourceExclusions),
       s.useAi === true,
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
@@ -74,9 +140,30 @@ export class AdviceSettings {
     return !this.noDayOffChecklistIds.includes(checklistId);
   }
 
+  /** このリストで使う自分向けの語（語ごとの「使わないリスト」を除く。1つも無ければ絞り込まない） */
+  audienceFor(checklistId: string): AudienceKeywords {
+    return this.audience.only((w) => this.isKeywordUsedFor(w, checklistId));
+  }
+
+  /** この語をこのリストで使うか（既定は使う） */
+  isKeywordUsedFor(word: string, checklistId: string): boolean {
+    const w = this.audience.find(word);
+    return w === null || !(this.keywordExclusionMap.get(w) ?? []).includes(checklistId);
+  }
+
+  /** この資料をこのリストで使うか（既定は使う） */
+  usesSource(sourceId: string, checklistId: string): boolean {
+    return !(this.sourceExclusionMap.get(sourceId) ?? []).includes(checklistId);
+  }
+
   /** 変更した新しい設定。操作者と日時を記録する */
   update(
-    changes: Partial<Pick<AdviceSettingsSnapshot, 'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'useAi'>>,
+    changes: Partial<
+      Pick<
+        AdviceSettingsSnapshot,
+        'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'keywordExclusions' | 'sourceExclusions' | 'useAi'
+      >
+    >,
     actor: MemberId | null,
     now: Date,
   ): AdviceSettings {
@@ -96,12 +183,36 @@ export class AdviceSettings {
     return this.update({ noDayOffChecklistIds: dayOff ? rest : [...rest, checklistId] }, actor, now);
   }
 
+  /** 語をこのリストで使う・使わない */
+  withKeywordUsed(word: string, checklistId: string, used: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    const w = this.audience.find(word);
+    if (w === null) throw new ValidationError('登録していない語です', 'keywordExclusions');
+    const map = toggled(this.keywordExclusionMap, w, checklistId, used);
+    return this.update({ keywordExclusions: [...map].map(([k, v]) => ({ word: k, checklistIds: [...v] })) }, actor, now);
+  }
+
+  /** 資料をこのリストで使う・使わない */
+  withSourceUsed(sourceId: string, checklistId: string, used: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    const map = toggled(this.sourceExclusionMap, sourceId, checklistId, used);
+    return this.update({ sourceExclusions: [...map].map(([k, v]) => ({ sourceId: k, checklistIds: [...v] })) }, actor, now);
+  }
+
+  /** 削除した資料の行を消す（行が無ければ同じインスタンス） */
+  withoutSource(sourceId: string, actor: MemberId | null, now: Date): AdviceSettings {
+    if (!this.sourceExclusionMap.has(sourceId)) return this;
+    const map = new Map(this.sourceExclusionMap);
+    map.delete(sourceId);
+    return this.update({ sourceExclusions: [...map].map(([k, v]) => ({ sourceId: k, checklistIds: [...v] })) }, actor, now);
+  }
+
   toSnapshot(): AdviceSettingsSnapshot {
     return {
       audienceKeywords: [...this.audience.words],
       adviceTarget: this.adviceTarget,
       adviceChecklistIds: [...this.adviceChecklistIds],
       noDayOffChecklistIds: [...this.noDayOffChecklistIds],
+      keywordExclusions: [...this.keywordExclusionMap].map(([word, v]) => ({ word, checklistIds: [...v] })),
+      sourceExclusions: [...this.sourceExclusionMap].map(([sourceId, v]) => ({ sourceId, checklistIds: [...v] })),
       useAi: this.useAi,
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,

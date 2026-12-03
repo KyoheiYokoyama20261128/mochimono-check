@@ -45,6 +45,15 @@ describe('InfoLibrary.entriesOn', () => {
     const other = sourceEntry('h', [{ date: d('2026-12-14'), heading: '行事', content: '生活発表会' }]);
     expect(InfoLibrary.of([old, other]).entriesOn(d('2026-12-14'), none)).toHaveLength(2);
   });
+
+  it('使わない資料の項目は出さず、重複のまとめにも使わない（Q-A29）', () => {
+    const old = sourceEntry('old', [{ date: d('2026-12-14'), content: '生活発表会' }], { fields: { period: FY2026 }, now: at('2026-04-01T00:00:00Z') });
+    const fresh = sourceEntry('new', [{ date: d('2026-12-14'), content: '生活発表会' }], { now: at('2026-11-30T00:00:00Z') });
+    const got = InfoLibrary.of([old, fresh]).entriesOn(d('2026-12-14'), none, (id) => id !== 'new');
+    expect(got.map((e) => e.sourceId)).toEqual(['old']);
+    const notices = sourceEntry('n', [{ date: null, content: 'お知らせ' }]);
+    expect(InfoLibrary.of([notices]).noticesFor(d('2026-12-02'), none, () => false)).toEqual([]);
+  });
 });
 
 describe('InfoLibrary.noticesFor', () => {

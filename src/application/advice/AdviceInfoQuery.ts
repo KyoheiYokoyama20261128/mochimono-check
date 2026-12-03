@@ -9,9 +9,17 @@ export interface AdviceInfo {
   notices: AdviceEntry[];
 }
 
+/** どの情報を使うか（リストごとの設定から作る） */
+export interface AdviceInfoFilter {
+  /** そのリストで使う自分向けの語 */
+  audience: AudienceKeywords;
+  /** そのリストで使う資料か */
+  usesSource: (sourceId: string) => boolean;
+}
+
 /** アドバイスの材料にする登録情報（実装は登録情報の機能。登録情報が無いうちは NO_ADVICE_INFO） */
 export interface AdviceInfoQuery {
-  infoFor(date: LocalDate, audience: AudienceKeywords): Promise<AdviceInfo>;
+  infoFor(date: LocalDate, filter: AdviceInfoFilter): Promise<AdviceInfo>;
 }
 
 export const NO_ADVICE_INFO: AdviceInfoQuery = Object.freeze({

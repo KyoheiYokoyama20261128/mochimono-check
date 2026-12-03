@@ -8,7 +8,7 @@ import { entry, forecast } from '../../domain/advice/testHelpers';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { InMemoryAdviceRepository, InMemoryAdviceSettingsRepository } from '../../infrastructure/repository/InMemoryAdviceRepository';
 import { FixedClock } from '../../testing/fakes';
-import type { AdviceInfoQuery } from './AdviceInfoQuery';
+import type { AdviceInfoFilter, AdviceInfoQuery } from './AdviceInfoQuery';
 import { AdviceService } from './AdviceService';
 import { FallbackAdvisor } from './FallbackAdvisor';
 import { WeatherUnavailableError, type WeatherGateway } from './WeatherGateway';
@@ -135,7 +135,20 @@ describe('AdviceService.getOrCreate', () => {
     const settings = AdviceSettings.defaults().update({ audienceKeywords: ['さくら'] }, null, now);
     const r = await setup({ info: { infoFor }, settings }).service.getOrCreate(list);
     expect(r.status === 'ready' && r.audienceEmpty).toBe(false);
-    expect((infoFor.mock.calls[0] as unknown[])[1]).toBe(settings.audience);
+    const filter = (infoFor.mock.calls[0] as unknown[])[1] as AdviceInfoFilter;
+    expect(filter.audience.words).toEqual(['さくら']);
+    expect(filter.usesSource('any')).toBe(true);
+  });
+
+  it('リストごとの設定で、使う語・使う資料を絞る（Q-A29）', async () => {
+    const infoFor = vi.fn(async () => ({ entries: [], notices: [] }));
+    let settings = AdviceSettings.defaults().update({ audienceKeywords: ['さくら', '幼児'] }, null, now);
+    settings = settings.withKeywordUsed('さくら', list.id, false, null, now).withSourceUsed('src-1', list.id, false, null, now);
+    await setup({ info: { infoFor }, settings }).service.getOrCreate(list);
+    const filter = (infoFor.mock.calls[0] as unknown[])[1] as AdviceInfoFilter;
+    expect(filter.audience.words).toEqual(['幼児']);
+    expect(filter.usesSource('src-1')).toBe(false);
+    expect(filter.usesSource('src-2')).toBe(true);
   });
 });
 

@@ -36,6 +36,22 @@ describe('AudienceKeywords', () => {
     expect(AudienceKeywords.of([' さくら ', '', 'サクラ組', '幼児']).words).toEqual(['さくら', '幼児']);
   });
 
+  it('「、」「,」「・」「/」で区切って複数の語にする', () => {
+    expect(AudienceKeywords.of(['さくら、幼児', '各クラス,全体・3歳児／年少']).words).toEqual(['さくら', '幼児', '各クラス', '全体', '3歳児', '年少']);
+  });
+
+  it('区切った語でも絞り込める（「さくら、幼児」で「さくら、すみれ」向けが出る）', () => {
+    const k = AudienceKeywords.of(['さくら、幼児']);
+    expect(k.isTargetOf(['さくら', 'すみれ', 'ゆり'])).toBe(true);
+    expect(k.isTargetOf(['うめ'])).toBe(false);
+  });
+
+  it('find は表記ゆれを吸収して登録した語を返し、only は条件に合う語だけにする', () => {
+    expect(kw.find('サクラ')).toBe('さくら組');
+    expect(kw.find('ばら')).toBeNull();
+    expect(kw.only((w) => w !== '幼児').words).toEqual(['さくら組', '3歳児', '各クラス', '全体']);
+  });
+
   it('長すぎ・多すぎは ValidationError', () => {
     expect(() => AudienceKeywords.of(['あ'.repeat(21)])).toThrow(ValidationError);
     expect(() => AudienceKeywords.of(Array.from({ length: 21 }, (_, i) => `語${i}`))).toThrow(ValidationError);

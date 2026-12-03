@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import type { Checklist } from '../../domain/checklist/Checklist';
+import { ListToggles } from '../components/ListToggles';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { useAdviceSettings } from '../hooks/useAdvice';
@@ -36,7 +37,12 @@ export function AdviceSettingsPage() {
           <div className="page" aria-busy="true" />
         ) : (
           <>
-            <KeywordsSection settings={settings} onChange={(words) => run(() => advice.settings.update({ audienceKeywords: words }))} />
+            <KeywordsSection
+              settings={settings}
+              lists={lists.data}
+              onChange={(words) => run(() => advice.settings.update({ audienceKeywords: words }))}
+              onToggle={(word, listId, on) => run(() => advice.settings.setKeywordUsed(word, listId, on))}
+            />
             <TargetSection
               settings={settings}
               lists={lists.data}
@@ -54,10 +60,27 @@ export function AdviceSettingsPage() {
   );
 }
 
-function KeywordsSection({ settings, onChange }: { settings: AdviceSettings; onChange: (words: string[]) => void }) {
+function KeywordsSection({
+  settings,
+  lists,
+  onChange,
+  onToggle,
+}: {
+  settings: AdviceSettings;
+  lists: readonly Checklist[];
+  onChange: (words: string[]) => void;
+  onToggle: (word: string, listId: string, on: boolean) => void;
+}) {
   const [draft, setDraft] = useState('');
   const inputId = useId();
   const words = settings.audience.words;
+  // リストが2つ以上あるときだけ、語ごとに使うリストを選べる（Q-A29）
+  const perList = lists.length >= 2;
+  const removeButton = (w: string) => (
+    <button type="button" className="chip__remove" aria-label={`「${w}」を外す`} onClick={() => onChange(words.filter((x) => x !== w))}>
+      ×
+    </button>
+  );
   const add = (word: string) => {
     const w = word.trim();
     if (w === '') return;
@@ -69,20 +92,36 @@ function KeywordsSection({ settings, onChange }: { settings: AdviceSettings; onC
       <h2 id="keywords-title" className="card__title">
         自分向けとみなす語
       </h2>
-      <p className="card__text">資料の「対象」にこの語が含まれる情報だけを出します。空なら全部出します。</p>
-      {words.length > 0 && (
+      <p className="card__text">
+        資料の「対象」にこの語が含まれる情報だけを出します。空なら全部出します。「、」で区切ると、まとめて追加できます。
+      </p>
+      {perList && words.length > 0 && (
+        <p className="card__text">リストのボタンで、語ごとに使うリストを選べます。使う語が無いリストでは、絞り込まずに全部出します。</p>
+      )}
+      {words.length > 0 && !perList && (
         <ul className="chip-list" aria-label="登録した語">
           {words.map((w) => (
             <li key={w} className="chip">
               <span>{w}</span>
-              <button
-                type="button"
-                className="chip__remove"
-                aria-label={`「${w}」を外す`}
-                onClick={() => onChange(words.filter((x) => x !== w))}
-              >
-                ×
-              </button>
+              {removeButton(w)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {words.length > 0 && perList && (
+        <ul className="keyword-list" aria-label="登録した語">
+          {words.map((w) => (
+            <li key={w} className="keyword-row">
+              <span className="keyword-row__head">
+                <span className="keyword-row__word">{w}</span>
+                {removeButton(w)}
+              </span>
+              <ListToggles
+                label={`「${w}」を使うリスト`}
+                lists={lists}
+                isOn={(listId) => settings.isKeywordUsedFor(w, listId)}
+                onToggle={(listId, on) => onToggle(w, listId, on)}
+              />
             </li>
           ))}
         </ul>
@@ -101,7 +140,7 @@ function KeywordsSection({ settings, onChange }: { settings: AdviceSettings; onC
           id={inputId}
           className="field__input"
           value={draft}
-          maxLength={20}
+          maxLength={100}
           placeholder="例：さくら、幼児"
           autoComplete="off"
           enterKeyHint="done"

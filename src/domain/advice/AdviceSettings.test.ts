@@ -56,4 +56,79 @@ describe('AdviceSettings', () => {
     const many = Array.from({ length: 51 }, (_, i) => `l${i}`);
     expect(() => AdviceSettings.restore({ ...snap, adviceChecklistIds: many })).toThrow(ValidationError);
   });
+
+  describe('リストごとの使い分け（Q-A29）', () => {
+    const base = AdviceSettings.defaults().update({ audienceKeywords: ['さくら組', '幼児'] }, actor, now);
+
+    it('既定ではどの語・資料もすべてのリストで使う', () => {
+      expect(base.audienceFor('swim').words).toEqual(['さくら組', '幼児']);
+      expect(base.isKeywordUsedFor('さくら', 'swim')).toBe(true);
+      expect(base.usesSource('src-1', 'swim')).toBe(true);
+    });
+
+    it('語をリストごとにオフにでき、他のリストには影響しない（表記ゆれも同じ語）', () => {
+      const s = base.withKeywordUsed('サクラ', 'swim', false, actor, now);
+      expect(s.audienceFor('swim').words).toEqual(['幼児']);
+      expect(s.audienceFor('nursery').words).toEqual(['さくら組', '幼児']);
+      expect(s.isKeywordUsedFor('さくら組', 'swim')).toBe(false);
+      expect(s.updatedBy).toBe(actor);
+      expect(s.withKeywordUsed('さくら組', 'swim', true, actor, now).toSnapshot().keywordExclusions).toEqual([]);
+    });
+
+    it('そのリストで使う語が無ければ絞り込まない', () => {
+      const s = base.withKeywordUsed('さくら組', 'swim', false, actor, now).withKeywordUsed('幼児', 'swim', false, actor, now);
+      expect(s.audienceFor('swim').isEmpty).toBe(true);
+      expect(s.audienceFor('swim').isTargetOf(['ばら組'])).toBe(true);
+    });
+
+    it('語を外すと、その語のオンオフも消える', () => {
+      const s = base.withKeywordUsed('さくら組', 'swim', false, actor, now).update({ audienceKeywords: ['幼児'] }, actor, now);
+      expect(s.toSnapshot().keywordExclusions).toEqual([]);
+      expect(s.update({ audienceKeywords: ['幼児', 'さくら'] }, actor, now).isKeywordUsedFor('さくら', 'swim')).toBe(true);
+    });
+
+    it('登録していない語のオンオフは ValidationError', () => {
+      expect(() => base.withKeywordUsed('ばら', 'swim', false, actor, now)).toThrow(ValidationError);
+    });
+
+    it('資料をリストごとにオフにでき、withoutSource で行を消す', () => {
+      const s = base.withSourceUsed('src-1', 'swim', false, actor, now);
+      expect(s.usesSource('src-1', 'swim')).toBe(false);
+      expect(s.usesSource('src-1', 'nursery')).toBe(true);
+      expect(s.usesSource('src-2', 'swim')).toBe(true);
+      const cleaned = s.withoutSource('src-1', actor, now);
+      expect(cleaned.usesSource('src-1', 'swim')).toBe(true);
+      expect(cleaned.toSnapshot().sourceExclusions).toEqual([]);
+      expect(base.withoutSource('src-1', actor, now)).toBe(base);
+    });
+
+    it('toSnapshot → restore で同じになる。空の行・同じキーの行はまとめる', () => {
+      const s = base.withKeywordUsed('幼児', 'a', false, actor, now).withSourceUsed('src-1', 'a', false, actor, now);
+      expect(AdviceSettings.restore(s.toSnapshot())).toEqual(s);
+      const restored = AdviceSettings.restore({
+        ...base.toSnapshot(),
+        keywordExclusions: [
+          { word: 'さくら組', checklistIds: ['a'] },
+          { word: 'サクラ', checklistIds: ['b'] },
+          { word: '未登録', checklistIds: ['a'] },
+        ],
+        sourceExclusions: [
+          { sourceId: 'src-1', checklistIds: [] },
+          { sourceId: 'src-2', checklistIds: ['a', 'a'] },
+        ],
+      }).toSnapshot();
+      expect(restored.keywordExclusions).toEqual([{ word: 'さくら組', checklistIds: ['a', 'b'] }]);
+      expect(restored.sourceExclusions).toEqual([{ sourceId: 'src-2', checklistIds: ['a'] }]);
+    });
+
+    it('形が不正・資料が多すぎるときは ValidationError', () => {
+      const snap = base.toSnapshot();
+      expect(() => AdviceSettings.restore({ ...snap, sourceExclusions: [{ sourceId: '', checklistIds: ['a'] }] })).toThrow(ValidationError);
+      expect(() =>
+        AdviceSettings.restore({ ...snap, keywordExclusions: [{ word: '幼児', checklistIds: 'a' as unknown as string[] }] }),
+      ).toThrow(ValidationError);
+      const many = Array.from({ length: 101 }, (_, i) => ({ sourceId: `s${i}`, checklistIds: ['a'] }));
+      expect(() => AdviceSettings.restore({ ...snap, sourceExclusions: many })).toThrow(ValidationError);
+    });
+  });
 });
