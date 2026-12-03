@@ -100,6 +100,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
     new OpenMeteoWeatherGateway({ clock: deps.clock, timezone: WEATHER_TIMEZONE, morning: MORNING_HOURS, evening: EVENING_HOURS });
   const relay = deps.relay === undefined ? relayFromUrl(import.meta.env.VITE_ADVICE_RELAY_URL) : deps.relay;
   const primary = relay?.advisor ?? null;
+  const settings = new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member);
   return {
     advice: new AdviceService({
       repository: deps.repository,
@@ -113,8 +114,8 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
       switchHour: ADVICE_SWITCH_HOUR,
       regenerationLimit: ADVICE_REGENERATION_LIMIT,
     }),
-    settings: new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member),
-    library: new InfoLibraryService(deps.infoRepository),
+    settings,
+    library: new InfoLibraryService(deps.infoRepository, settings),
     importer: new InfoImportService({
       repository: deps.infoRepository,
       clock: deps.clock,

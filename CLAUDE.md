@@ -67,7 +67,8 @@
 - 登録情報・アドバイスの設定・生成したアドバイスは、**共有モードでは Supabase に世帯単位で保存**し夫婦で共有する（design-advice.md 2.6。テーブル `info_sources` / `info_entries` / `household_advice_settings` / `daily_advices`）。読み込みは RLS の下で select、**書き込みは RPC だけ**（`save_info_source` / `delete_info_source` / `save_advice_settings` / `save_daily_advice`）
 - ローカルモードは既存のリストとは**別の localStorage キー**（`mochimono-check:info:v1` / `advice-settings:v1` / `advice:v1`）。各キーに `schemaVersion` と migrations を持つ。既存のリストの保存形式・バックアップは変えない。PDF・画像のファイル本体はどちらのモードでも保存しない
 - 資料は資料単位で保存・削除する（後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
-- 対象の絞り込み（`AudienceKeywords.isTargetOf`）: 「自分向けとみなす語」（例 さくら・幼児・各クラス・全体）を設定に登録する。項目の対象が空、または語が未登録なら表示。対象のどれかに語のどれかが含まれれば表示。比較は表記ゆれを吸収（NFKC・カタカナ→ひらがな・空白除去・語の末尾の「組」「ぐみ」を外す）。日付のない項目は「今月のお知らせ」
+- 対象の絞り込み（`AudienceKeywords.isTargetOf`）: 「自分向けとみなす語」（例 さくら・幼児・各クラス・全体）を設定に登録する。項目の対象が空、または語が未登録なら表示。対象のどれかに語のどれかが含まれれば表示。比較は表記ゆれを吸収（NFKC・カタカナ→ひらがな・空白除去・語の末尾の「組」「ぐみ」を外す）。日付のない項目は「今月のお知らせ」。語は「、」などで区切ると複数の語になる
+- 自分向けの語は語ごとに、資料は資料ごとに「使うリスト」を選べる（既定はすべてのリスト。`AdviceSettings` に「使わないリスト」として持つ。`audienceFor` / `usesSource`。design-advice.md Q-A29）。そのリストで使う語が無ければ絞り込まない
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する

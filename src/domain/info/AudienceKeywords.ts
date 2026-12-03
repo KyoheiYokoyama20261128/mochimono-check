@@ -72,6 +72,23 @@ export class AudienceKeywords {
     return new AudienceKeywords(Object.freeze(result));
   }
 
+  /** 同じ語とみなすための照合キー（「さくら組」と「サクラ」は同じキー） */
+  static keyOf(word: string): string {
+    return stripClassSuffix(normalizeAudienceText(word.trim()));
+  }
+
+  /** 登録した語のうち、keyOf が同じ語（無ければ null） */
+  find(word: string): string | null {
+    const key = AudienceKeywords.keyOf(word);
+    const i = this.normalized.indexOf(key);
+    return i < 0 ? null : (this.words[i] ?? null);
+  }
+
+  /** 条件に合う語だけの新しいインスタンス */
+  only(keep: (word: string) => boolean): AudienceKeywords {
+    return AudienceKeywords.of(this.words.filter(keep));
+  }
+
   get isEmpty(): boolean {
     return this.words.length === 0;
   }

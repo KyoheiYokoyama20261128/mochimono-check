@@ -205,6 +205,71 @@
   cursor: pointer;
 }
 
+/* 語・資料の「使うリスト」（Q-A29） */
+.keyword-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: var(--space-3);
+}
+
+.keyword-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.keyword-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.keyword-row__word {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.list-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.list-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.list-toggle--on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.list-toggle__mark {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+
 .inline-form {
   display: flex;
   gap: var(--space-2);

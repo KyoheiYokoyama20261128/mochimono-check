@@ -24,6 +24,8 @@ export interface AdviceSettingsPayload {
   advice_target: string;
   advice_checklist_ids: string[];
   no_day_off_checklist_ids: string[];
+  keyword_exclusions: { word: string; checklist_ids: string[] }[];
+  source_exclusions: { source_id: string; checklist_ids: string[] }[];
   use_ai: boolean;
 }
 
@@ -43,8 +45,11 @@ export interface AdviceRemoteApi {
 }
 
 const ADVICE_COLUMNS = 'checklist_id, date, sections, source, fallback_reason, basis, regeneration_count, generated_at';
-const SETTINGS_COLUMNS =
-  'audience_keywords, advice_target, advice_checklist_ids, no_day_off_checklist_ids, use_ai, updated_by, updated_at';
+/**
+ * 設定の列。keyword_exclusions / source_exclusions（20261203001000）は列名を書かずに '*' で読む。
+ * マイグレーションを当てる前の Supabase でも読み込みが失敗しないように（無ければ Mapper が空として扱う）
+ */
+const SETTINGS_COLUMNS = '*';
 
 /** supabase-js を呼ぶだけの薄い層（既存の SupabaseChecklistRemoteApi と同じく単体テストはしない） */
 export class SupabaseAdviceRemoteApi implements AdviceRemoteApi {

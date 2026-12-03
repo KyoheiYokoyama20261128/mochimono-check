@@ -19,4 +19,19 @@ describe('AdviceSettingsService', () => {
     expect(s.updatedBy).toBe('m-1');
     expect(s.updatedAt).toEqual(now);
   });
+
+  it('語・資料をリストごとに使う・使わない。削除した資料の行を消す（Q-A29）', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-01T10:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    await service.update({ audienceKeywords: ['さくら', '幼児'] });
+    await service.setKeywordUsed('さくら', 'swim', false);
+    await service.setSourceUsed('src-1', 'swim', false);
+    let s = await service.load();
+    expect(s.audienceFor('swim').words).toEqual(['幼児']);
+    expect(s.usesSource('src-1', 'swim')).toBe(false);
+    await service.forgetSource('src-1');
+    s = await service.load();
+    expect(s.usesSource('src-1', 'swim')).toBe(true);
+    expect(s.audienceFor('swim').words).toEqual(['幼児']);
+  });
 });

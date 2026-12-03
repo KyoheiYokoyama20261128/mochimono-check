@@ -50,13 +50,33 @@ describe('SupabaseAdviceRowMapper', () => {
   });
 
   it('設定の行 ⇔ AdviceSettings の往復', () => {
-    const s = AdviceSettings.defaults().update(
-      { audienceKeywords: ['さくら'], adviceTarget: 'selected', adviceChecklistIds: ['a'], noDayOffChecklistIds: ['b'], useAi: false },
-      'member-1',
-      new Date('2026-12-01T10:00:00.000Z'),
-    );
-    const row = { ...SupabaseAdviceRowMapper.settingsToPayload(s), updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
+    const at = new Date('2026-12-01T10:00:00.000Z');
+    const s = AdviceSettings.defaults()
+      .update(
+        { audienceKeywords: ['さくら'], adviceTarget: 'selected', adviceChecklistIds: ['a'], noDayOffChecklistIds: ['b'], useAi: false },
+        'member-1',
+        at,
+      )
+      .withKeywordUsed('さくら', 'swim', false, 'member-1', at)
+      .withSourceUsed('src-1', 'swim', false, 'member-1', at);
+    const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
+    expect(payload.keyword_exclusions).toEqual([{ word: 'さくら', checklist_ids: ['swim'] }]);
+    expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
+    const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
+  });
+
+  it('列を足す前の行（keyword_exclusions などが無い）も読める', () => {
+    const row = {
+      audience_keywords: ['さくら'],
+      advice_target: 'all',
+      advice_checklist_ids: [],
+      no_day_off_checklist_ids: [],
+      use_ai: true,
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).usesSource('x', 'y')).toBe(true);
   });
 });
 

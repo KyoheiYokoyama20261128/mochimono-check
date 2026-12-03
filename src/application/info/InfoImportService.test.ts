@@ -87,6 +87,16 @@ describe('InfoLibraryService', () => {
     expect(calls).toBe(1);
     expect((await service.load()).isEmpty).toBe(true);
   });
+
+  it('削除すると資料ごとの「使うリスト」の設定も消す。失敗しても削除は成功とする（Q-A29）', async () => {
+    const repository = new InMemoryInfoRepository([sourceEntry('s1', [{}]), sourceEntry('s2', [{}])]);
+    const forgotten: string[] = [];
+    await new InfoLibraryService(repository, { forgetSource: async (id) => void forgotten.push(id) }).delete('s1');
+    expect(forgotten).toEqual(['s1']);
+    const failing = new InfoLibraryService(repository, { forgetSource: () => Promise.reject(new Error('offline')) });
+    await expect(failing.delete('s2')).resolves.toBeUndefined();
+    expect((await repository.load()).isEmpty).toBe(true);
+  });
 });
 
 describe('LibraryAdviceInfoQuery', () => {
@@ -96,7 +106,7 @@ describe('LibraryAdviceInfoQuery', () => {
         fields: { title: '12月の献立' },
       }),
     ]);
-    const info = await new LibraryAdviceInfoQuery(repository).infoFor(d('2026-12-02'), AudienceKeywords.empty());
+    const info = await new LibraryAdviceInfoQuery(repository).infoFor(d('2026-12-02'), { audience: AudienceKeywords.empty(), usesSource: () => true });
     expect(info.entries).toEqual([{ heading: '給食', targets: ['幼児'], content: 'ごはん', sourceTitle: '12月の献立' }]);
     expect(info.notices.map((n) => n.content)).toEqual(['お知らせ']);
   });
