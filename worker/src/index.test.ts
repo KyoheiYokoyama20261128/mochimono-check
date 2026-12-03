@@ -37,8 +37,9 @@ function setup(responses: Array<Response | Error> = []) {
     if (r instanceof Error) throw r;
     return r;
   });
-  const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l) };
-  return { env, deps, fetch, logs, counters: env.COUNTERS as FakeCounterStore };
+  const sleeps: number[] = [];
+  const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l), sleep: async (ms) => void sleeps.push(ms) };
+  return { env, deps, fetch, logs, sleeps, counters: env.COUNTERS as FakeCounterStore };
 }
 
 function request(path: string, init: { method?: string; origin?: string | null; body?: unknown; contentType?: string } = {}) {
@@ -149,6 +150,8 @@ describe('POST /v1/advice', () => {
     expect(logs.join('\n')).not.toContain('not valid');
     // 原因を調べられるよう、状態番号と理由の種類だけはログに残す
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', upstreamStatus: 400, reason: 'http', finishReason: null }));
+    // 応答には原因の印（状態番号）だけを付ける
+    expect(JSON.parse(text)).toEqual({ error: { code: 'upstream_error', message: 'AI の応答を得られませんでした', detail: 'gemini_400' } });
   });
 
   it('Gemini の応答が途中で切れたら、finishReason の種類だけをログに残す', async () => {
@@ -156,6 +159,7 @@ describe('POST /v1/advice', () => {
     const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
     expect(res.status).toBe(502);
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', upstreamStatus: 200, reason: 'no_text', finishReason: 'MAX_TOKENS' }));
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_max_tokens');
     expect(logs.join('\n')).not.toContain('上履き');
   });
 
@@ -164,7 +168,8 @@ describe('POST /v1/advice', () => {
     const res = await handle(request('/v1/advice', { body: adviceBody() }), testEnv({ GEMINI_API_KEY: '' }), deps);
     expect(res.status).toBe(500);
     expect(fetch).not.toHaveBeenCalled();
-    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', relayError: 'internal' }));
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'advice', relayError: 'internal', detail: 'not_configured' }));
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('not_configured');
   });
 
   it('成功したときのログは端点・メソッド・ステータスだけで、中身を出さない', async () => {
@@ -227,8 +232,46 @@ describe('POST /v1/extract', () => {
     expect((await handle(request('/v1/extract', { body: textBody, contentType: 'text/plain' }), env, deps)).status).toBe(400);
   });
 
+  it('Gemini が混雑（503）なら少し待ってやり直す', async () => {
+    const extracted = { title: '園だより', entries: [], notes: null };
+    const { env, deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), geminiResponse(extracted)]);
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([1_000]);
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', retry: 1, upstreamStatus: 503, reason: 'http', finishReason: null, nextModel: 'same' }));
+  });
+
+  it('2回続けて混雑なら、3回目は予備のモデルで試す。それでもだめなら 502（原因の印は最後の失敗）', async () => {
+    const { deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), new Response('{}', { status: 503 }), new Response('{}', { status: 500 })]);
+    const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_500');
+    const urls = (fetch.mock.calls as unknown as [string][]).map(([url]) => url);
+    expect(urls.map((u) => u.split('/models/')[1])).toEqual([
+      'gemini-flash-latest:generateContent',
+      'gemini-flash-latest:generateContent',
+      'gemini-flash-lite-latest:generateContent',
+    ]);
+    expect(sleeps).toEqual([1_000, 2_000]);
+    expect(logs[1]).toContain('"nextModel":"fallback"');
+  });
+
+  it('無料枠の上限（429）・キーの誤り（400）はやり直さない', async () => {
+    for (const status of [429, 400]) {
+      const { env, deps, fetch } = setup([new Response('{}', { status })]);
+      const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+      expect(res.status).toBe(502);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('Gemini の応答の形が違えば 502', async () => {
-    const { env, deps } = setup([geminiResponse({ title: 'x' })]);
-    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(502);
+    const { env, deps, logs } = setup([geminiResponse({ title: 'x' })]);
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_bad_shape');
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', upstreamStatus: 200, reason: 'bad_shape', finishReason: null }));
   });
 });

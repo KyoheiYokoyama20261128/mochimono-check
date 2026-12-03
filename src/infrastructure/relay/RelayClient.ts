@@ -1,11 +1,15 @@
 /** 中継サーバーの呼び出しの失敗の理由（design-advice.md 3.2） */
 export type RelayFailure = 'invalid' | 'tooLarge' | 'limit' | 'unavailable';
 
+import { relayErrorDetail } from '../../../contract/relay';
+
 export class RelayCallError extends Error {
   constructor(
     readonly reason: RelayFailure,
     readonly status: number | null,
     options?: { cause?: unknown },
+    /** 原因の短い印（中継サーバーの gemini_404 など、または timeout・network・relay_502）。画面に小さく出す */
+    readonly detail: string | null = null,
   ) {
     super(`relay ${reason}${status === null ? '' : ` (${status})`}`, options);
     this.name = 'RelayCallError';
@@ -60,14 +64,17 @@ export class RelayClient {
         });
       } catch (e) {
         signal?.throwIfAborted();
-        throw new RelayCallError('unavailable', null, { cause: e });
+        throw new RelayCallError('unavailable', null, { cause: e }, controller.signal.aborted ? 'timeout' : 'network');
       }
-      if (!res.ok) throw new RelayCallError(relayFailureOf(res.status), res.status);
+      if (!res.ok) {
+        const detail = relayErrorDetail(await res.json().catch(() => null)) ?? `relay_${res.status}`;
+        throw new RelayCallError(relayFailureOf(res.status), res.status, undefined, detail);
+      }
       try {
         return (await res.json()) as unknown;
       } catch (e) {
         signal?.throwIfAborted();
-        throw new RelayCallError('unavailable', res.status, { cause: e });
+        throw new RelayCallError('unavailable', res.status, { cause: e }, 'bad_response');
       }
     } finally {
       clearTimeout(timer);

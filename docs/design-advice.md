@@ -717,7 +717,7 @@ alter publication supabase_realtime add table public.info_sources, public.househ
 
 ### 3.1 構成
 - `worker/` に独立したプロジェクト（`package.json`、`wrangler.toml`、TypeScript、Vitest）。フロントのビルド・テストとは別に `npm --prefix worker test` で動かす。
-- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。
+- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。Gemini が混雑（503）・一時的な 500・通信エラーのときは 1秒・2秒待ってやり直し、3回目は予備のモデル `GEMINI_FALLBACK_MODEL`（既定 `gemini-flash-lite-latest`）で試す（全体で時間切れの範囲内。429・400 はやり直さない）。
 - **API キーは `wrangler secret put GEMINI_API_KEY` で Workers のシークレットに保存**。リポジトリ・`wrangler.toml`・フロントのコード・GitHub Actions のログには書かない。
 - 1日の回数は **Workers KV**（無料枠）に `count:<YYYY-MM-DD(JST)>:<endpoint>` で保存（有効期限 2日）。
 
@@ -741,7 +741,8 @@ id = "…"
 ### 3.2 共通の仕様
 - すべて `POST`、`Content-Type: application/json`、応答も JSON。パスはバージョン付き `/v1/…`。
 - `OPTIONS`（CORS のプリフライト）には、許可オリジンのときだけ `Access-Control-Allow-Origin: <そのオリジン>`、`Access-Control-Allow-Methods: POST`、`Access-Control-Allow-Headers: Content-Type`、`Access-Control-Max-Age: 86400`、`Vary: Origin` を返す。
-- エラー応答の形: `{ "error": { "code": "…", "message": "…" } }`
+- エラー応答の形: `{ "error": { "code": "…", "message": "…", "detail": "…" } }`。`detail` は原因の短い印（任意。英数字と `_` の 40文字まで）: Gemini の失敗は `gemini_<HTTP 状態番号>`（`gemini_404` 等）・`gemini_timeout`・`gemini_network`・`gemini_<finishReason を小文字>`（`gemini_max_tokens` 等）、API キー未登録は `not_configured`。中身・Gemini のエラー本文は入れない。
+- 読み取りの失敗（`unavailable`・`invalid`）では、画面の文の後ろに「（原因: gemini_404）」のように印を出す（原因を調べやすくするため）。中継サーバーの印が無いときは、フロントで `relay_<HTTP 状態番号>`・`timeout`（時間切れ）・`network`（通信エラー）・`bad_response`（JSON でない応答）を付ける。
 
 | HTTP | code | いつ | フロントの扱い |
 |---|---|---|---|

@@ -12,6 +12,13 @@ export class UpstreamError extends Error {
     super('upstream_error');
   }
 
+  /** 応答に付ける原因の印（gemini_404・gemini_timeout・gemini_max_tokens など） */
+  toDetail(): string {
+    if (this.reason === 'http' && this.status !== null) return `gemini_${this.status}`;
+    if (this.finishReason !== null) return `gemini_${this.finishReason.toLowerCase()}`.slice(0, 40);
+    return `gemini_${this.reason}`;
+  }
+
   /** ログに出す形（状態番号・理由の種類だけ） */
   toLog(): { upstreamStatus: number | null; reason: UpstreamReason; finishReason: string | null } {
     return { upstreamStatus: this.status, reason: this.reason, finishReason: this.finishReason };
@@ -63,6 +70,11 @@ export function buildGeminiBody(req: Omit<GeminiRequest, 'apiKey' | 'timeoutMs'>
 export function thinkingConfigFor(model: string): { thinkingConfig?: Record<string, unknown> } {
   if (/^gemini-2\./.test(model)) return model.includes('flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {};
   return { thinkingConfig: { thinkingLevel: 'low' } };
+}
+
+/** やり直せば通るかもしれない失敗（Gemini の混雑 503・一時的な 500・通信エラー）。429（無料枠の上限）はやり直さない */
+export function isRetryable(e: UpstreamError): boolean {
+  return (e.reason === 'http' && (e.status === 500 || e.status === 503)) || e.reason === 'network';
 }
 
 /** Gemini を呼び、応答の JSON を返す。失敗はすべて UpstreamError */

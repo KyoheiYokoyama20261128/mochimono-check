@@ -64,6 +64,13 @@ describe('callGemini', () => {
     expect(JSON.stringify((error as UpstreamError).toLog())).not.toContain('not valid');
   });
 
+  it('応答に付ける原因の印は状態番号・種類だけ', () => {
+    expect(new UpstreamError(404, 'http').toDetail()).toBe('gemini_404');
+    expect(new UpstreamError(null, 'timeout').toDetail()).toBe('gemini_timeout');
+    expect(new UpstreamError(200, 'no_text', 'MAX_TOKENS').toDetail()).toBe('gemini_max_tokens');
+    expect(new UpstreamError(200, 'text_not_json').toDetail()).toBe('gemini_text_not_json');
+  });
+
   it('時間切れで中断する', async () => {
     const fetch = vi.fn(
       (_url: string, init: RequestInit) =>

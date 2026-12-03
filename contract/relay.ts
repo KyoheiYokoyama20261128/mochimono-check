@@ -95,7 +95,20 @@ export const EXTRACT_LIMITS = {
 
 /** エラー応答 */
 export interface RelayErrorPayload {
-  error: { code: RelayErrorCode; message: string };
+  /** detail: 原因の短い印（gemini_404・gemini_timeout など。英数字と _ だけ。中身・Gemini のエラー本文は入れない） */
+  error: { code: RelayErrorCode; message: string; detail?: string };
+}
+
+/** 原因の印の形（英数字と _ の 40文字まで） */
+export const RELAY_ERROR_DETAIL = /^[A-Za-z0-9_]{1,40}$/;
+
+/** エラー応答から原因の印を取り出す。形が違えば null */
+export function relayErrorDetail(value: unknown): string | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const error = (value as { error?: unknown }).error;
+  if (typeof error !== 'object' || error === null) return null;
+  const detail = (error as { detail?: unknown }).detail;
+  return typeof detail === 'string' && RELAY_ERROR_DETAIL.test(detail) ? detail : null;
 }
 
 export type RelayErrorCode =

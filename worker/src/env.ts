@@ -8,6 +8,8 @@ export interface CounterStore {
 export interface Env {
   ALLOWED_ORIGINS: string;
   GEMINI_MODEL: string;
+  /** GEMINI_MODEL が混雑（503）などで使えないときに最後に試すモデル（任意） */
+  GEMINI_FALLBACK_MODEL?: string;
   DAILY_LIMIT_ADVICE: string;
   DAILY_LIMIT_EXTRACT: string;
   /** `wrangler secret put GEMINI_API_KEY` で登録する。ログ・応答には絶対に出さない */

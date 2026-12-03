@@ -15,8 +15,10 @@ export class ExtractionError extends UserFacingError {
   constructor(
     readonly reason: ExtractionFailure,
     options?: { cause?: unknown },
+    /** 原因の短い印（gemini_404・timeout など）。原因を調べられるよう、失敗の文の後ろに出す */
+    readonly detail: string | null = null,
   ) {
-    super(EXTRACTION_MESSAGES[reason], options);
+    super(detail !== null && (reason === 'unavailable' || reason === 'invalid') ? `${EXTRACTION_MESSAGES[reason]}（原因: ${detail}）` : EXTRACTION_MESSAGES[reason], options);
   }
 }
 
