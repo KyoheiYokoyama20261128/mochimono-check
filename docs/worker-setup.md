@@ -40,7 +40,7 @@ PC が無くても、GitHub と連携した自動デプロイ（Workers Builds�
 | 名前 | 内容 | 例 |
 |---|---|---|
 | `ALLOWED_ORIGINS` | アプリのオリジン（カンマ区切り・完全一致。パスは付けない） | `https://<ユーザー名>.github.io` |
-| `GEMINI_FALLBACK_MODEL` | `GEMINI_MODEL` が混雑（503）などで2回続けて失敗したときに、最後に試すモデル（任意） | `gemini-flash-lite-latest` |
+| `GEMINI_FALLBACK_MODEL` | 予備の軽いモデル（任意）。読み取りは `GEMINI_MODEL` が混雑（503）などで2回続けて失敗したとき、アドバイスは `GEMINI_MODEL` が 10秒で答えないか失敗したときに使う | `gemini-flash-lite-latest` |
 | `GEMINI_MODEL` | 使うモデル（無料枠で使えるものは変わるので、ここで替える。特定の版は提供終了で 404 になるので、最新の Flash を指す別名を使う） | `gemini-flash-latest` |
 | `DAILY_LIMIT_ADVICE` | アドバイスの1日の上限（日本時間で数える） | `50` |
 | `DAILY_LIMIT_EXTRACT` | 読み取りの1日の上限 | `30` |
@@ -71,8 +71,8 @@ npx wrangler deploy
 - 読み取りが失敗したときは、画面の文の後ろに「（原因: gemini_404）」のような印が出ます。印の意味は下のログと同じです（`network`・`timeout` はアプリから中継サーバーまでの通信エラー・時間切れ）。
 - 読み取りやアドバイスが「失敗しました」になるときは、ログの次の行で原因の種類が分かります（Gemini のエラー本文は出しません）。
   - `{"endpoint":"extract","upstreamStatus":404,"reason":"http",...}`: Gemini が HTTP エラー。400・403 は API キーの誤り、404 は `GEMINI_MODEL` のモデル名が使えない（提供終了など。Google AI Studio で使えるモデル名を確かめて `wrangler.toml` を直す）、429 は Gemini の無料枠の上限
-  - `upstreamStatus` が 503: Gemini が混雑している（一時的）。中継サーバーは 1秒・2秒待って自動でやり直し、3回目は `GEMINI_FALLBACK_MODEL` で試す（やり直したときは `"retry":1` の行が出る）
-  - `"reason":"timeout"`: Gemini が時間内（読み取り 85秒・アドバイス 20秒）に答えなかった
+  - `upstreamStatus` が 503: Gemini が混雑している（一時的）。読み取りは 1秒・2秒待って自動でやり直し、3回目は `GEMINI_FALLBACK_MODEL` で試す。アドバイスは待たずに `GEMINI_FALLBACK_MODEL` で試す（やり直したときは `"retry":1` の行が出る）
+  - `"reason":"timeout"`: Gemini が時間内（読み取り 85秒・アドバイス 20秒）に答えなかった。アドバイスでは、1回目が 10秒で答えないと `"retry":1,"reason":"timeout","nextModel":"fallback"` の行が出て、予備のモデルで試す
   - `"reason":"no_text","finishReason":"MAX_TOKENS"`: 応答が長すぎて途中で切れた
   - `{"endpoint":"extract","relayError":"internal"}`: API キー（`GEMINI_API_KEY`）が登録されていない
 

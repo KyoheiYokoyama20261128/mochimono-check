@@ -177,6 +177,55 @@ describe('POST /v1/advice', () => {
     await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
     expect(logs).toEqual([JSON.stringify({ endpoint: 'advice', method: 'POST', status: 200 })]);
   });
+
+  describe('1回目が遅い・混雑のときは軽いモデルでやり直す', () => {
+    const ok = () => geminiResponse({ sections: { note: '上履きを持ち帰る日です' }, relatedEntries: [0] });
+    const modelsOf = (fetch: ReturnType<typeof setup>['fetch']) =>
+      (fetch.mock.calls as unknown as [string][]).map(([url]) => url.split('/models/')[1]?.split(':')[0]);
+
+    it('10秒で答えが無ければ打ち切り、すぐ予備のモデルに頼む', async () => {
+      vi.useFakeTimers({ now: NOW });
+      try {
+        const { deps, logs, sleeps } = setup();
+        const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+        const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+          if (fetch.mock.calls.length === 1) {
+            // 1回目は打ち切られるまで答えない
+            return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+          }
+          return ok();
+        });
+        const pending = handle(request('/v1/advice', { body: adviceBody() }), env, { ...deps, fetch });
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        const res = await pending;
+        expect(res.status).toBe(200);
+        expect(modelsOf(fetch as never)).toEqual(['gemini-flash-latest', 'gemini-flash-lite-latest']);
+        expect(sleeps).toEqual([]);
+        expect(logs[0]).toBe(
+          JSON.stringify({ endpoint: 'advice', retry: 1, upstreamStatus: null, reason: 'timeout', finishReason: null, nextModel: 'fallback' }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('混雑（503）なら待たずに予備のモデルへ。予備もだめなら 502（3回目は無い）', async () => {
+      const { deps, fetch, sleeps } = setup([new Response('{}', { status: 503 }), new Response('{}', { status: 503 })]);
+      const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+      const res = await handle(request('/v1/advice', { body: adviceBody() }), env, deps);
+      expect(res.status).toBe(502);
+      expect(modelsOf(fetch)).toEqual(['gemini-flash-latest', 'gemini-flash-lite-latest']);
+      expect(sleeps).toEqual([]);
+    });
+
+    it('予備のモデルの設定が無ければ同じモデルでやり直す', async () => {
+      const { env, deps, fetch } = setup([new Response('{}', { status: 503 }), ok()]);
+      expect((await handle(request('/v1/advice', { body: adviceBody() }), env, deps)).status).toBe(200);
+      expect(modelsOf(fetch)).toEqual(['gemini-flash-latest', 'gemini-flash-latest']);
+    });
+  });
 });
 
 describe('POST /v1/extract', () => {
