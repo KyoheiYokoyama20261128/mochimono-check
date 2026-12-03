@@ -1,6 +1,7 @@
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
+import type { SkyPreferenceStore } from './application/SkyPreference';
 import { ChecklistService } from './application/ChecklistService';
 import type { ConnectionStatusSource } from './application/ConnectionStatus';
 import type { Membership } from './application/household/HouseholdGateway';
@@ -30,6 +31,7 @@ import {
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
+import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
 import { browserAudioEnvironment, WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
@@ -46,8 +48,10 @@ export interface Services {
   backupFiles: BackupFileGateway;
   /** 効果音（design.md 4.6）。両モードで同じ。設定は端末ごと */
   sound: SoundServices;
-  /** 「視差効果を減らす設定でも電車を走らせる」（端末ごと。design-advice.md 5.3） */
+  /** 電車パレードの表示・視差効果を減らす設定でも走らせるか（端末ごと。design-advice.md 5.3） */
   parade: ParadeMotionPreferenceStore;
+  /** 空模様の表示・視差効果を減らす設定でも動かすか（端末ごと。design-advice.md 5.3a） */
+  sky: SkyPreferenceStore;
   /** 明日のアドバイス（design-advice.md 1.5）。ローカルモードは localStorage、共有モードは世帯ごと */
   advice: AdviceServices;
   /** 共有モードのときだけ。UI はこの有無で共有モードの表示（誰が・世帯・ログアウトなど）を出し分ける */
@@ -125,6 +129,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
     parade: new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage()),
+    sky: new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage()),
     advice: createLocalAdviceServices(options, clock, ids),
   };
 }

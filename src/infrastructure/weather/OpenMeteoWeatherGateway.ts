@@ -30,6 +30,8 @@ export function openMeteoUrl(location: GeoPoint, date: LocalDate, timezone: stri
     daily:
       'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max',
     hourly: 'temperature_2m,precipitation,weather_code',
+    // 既定は km/h。ルール（4章）も空模様も m/s で考える（Q-A33）
+    wind_speed_unit: 'ms',
     start_date: date.toString(),
     end_date: date.toString(),
   });

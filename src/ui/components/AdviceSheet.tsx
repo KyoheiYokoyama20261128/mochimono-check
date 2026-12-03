@@ -5,6 +5,7 @@ import { useAdvice } from '../hooks/useAdvice';
 import { useServices } from '../ServiceContext';
 import { AdvicePanel } from './AdvicePanel';
 import { Modal } from './Modal';
+import { WeatherSky } from './WeatherSky';
 
 interface Props {
   open: boolean;
@@ -12,13 +13,15 @@ interface Props {
   checklist: AdviceChecklistRef;
   /** シートの上部に出すもの（電車パレード） */
   header?: ReactNode;
+  /** アドバイスの上に空模様を出すか（端末ごとの設定。design-advice.md 5.3a） */
+  showSky?: boolean;
 }
 
 /**
  * 準備OKになったときに開くシート（design-advice.md 5.2）。<dialog> の下から出るシート。
  * チェック画面には領域を足さないので、持ち物の行は動かない
  */
-export function AdviceSheet({ open, onClose, checklist, header }: Props) {
+export function AdviceSheet({ open, onClose, checklist, header, showSky = false }: Props) {
   const titleId = useId();
   const { advice } = useServices();
   const state = useAdvice(checklist, open);
@@ -26,6 +29,14 @@ export function AdviceSheet({ open, onClose, checklist, header }: Props) {
   const target =
     state.status === 'done' && state.result.status !== 'disabled' ? state.result : advice.advice.target();
   const dayOff = state.status === 'done' && state.result.status === 'ready' && state.result.advice.basis.isDayOff;
+  // 空模様はアドバイスの元になった天気で描く。作っている間は場所だけ取り、天気が無ければ出さない
+  const sky = !showSky
+    ? null
+    : state.status === 'loading'
+      ? <WeatherSky weather={null} />
+      : state.status === 'done' && state.result.status === 'ready'
+        ? <WeatherSky weather={state.result.advice.basis.weather} />
+        : null;
 
   return (
     <Modal open={open} onClose={onClose} variant="sheet" labelledBy={titleId}>
@@ -35,6 +46,7 @@ export function AdviceSheet({ open, onClose, checklist, header }: Props) {
           ×
         </button>
         {header}
+        {sky}
         <h2 id={titleId} className="advice-sheet__title">
           {adviceHeading(target.date, target.dayLabel)}
           {dayOff && <span className="advice-sheet__badge">お休みの日</span>}

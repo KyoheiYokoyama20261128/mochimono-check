@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ParadeMotionPreferenceStore } from '../../application/ParadeMotionPreference';
+import type { SkyPreferenceStore } from '../../application/SkyPreference';
 import type { SoundServices } from '../../composition';
 import { Link, useNavigate } from 'react-router';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -14,7 +15,7 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
 /** S5 アプリ設定（バックアップの書き出し・復元。共有モードでは世帯・共有に移す・アカウントも） */
 export function AppSettingsPage() {
-  const { backupService, backupFiles, shared, sound, parade } = useServices();
+  const { backupService, backupFiles, shared, sound, parade, sky } = useServices();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -84,6 +85,8 @@ export function AppSettingsPage() {
         <SoundSection sound={sound} />
 
         <ParadeSection parade={parade} />
+
+        <SkySection sky={sky} />
 
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
@@ -197,6 +200,58 @@ function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
       <p className="card__text">
         iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。どちらもこの端末だけの設定です。
       </p>
+    </section>
+  );
+}
+
+/**
+ * 「空模様」: アドバイスの上に出すか、視差効果を減らす設定でも動かすか（Q-A32）。
+ * どちらも端末ごと・既定オン（design-advice.md 5.3a）。表示しないときは動かす設定を操作できない
+ */
+function SkySection({ sky }: { sky: SkyPreferenceStore }) {
+  const [visible, setVisible] = useState(() => sky.isVisible());
+  const [move, setMove] = useState(() => sky.alwaysMove());
+  const visibleId = useId();
+  const moveId = useId();
+
+  const changeVisible = (next: boolean) => {
+    sky.setVisible(next);
+    setVisible(next);
+  };
+  const changeMove = (next: boolean) => {
+    sky.setAlwaysMove(next);
+    setMove(next);
+  };
+
+  return (
+    <section className="card" aria-labelledby="sky-title">
+      <h2 id="sky-title" className="card__title">
+        空模様
+      </h2>
+      <label className="switch-row" htmlFor={visibleId}>
+        <span className="switch-row__label">アドバイスの上に空模様を表示する</span>
+        <input
+          id={visibleId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={visible}
+          onChange={(e) => changeVisible(e.currentTarget.checked)}
+        />
+      </label>
+      <label className="switch-row" htmlFor={moveId}>
+        <span className="switch-row__label">視差効果を減らす設定でも空を動かす</span>
+        <input
+          id={moveId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={move}
+          disabled={!visible}
+          onChange={(e) => changeMove(e.currentTarget.checked)}
+        />
+      </label>
+      <p className="card__text">天気予報に合わせた空と、風の強さ（吹き流し・雲の速さ）を動く絵で表示します。どちらもこの端末だけの設定です。</p>
     </section>
   );
 }

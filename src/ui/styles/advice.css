@@ -477,3 +477,321 @@
     animation-play-state: paused !important;
   }
 }
+
+/* ---- 空模様（design-advice.md 5.3a、Q-A32） ---- */
+/* 絵なので色はモードに関係なく固定。動きは --d（長さ）・--delay（ずらし）で渡す（視差効果を減らす設定の !important を上書きするため） */
+.sky {
+  position: relative;
+  height: 96px;
+  margin: 0 calc(-1 * var(--space-4));
+  overflow: hidden;
+  container-type: inline-size;
+  background: linear-gradient(#7cc4f5, #d6efff);
+}
+
+.sky--placeholder {
+  background: linear-gradient(#cfe3f3, #eef6fc);
+}
+
+.sky--cloudy {
+  background: linear-gradient(#a9bfd4, #e3ebf2);
+}
+
+.sky--fog {
+  background: linear-gradient(#c3ccd4, #eef1f4);
+}
+
+.sky--drizzle {
+  background: linear-gradient(#90a4b8, #d5dee7);
+}
+
+.sky--rain {
+  background: linear-gradient(#6f8396, #b9c6d2);
+}
+
+.sky--snow {
+  background: linear-gradient(#b8c6d6, #f1f5f9);
+}
+
+.sky--thunder {
+  background: linear-gradient(#46505f, #8d99a8);
+}
+
+.sky > * {
+  position: absolute;
+}
+
+/* 太陽：光の輪がゆっくり回る */
+.sky__sun {
+  top: 14px;
+  left: 22%;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ffd23f;
+  box-shadow: 0 0 18px 6px rgb(255 214 70 / 0.55);
+}
+
+.sky__sun::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 210 60 / 0.75) 0 10deg, transparent 10deg 30deg);
+  mask: radial-gradient(circle, transparent 26px, #000 27px);
+  --d: 24s;
+  animation: sky-spin var(--d) linear infinite;
+}
+
+/* 雲：右から左へ流れる。風が強いほど速い */
+.sky__cloud {
+  left: 0;
+  width: 72px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  transform: translateX(calc(var(--at) * 100cqw)) scale(var(--scale));
+  animation: sky-drift var(--d) linear var(--delay) infinite;
+}
+
+.sky__cloud::before,
+.sky__cloud::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.sky__cloud::before {
+  left: 12px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+}
+
+.sky__cloud::after {
+  left: 32px;
+  bottom: 6px;
+  width: 24px;
+  height: 24px;
+}
+
+.sky--cloudy .sky__cloud,
+.sky--snow .sky__cloud {
+  background: #f4f7fa;
+}
+
+.sky--drizzle .sky__cloud {
+  background: #dfe5eb;
+}
+
+.sky--rain .sky__cloud {
+  background: #c5ced8;
+}
+
+.sky--thunder .sky__cloud {
+  background: #9aa4b1;
+}
+
+/* 雨つぶ・雪：風の強さで斜めに落ちる */
+.sky__drop {
+  top: 0;
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.85);
+  transform: translate(0, var(--y)) rotate(var(--tilt));
+  animation: sky-fall var(--d) linear var(--delay) infinite;
+}
+
+.sky__flake {
+  top: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.15);
+  transform: translate(0, var(--y));
+  animation: sky-snow var(--d) linear var(--delay) infinite;
+}
+
+/* 雷：ときどき光る */
+.sky__flash {
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  --d: 5s;
+  animation: sky-flash var(--d) linear infinite;
+}
+
+.sky__bolt {
+  top: 18px;
+  left: 40%;
+  width: 22px;
+  height: 46px;
+  background: #ffe14d;
+  clip-path: polygon(45% 0, 100% 0, 62% 42%, 90% 42%, 25% 100%, 42% 55%, 10% 55%);
+  opacity: 0;
+  --d: 5s;
+  animation: sky-flash var(--d) linear infinite;
+}
+
+/* 霧：もやがゆっくり流れる */
+.sky__haze {
+  left: -40%;
+  width: 180%;
+  height: 16px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.65);
+  filter: blur(4px);
+  animation: sky-sway var(--d) ease-in-out var(--delay) infinite alternate;
+}
+
+/* 風の筋：白い弧が横切る（そよ風以上） */
+.sky__gust {
+  left: 0;
+  width: 64px;
+  height: 14px;
+  border-top: 2px solid rgb(255 255 255 / 0.9);
+  border-radius: 50%;
+  opacity: 0;
+  transform: translateX(-80px);
+  animation: sky-gust var(--d) ease-in var(--delay) infinite;
+}
+
+/* 吹き流し：風が強いほど水平に近づき、速くはためく */
+.sky__pole {
+  right: 18px;
+  bottom: 0;
+  width: 3px;
+  height: 70px;
+  border-radius: 2px;
+  background: #6b6f76;
+}
+
+.sky__sock {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  width: 44px;
+  height: 14px;
+  transform-origin: right center;
+  background: repeating-linear-gradient(to left, #e8453c 0 11px, #ffffff 11px 22px);
+  clip-path: polygon(0 30%, 100% 0, 100% 100%, 0 70%);
+  transform: rotate(var(--sock-angle));
+  animation: sky-flutter var(--d) ease-in-out infinite alternate;
+}
+
+.sky__label {
+  left: var(--space-3);
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.85);
+  color: #2a3440;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+@keyframes sky-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sky-drift {
+  from {
+    transform: translateX(calc(100cqw + 24px)) scale(var(--scale));
+  }
+  to {
+    transform: translateX(-120px) scale(var(--scale));
+  }
+}
+
+@keyframes sky-fall {
+  from {
+    transform: translate(0, -16px) rotate(var(--tilt));
+  }
+  to {
+    transform: translate(var(--drift), 104px) rotate(var(--tilt));
+  }
+}
+
+@keyframes sky-snow {
+  0% {
+    transform: translate(0, -8px);
+  }
+  50% {
+    transform: translate(calc(var(--drift) * 0.5 + 6px), 46px);
+  }
+  100% {
+    transform: translate(calc(var(--drift) * 1.5), 102px);
+  }
+}
+
+@keyframes sky-flash {
+  0%,
+  88%,
+  91%,
+  94%,
+  100% {
+    opacity: 0;
+  }
+  89%,
+  93% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes sky-sway {
+  to {
+    transform: translateX(14%);
+  }
+}
+
+@keyframes sky-gust {
+  0% {
+    opacity: 0;
+    transform: translateX(calc(100cqw + 20px));
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-80px);
+  }
+}
+
+@keyframes sky-flutter {
+  from {
+    transform: rotate(calc(var(--sock-angle) - 5deg)) scaleY(0.9);
+  }
+  to {
+    transform: rotate(calc(var(--sock-angle) + 5deg)) scaleY(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 止めて表示する（雲・雨は流れの途中の位置、吹き流しは風の強さの角度のまま） */
+  .sky--still *,
+  .sky--still *::before {
+    animation: none !important;
+  }
+
+  /* 雷は止めると光りっぱなしにならないよう、稲妻だけ見せる */
+  .sky--still .sky__bolt {
+    opacity: 1;
+  }
+
+  /* 端末ごとの設定で「それでも空を動かす」とき（Q-A32）。base.css の全体の !important を空模様だけ上書きする */
+  .sky--forced *,
+  .sky--forced *::before {
+    animation-duration: var(--d) !important;
+    animation-iteration-count: infinite !important;
+  }
+}

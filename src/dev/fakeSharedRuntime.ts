@@ -9,6 +9,7 @@
  * - window.__fakeShared: パートナーの操作をまねる（addPartner / partnerToggle / partnerReset / partnerDeleteList）
  */
 import { LocalParadeMotionPreferenceStore } from '../infrastructure/motion/LocalParadeMotionPreferenceStore';
+import { LocalSkyPreferenceStore } from '../infrastructure/motion/LocalSkyPreferenceStore';
 import { AuthService } from '../application/auth/AuthService';
 import { BackupService } from '../application/BackupService';
 import { ChecklistService } from '../application/ChecklistService';
@@ -182,6 +183,7 @@ export function createFakeAppRuntime(): AppRuntime {
   const backupFiles = new BrowserBackupFileGateway();
   const sound = createSoundServices(window.localStorage);
   const parade = new LocalParadeMotionPreferenceStore(window.localStorage);
+  const sky = new LocalSkyPreferenceStore(window.localStorage);
 
   const myHousehold = (): HouseholdId => {
     const id = householdGateway.householdId();
@@ -266,6 +268,7 @@ export function createFakeAppRuntime(): AppRuntime {
           backupFiles,
           sound,
           parade,
+          sky,
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
             settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),
