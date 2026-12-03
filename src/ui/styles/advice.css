@@ -22,6 +22,15 @@
   font-size: 16px;
 }
 
+/*
+ * 押している間も縦の真ん中のずらし（translateY）を残す。
+ * .button:active の scale だけになると、押した瞬間にボタンが半分の高さ下にずれて指から外れ、
+ * iPhone ではタップが取り消されて2回押さないと開かなかった
+ */
+.ready-banner__action:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.98);
+}
+
 /* シート: 最大で画面の 85% の高さ。中はスクロール */
 .modal--sheet .modal__body:has(.advice-sheet) {
   max-height: 85dvh;
