@@ -53,7 +53,15 @@ describe('SupabaseAdviceRowMapper', () => {
     const at = new Date('2026-12-01T10:00:00.000Z');
     const s = AdviceSettings.defaults()
       .update(
-        { audienceKeywords: ['さくら'], adviceTarget: 'selected', adviceChecklistIds: ['a'], noDayOffChecklistIds: ['b'], useAi: false },
+        {
+          audienceKeywords: ['さくら'],
+          adviceTarget: 'selected',
+          adviceChecklistIds: ['a'],
+          noDayOffChecklistIds: ['b'],
+          useAi: false,
+          showParade: false,
+          showSky: false,
+        },
         'member-1',
         at,
       )
@@ -62,6 +70,8 @@ describe('SupabaseAdviceRowMapper', () => {
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
     expect(payload.keyword_exclusions).toEqual([{ word: 'さくら', checklist_ids: ['swim'] }]);
     expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
+    expect(payload.show_parade).toBe(false);
+    expect(payload.show_sky).toBe(false);
     const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
   });
@@ -77,6 +87,9 @@ describe('SupabaseAdviceRowMapper', () => {
       updated_at: '2026-12-01T10:00:00+00:00',
     };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).usesSource('x', 'y')).toBe(true);
+    // show_parade / show_sky（20261204001100）の前の行は出す
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).showParade).toBe(true);
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).showSky).toBe(true);
   });
 });
 

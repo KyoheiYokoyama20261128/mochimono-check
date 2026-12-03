@@ -29,6 +29,10 @@ export interface AdviceSettingsSnapshot {
   keywordExclusions: KeywordExclusion[];
   sourceExclusions: SourceExclusion[];
   useAi: boolean;
+  /** 準備OKのシートに電車パレードを出すか（世帯で共有。既定はオン。Q-A37） */
+  showParade: boolean;
+  /** 準備OKのシートに空模様を出すか（世帯で共有。既定はオン。Q-A37） */
+  showSky: boolean;
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -94,15 +98,17 @@ export class AdviceSettings {
     private readonly keywordExclusionMap: ExclusionMap,
     private readonly sourceExclusionMap: ExclusionMap,
     readonly useAi: boolean,
+    readonly showParade: boolean,
+    readonly showSky: boolean,
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
     Object.freeze(this);
   }
 
-  /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う） */
+  /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す） */
   static defaults(): AdviceSettings {
-    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, null, null);
+    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, null, null);
   }
 
   static restore(s: AdviceSettingsSnapshot): AdviceSettings {
@@ -121,6 +127,9 @@ export class AdviceSettings {
       keywordExclusionsOf(s.keywordExclusions, audience),
       sourceExclusionsOf(s.sourceExclusions),
       s.useAi === true,
+      // 足す前に保存した設定（値が無い）は出す
+      s.showParade !== false,
+      s.showSky !== false,
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -161,7 +170,15 @@ export class AdviceSettings {
     changes: Partial<
       Pick<
         AdviceSettingsSnapshot,
-        'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'keywordExclusions' | 'sourceExclusions' | 'useAi'
+        | 'audienceKeywords'
+        | 'adviceTarget'
+        | 'adviceChecklistIds'
+        | 'noDayOffChecklistIds'
+        | 'keywordExclusions'
+        | 'sourceExclusions'
+        | 'useAi'
+        | 'showParade'
+        | 'showSky'
       >
     >,
     actor: MemberId | null,
@@ -214,6 +231,8 @@ export class AdviceSettings {
       keywordExclusions: [...this.keywordExclusionMap].map(([word, v]) => ({ word, checklistIds: [...v] })),
       sourceExclusions: [...this.sourceExclusionMap].map(([sourceId, v]) => ({ sourceId, checklistIds: [...v] })),
       useAi: this.useAi,
+      showParade: this.showParade,
+      showSky: this.showSky,
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

@@ -79,6 +79,8 @@ export const SupabaseAdviceRowMapper = {
       keyword_exclusions: snap.keywordExclusions.map((x) => ({ word: x.word, checklist_ids: x.checklistIds })),
       source_exclusions: snap.sourceExclusions.map((x) => ({ source_id: x.sourceId, checklist_ids: x.checklistIds })),
       use_ai: s.useAi,
+      show_parade: s.showParade,
+      show_sky: s.showSky,
     };
   },
 
@@ -98,6 +100,9 @@ export const SupabaseAdviceRowMapper = {
           ids: 'checklist_ids',
         }),
         useAi: o.use_ai,
+        // 列を足す前の Supabase（20261204001100 の前）でも読めるように、無ければ出す
+        showParade: o.show_parade !== false,
+        showSky: o.show_sky !== false,
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),
       });
