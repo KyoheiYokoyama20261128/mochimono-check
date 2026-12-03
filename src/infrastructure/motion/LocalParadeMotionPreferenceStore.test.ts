@@ -12,9 +12,9 @@ class MemoryStorage {
 }
 
 describe('LocalParadeMotionPreferenceStore', () => {
-  it('既定はオフ（視差効果を減らす設定なら止める）', () => {
-    expect(new LocalParadeMotionPreferenceStore(new MemoryStorage()).alwaysRun()).toBe(false);
-    expect(new LocalParadeMotionPreferenceStore(null).alwaysRun()).toBe(false);
+  it('既定はオン（視差効果を減らす設定でも走らせる）', () => {
+    expect(new LocalParadeMotionPreferenceStore(new MemoryStorage()).alwaysRun()).toBe(true);
+    expect(new LocalParadeMotionPreferenceStore(null).alwaysRun()).toBe(true);
   });
 
   it('保存 → 読み込みで同じになる', () => {
@@ -26,19 +26,19 @@ describe('LocalParadeMotionPreferenceStore', () => {
     expect(new LocalParadeMotionPreferenceStore(storage).alwaysRun()).toBe(false);
   });
 
-  it('"true" 以外の値・読めないときはオフ', () => {
+  it('"false" 以外の値・読めないときはオン', () => {
     const storage = new MemoryStorage();
     storage.setItem(PARADE_ALWAYS_RUN_KEY, 'yes');
-    expect(new LocalParadeMotionPreferenceStore(storage).alwaysRun()).toBe(false);
+    expect(new LocalParadeMotionPreferenceStore(storage).alwaysRun()).toBe(true);
     const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => undefined };
-    expect(new LocalParadeMotionPreferenceStore(broken).alwaysRun()).toBe(false);
+    expect(new LocalParadeMotionPreferenceStore(broken).alwaysRun()).toBe(true);
   });
 
   it('書けなくても警告だけで、この起動の間は選んだ値を使う', () => {
     const warn = vi.fn();
     const store = new LocalParadeMotionPreferenceStore({ getItem: () => null, setItem: () => { throw new Error('full'); } }, { warn });
-    store.setAlwaysRun(true);
-    expect(store.alwaysRun()).toBe(true);
+    store.setAlwaysRun(false);
+    expect(store.alwaysRun()).toBe(false);
     expect(warn).toHaveBeenCalledOnce();
   });
 });

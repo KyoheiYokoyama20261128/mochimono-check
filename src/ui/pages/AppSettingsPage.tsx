@@ -147,7 +147,7 @@ export function AppSettingsPage() {
   );
 }
 
-/** 「電車パレード」: 視差効果を減らす設定でも電車を走らせるか（端末ごと・既定オフ。design-advice.md 5.3、Q-A30） */
+/** 「電車パレード」: 視差効果を減らす設定でも電車を走らせるか（端末ごと・既定オン。design-advice.md 5.3、Q-A30） */
 function ParadeSection({ parade }: { parade: ParadeMotionPreferenceStore }) {
   const [on, setOn] = useState(() => parade.alwaysRun());
   const inputId = useId();
