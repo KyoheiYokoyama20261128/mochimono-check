@@ -40,17 +40,20 @@ describe('callGemini', () => {
     expect(generateContentUrl('a/b')).toContain('a%2Fb');
   });
 
-  it.each<[string, () => Promise<Response>]>([
-    ['HTTP エラー', async () => new Response('{"error":{"message":"API key not valid"}}', { status: 400 })],
-    ['JSON でない応答', async () => new Response('oops', { status: 200 })],
-    ['候補なし', async () => new Response('{"candidates":[]}', { status: 200 })],
-    ['途中で切れた', async () => geminiResponse({ a: 1 }, 'MAX_TOKENS')],
-    ['文が JSON でない', async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '晴れです' }] } }] }))],
-    ['通信エラー', async () => Promise.reject(new TypeError('network'))],
-  ])('%s は UpstreamError（Gemini のエラー本文を持たない）', async (_, impl) => {
+  it.each<[string, () => Promise<Response>, object]>([
+    ['HTTP エラー', async () => new Response('{"error":{"message":"API key not valid"}}', { status: 400 }), { upstreamStatus: 400, reason: 'http', finishReason: null }],
+    ['JSON でない応答', async () => new Response('oops', { status: 200 }), { upstreamStatus: 200, reason: 'not_json', finishReason: null }],
+    ['候補なし', async () => new Response('{"candidates":[]}', { status: 200 }), { reason: 'no_text', finishReason: 'NO_CANDIDATES' }],
+    ['ブロックされた', async () => new Response('{"promptFeedback":{"blockReason":"SAFETY"}}', { status: 200 }), { reason: 'no_text', finishReason: 'BLOCKED_SAFETY' }],
+    ['途中で切れた', async () => geminiResponse({ a: 1 }, 'MAX_TOKENS'), { reason: 'no_text', finishReason: 'MAX_TOKENS' }],
+    ['文が JSON でない', async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '晴れです' }] } }] })), { reason: 'text_not_json', finishReason: null }],
+    ['通信エラー', async () => Promise.reject(new TypeError('network')), { upstreamStatus: null, reason: 'network' }],
+  ])('%s は UpstreamError（Gemini のエラー本文を持たず、理由の種類だけ）', async (_, impl, log) => {
     const error = await callGemini(req, impl).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(UpstreamError);
     expect((error as Error).message).toBe('upstream_error');
+    expect((error as UpstreamError).toLog()).toMatchObject(log);
+    expect(JSON.stringify((error as UpstreamError).toLog())).not.toContain('not valid');
   });
 
   it('時間切れで中断する', async () => {
@@ -58,6 +61,8 @@ describe('callGemini', () => {
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
     );
-    await expect(callGemini({ ...req, timeoutMs: 10 }, fetch)).rejects.toBeInstanceOf(UpstreamError);
+    const error = await callGemini({ ...req, timeoutMs: 10 }, fetch).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UpstreamError);
+    expect((error as UpstreamError).reason).toBe('timeout');
   });
 });

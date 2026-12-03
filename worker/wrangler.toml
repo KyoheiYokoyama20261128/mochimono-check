@@ -8,6 +8,10 @@ workers_dev = true
 # ブランチごとの試しの URL は作らない
 preview_urls = false
 
+# ダッシュボードの Observability でログを見られるようにする（ログは端点・ステータス・失敗の種類だけで、中身は出さない）
+[observability]
+enabled = true
+
 [vars]
 # 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
 ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
