@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { skySceneLabel, skySceneOf, windLevel, windLevelLabel } from './skyScene';
+import { skySceneLabel, skySceneOf, skyViewLabel, skyViewOf, windLevel, windLevelLabel } from './skyScene';
 
 const input = (o: Partial<{ weatherCode: number; precipitationSum: number; windSpeedMax: number }> = {}) => ({
   weatherCode: 0,
@@ -57,5 +57,47 @@ describe('skySceneOf', () => {
 
   it('読み上げ名', () => {
     expect(skySceneLabel(skySceneOf(input({ weatherCode: 61, windSpeedMax: 6.4 })))).toBe('空模様：雨、風はやや強い（6m/s）');
+  });
+});
+
+describe('skyViewOf（晴れのち雨など。Q-A35）', () => {
+  const period = (weatherCode: number, precipitation = 0) => ({ weatherCode, precipitation });
+
+  it('朝と夕方で天気の種類が違えば左右に分ける（風は1日の最大風速）', () => {
+    const v = skyViewOf({ ...input({ weatherCode: 63, precipitationSum: 6, windSpeedMax: 4 }), morning: period(1), evening: period(61, 2) });
+    expect(v.split).toBe(true);
+    if (!v.split) return;
+    expect(v.morning.kind).toBe('clear');
+    expect(v.morning.precipitation).toBe('none');
+    expect(v.evening.kind).toBe('rain');
+    expect(v.evening.precipitation).toBe('light');
+    expect(v.morning.wind).toBe('light');
+    expect(v.evening.windSpeed).toBe(4);
+  });
+
+  it('時間帯の降水量が 3mm 以上なら強い降り方', () => {
+    const v = skyViewOf({ ...input({ weatherCode: 63 }), morning: period(0), evening: period(63, 3) });
+    expect(v.split && v.evening.precipitation).toBe('heavy');
+  });
+
+  it('朝と夕方が同じ種類なら1日の天気で1つの空（昼だけ雨の日は雨の空）', () => {
+    const v = skyViewOf({ ...input({ weatherCode: 61, precipitationSum: 2 }), morning: period(0), evening: period(1) });
+    expect(v.split).toBe(false);
+    expect(!v.split && v.scene.kind).toBe('rain');
+  });
+
+  it('コードが違っても同じ種類（晴れ 0 と 1）なら分けない', () => {
+    expect(skyViewOf({ ...input({ weatherCode: 1 }), morning: period(0), evening: period(1) }).split).toBe(false);
+  });
+
+  it('時間帯の天気が無ければ分けない', () => {
+    expect(skyViewOf({ ...input({ weatherCode: 61 }), morning: period(0), evening: null }).split).toBe(false);
+    expect(skyViewOf(input({ weatherCode: 61 })).split).toBe(false);
+  });
+
+  it('読み上げ名', () => {
+    const v = skyViewOf({ ...input({ weatherCode: 63, windSpeedMax: 4.2 }), morning: period(0), evening: period(61) });
+    expect(skyViewLabel(v)).toBe('空模様：朝は晴れ、夕方は雨、風はそよ風（4m/s）');
+    expect(skyViewLabel(skyViewOf(input({ weatherCode: 61, windSpeedMax: 6.4 })))).toBe('空模様：雨、風はやや強い（6m/s）');
   });
 });
