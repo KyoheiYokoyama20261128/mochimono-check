@@ -10,7 +10,7 @@ import {
 import { readJsonBody } from './body';
 import { parseLimit, tryConsume, type Endpoint } from './dailyLimit';
 import type { Env } from './env';
-import { callGemini, UpstreamError, type FetchLike, type GeminiPart } from './gemini';
+import { callGemini, isRetryable, UpstreamError, type FetchLike, type GeminiPart, type GeminiRequest } from './gemini';
 import { allowedOrigin, corsHeaders, preflightHeaders } from './origin';
 import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA, extractSystemInstruction } from './prompts';
 
@@ -18,6 +18,10 @@ import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA,
 export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000 } as const;
 /** 出力の上限（考えた分も含まれるので、欲しい出力より大きめに） */
 export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536 } as const;
+/** やり直しの前に待つ時間（2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
+export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
+/** 残り時間がこれより短ければ、やり直さない */
+const MIN_ATTEMPT_MS = 5_000;
 
 const STATUS: Record<RelayErrorCode, number> = {
   bad_request: 400,
@@ -55,6 +59,41 @@ export interface Deps {
   fetch: FetchLike;
   now: () => Date;
   log: (line: string) => void;
+  /** 待つ（テストでは待たない偽物） */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Gemini を呼ぶ。混雑（503）・一時的な 500・通信エラーなら少し待ってやり直す（最大3回。3回目は GEMINI_FALLBACK_MODEL があればそれ）。
+ * 全体で totalMs を超えない。やり直したことはログに残す（状態番号だけ）
+ */
+async function callGeminiWithRetry(
+  endpoint: Endpoint,
+  req: Omit<GeminiRequest, 'apiKey' | 'model' | 'timeoutMs'>,
+  totalMs: number,
+  env: Env,
+  deps: Deps,
+): Promise<unknown> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const fallback = env.GEMINI_FALLBACK_MODEL?.trim() || env.GEMINI_MODEL;
+  const plan = [
+    { model: env.GEMINI_MODEL, delay: 0 },
+    { model: env.GEMINI_MODEL, delay: GEMINI_RETRY_DELAYS_MS[0] },
+    { model: fallback, delay: GEMINI_RETRY_DELAYS_MS[1] },
+  ];
+  const deadline = Date.now() + totalMs;
+  for (let i = 0; ; i++) {
+    const step = plan[i];
+    if (step === undefined) throw new Error('unreachable');
+    if (step.delay > 0) await sleep(step.delay);
+    try {
+      return await callGemini({ ...req, apiKey: env.GEMINI_API_KEY, model: step.model, timeoutMs: Math.max(1, deadline - Date.now()) }, deps.fetch);
+    } catch (e) {
+      const next = plan[i + 1];
+      if (!(e instanceof UpstreamError) || !isRetryable(e) || next === undefined || deadline - Date.now() - next.delay < MIN_ATTEMPT_MS) throw e;
+      deps.log(JSON.stringify({ endpoint, retry: i + 1, ...e.toLog(), nextModel: next.model === env.GEMINI_MODEL ? 'same' : 'fallback' }));
+    }
+  }
 }
 
 const ROUTES: Record<string, Endpoint> = { '/v1/advice': 'advice', '/v1/extract': 'extract' };
@@ -127,18 +166,18 @@ async function advice(request: Request, env: Env, deps: Deps) {
   if (req === null) throw new RelayError('bad_request');
   assertConfigured(env);
   await consume(env, 'advice', deps);
-  const raw = await callGemini(
+  const raw = await callGeminiWithRetry(
+    'advice',
     {
-      apiKey: env.GEMINI_API_KEY,
-      model: env.GEMINI_MODEL,
       systemInstruction: adviceSystemInstruction(req),
       parts: [{ text: JSON.stringify(req) }],
       responseSchema: adviceResponseSchema(req.template),
       temperature: 0.3,
       maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.advice,
-      timeoutMs: GEMINI_TIMEOUT_MS.advice,
     },
-    deps.fetch,
+    GEMINI_TIMEOUT_MS.advice,
+    env,
+    deps,
   );
   const parsed = parseAdviceResponse(raw, req.template, req.entries.length);
   if (parsed === null) throw new UpstreamError(200, 'bad_shape');
@@ -155,18 +194,18 @@ async function extract(request: Request, env: Env, deps: Deps) {
     ...(req.text !== null ? [{ text: req.text }] : []),
     ...(req.images ?? []).map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } })),
   ];
-  const raw = await callGemini(
+  const raw = await callGeminiWithRetry(
+    'extract',
     {
-      apiKey: env.GEMINI_API_KEY,
-      model: env.GEMINI_MODEL,
       systemInstruction: extractSystemInstruction(req),
       parts,
       responseSchema: EXTRACT_RESPONSE_SCHEMA,
       temperature: 0,
       maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.extract,
-      timeoutMs: GEMINI_TIMEOUT_MS.extract,
     },
-    deps.fetch,
+    GEMINI_TIMEOUT_MS.extract,
+    env,
+    deps,
   );
   const parsed = parseExtractResponse(raw);
   if (parsed === null) throw new UpstreamError(200, 'bad_shape');

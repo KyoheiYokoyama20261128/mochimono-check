@@ -37,8 +37,9 @@ function setup(responses: Array<Response | Error> = []) {
     if (r instanceof Error) throw r;
     return r;
   });
-  const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l) };
-  return { env, deps, fetch, logs, counters: env.COUNTERS as FakeCounterStore };
+  const sleeps: number[] = [];
+  const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l), sleep: async (ms) => void sleeps.push(ms) };
+  return { env, deps, fetch, logs, sleeps, counters: env.COUNTERS as FakeCounterStore };
 }
 
 function request(path: string, init: { method?: string; origin?: string | null; body?: unknown; contentType?: string } = {}) {
@@ -229,6 +230,41 @@ describe('POST /v1/extract', () => {
     const { env, deps } = setup();
     expect((await handle(request('/v1/extract', { body: { ...textBody, text: null } }), env, deps)).status).toBe(400);
     expect((await handle(request('/v1/extract', { body: textBody, contentType: 'text/plain' }), env, deps)).status).toBe(400);
+  });
+
+  it('Gemini が混雑（503）なら少し待ってやり直す', async () => {
+    const extracted = { title: '園だより', entries: [], notes: null };
+    const { env, deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), geminiResponse(extracted)]);
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([1_000]);
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', retry: 1, upstreamStatus: 503, reason: 'http', finishReason: null, nextModel: 'same' }));
+  });
+
+  it('2回続けて混雑なら、3回目は予備のモデルで試す。それでもだめなら 502（原因の印は最後の失敗）', async () => {
+    const { deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), new Response('{}', { status: 503 }), new Response('{}', { status: 500 })]);
+    const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_500');
+    const urls = (fetch.mock.calls as unknown as [string][]).map(([url]) => url);
+    expect(urls.map((u) => u.split('/models/')[1])).toEqual([
+      'gemini-flash-latest:generateContent',
+      'gemini-flash-latest:generateContent',
+      'gemini-flash-lite-latest:generateContent',
+    ]);
+    expect(sleeps).toEqual([1_000, 2_000]);
+    expect(logs[1]).toContain('"nextModel":"fallback"');
+  });
+
+  it('無料枠の上限（429）・キーの誤り（400）はやり直さない', async () => {
+    for (const status of [429, 400]) {
+      const { env, deps, fetch } = setup([new Response('{}', { status })]);
+      const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+      expect(res.status).toBe(502);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('Gemini の応答の形が違えば 502', async () => {

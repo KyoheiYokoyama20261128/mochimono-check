@@ -717,7 +717,7 @@ alter publication supabase_realtime add table public.info_sources, public.househ
 
 ### 3.1 構成
 - `worker/` に独立したプロジェクト（`package.json`、`wrangler.toml`、TypeScript、Vitest）。フロントのビルド・テストとは別に `npm --prefix worker test` で動かす。
-- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。
+- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。Gemini が混雑（503）・一時的な 500・通信エラーのときは 1秒・2秒待ってやり直し、3回目は予備のモデル `GEMINI_FALLBACK_MODEL`（既定 `gemini-flash-lite-latest`）で試す（全体で時間切れの範囲内。429・400 はやり直さない）。
 - **API キーは `wrangler secret put GEMINI_API_KEY` で Workers のシークレットに保存**。リポジトリ・`wrangler.toml`・フロントのコード・GitHub Actions のログには書かない。
 - 1日の回数は **Workers KV**（無料枠）に `count:<YYYY-MM-DD(JST)>:<endpoint>` で保存（有効期限 2日）。
 

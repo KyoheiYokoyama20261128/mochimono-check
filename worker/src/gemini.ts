@@ -72,6 +72,11 @@ export function thinkingConfigFor(model: string): { thinkingConfig?: Record<stri
   return { thinkingConfig: { thinkingLevel: 'low' } };
 }
 
+/** やり直せば通るかもしれない失敗（Gemini の混雑 503・一時的な 500・通信エラー）。429（無料枠の上限）はやり直さない */
+export function isRetryable(e: UpstreamError): boolean {
+  return (e.reason === 'http' && (e.status === 500 || e.status === 503)) || e.reason === 'network';
+}
+
 /** Gemini を呼び、応答の JSON を返す。失敗はすべて UpstreamError */
 export async function callGemini(req: GeminiRequest, fetchImpl: FetchLike): Promise<unknown> {
   const controller = new AbortController();
