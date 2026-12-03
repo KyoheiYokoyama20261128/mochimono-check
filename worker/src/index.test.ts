@@ -232,7 +232,10 @@ describe('POST /v1/extract', () => {
   });
 
   it('Gemini の応答の形が違えば 502', async () => {
-    const { env, deps } = setup([geminiResponse({ title: 'x' })]);
-    expect((await handle(request('/v1/extract', { body: textBody }), env, deps)).status).toBe(502);
+    const { env, deps, logs } = setup([geminiResponse({ title: 'x' })]);
+    const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_bad_shape');
+    expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', upstreamStatus: 200, reason: 'bad_shape', finishReason: null }));
   });
 });

@@ -141,7 +141,7 @@ async function advice(request: Request, env: Env, deps: Deps) {
     deps.fetch,
   );
   const parsed = parseAdviceResponse(raw, req.template, req.entries.length);
-  if (parsed === null) throw new UpstreamError(200);
+  if (parsed === null) throw new UpstreamError(200, 'bad_shape');
   return parsed;
 }
 
@@ -169,7 +169,7 @@ async function extract(request: Request, env: Env, deps: Deps) {
     deps.fetch,
   );
   const parsed = parseExtractResponse(raw);
-  if (parsed === null) throw new UpstreamError(200);
+  if (parsed === null) throw new UpstreamError(200, 'bad_shape');
   return { ...parsed, title: parsed.title.trim().length > 0 ? parsed.title.trim() : req.title };
 }
 
