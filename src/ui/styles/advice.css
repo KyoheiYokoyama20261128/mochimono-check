@@ -372,6 +372,8 @@
   background: transparent;
   cursor: pointer;
   animation-name: parade-run;
+  animation-duration: var(--run-duration);
+  animation-delay: var(--run-delay);
   animation-iteration-count: 1;
   animation-timing-function: linear;
   animation-fill-mode: backwards;
@@ -450,5 +452,19 @@
 @media (prefers-reduced-motion: reduce) {
   .vehicle {
     animation: none;
+  }
+
+  /* 端末ごとの設定で「それでも電車を走らせる」とき（Q-A30）。base.css の全体の !important も電車だけ上書きする */
+  .parade--forced .vehicle {
+    animation-name: parade-run !important;
+    animation-duration: var(--run-duration) !important;
+    animation-delay: var(--run-delay) !important;
+    animation-iteration-count: 1 !important;
+    animation-timing-function: linear !important;
+    animation-fill-mode: backwards !important;
+  }
+
+  .parade--forced .vehicle--paused {
+    animation-play-state: paused !important;
   }
 }

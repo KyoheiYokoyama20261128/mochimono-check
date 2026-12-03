@@ -8,6 +8,7 @@
  * - オフライン: ブラウザの offline（DevTools・Playwright の setOffline）で全部の通信が失敗する
  * - window.__fakeShared: パートナーの操作をまねる（addPartner / partnerToggle / partnerReset / partnerDeleteList）
  */
+import { LocalParadeMotionPreferenceStore } from '../infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { AuthService } from '../application/auth/AuthService';
 import { BackupService } from '../application/BackupService';
 import { ChecklistService } from '../application/ChecklistService';
@@ -180,6 +181,7 @@ export function createFakeAppRuntime(): AppRuntime {
   const lifecycle = new BrowserLifecycle();
   const backupFiles = new BrowserBackupFileGateway();
   const sound = createSoundServices(window.localStorage);
+  const parade = new LocalParadeMotionPreferenceStore(window.localStorage);
 
   const myHousehold = (): HouseholdId => {
     const id = householdGateway.householdId();
@@ -263,6 +265,7 @@ export function createFakeAppRuntime(): AppRuntime {
           clock,
           backupFiles,
           sound,
+          parade,
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
             settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),

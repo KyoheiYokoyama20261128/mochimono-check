@@ -18,10 +18,40 @@ import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA,
 export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000 } as const;
 /** 出力の上限（考えた分も含まれるので、欲しい出力より大きめに） */
 export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536 } as const;
-/** やり直しの前に待つ時間（2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
+/** やり直しの前に待つ時間（読み取りの2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
 export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
+/**
+ * アドバイスの1回目に待つ時間。これを過ぎたら打ち切り、残りの時間でもう一度頼む。
+ * アドバイスは最初から GEMINI_FALLBACK_MODEL（軽いモデル）を使う（通常のモデルが 20秒以内に答えないことがあったため。2026-12-03）
+ */
+export const ADVICE_FIRST_ATTEMPT_MS = 10_000;
 /** 残り時間がこれより短ければ、やり直さない */
 const MIN_ATTEMPT_MS = 5_000;
+
+interface Attempt {
+  model: 'main' | 'fallback';
+  /** この回の前に待つ時間 */
+  delayMs: number;
+  /** この回だけの待ち時間の上限（これで時間切れになったら次の回へ進む） */
+  maxMs?: number;
+}
+
+/**
+ * 呼び方の計画（'fallback' は GEMINI_FALLBACK_MODEL＝軽いモデル。未設定なら GEMINI_MODEL）。
+ * - アドバイス: 最初から軽いモデル。10秒まで待ち、時間切れ・混雑なら、すぐ軽いモデルでもう一度（残りの約10秒）
+ * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。3回目は軽いモデル（時間切れはやり直さない。85秒まるごと待つ）
+ */
+const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
+  advice: [
+    { model: 'fallback', delayMs: 0, maxMs: ADVICE_FIRST_ATTEMPT_MS },
+    { model: 'fallback', delayMs: 0 },
+  ],
+  extract: [
+    { model: 'main', delayMs: 0 },
+    { model: 'main', delayMs: GEMINI_RETRY_DELAYS_MS[0] },
+    { model: 'fallback', delayMs: GEMINI_RETRY_DELAYS_MS[1] },
+  ],
+};
 
 const STATUS: Record<RelayErrorCode, number> = {
   bad_request: 400,
@@ -64,7 +94,8 @@ export interface Deps {
 }
 
 /**
- * Gemini を呼ぶ。混雑（503）・一時的な 500・通信エラーなら少し待ってやり直す（最大3回。3回目は GEMINI_FALLBACK_MODEL があればそれ）。
+ * Gemini を ATTEMPTS の計画どおりに呼ぶ。混雑（503）・一時的な 500・通信エラー、
+ * またはその回だけの上限（maxMs）での時間切れなら次の回へ進む。
  * 全体で totalMs を超えない。やり直したことはログに残す（状態番号だけ）
  */
 async function callGeminiWithRetry(
@@ -76,22 +107,27 @@ async function callGeminiWithRetry(
 ): Promise<unknown> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const fallback = env.GEMINI_FALLBACK_MODEL?.trim() || env.GEMINI_MODEL;
-  const plan = [
-    { model: env.GEMINI_MODEL, delay: 0 },
-    { model: env.GEMINI_MODEL, delay: GEMINI_RETRY_DELAYS_MS[0] },
-    { model: fallback, delay: GEMINI_RETRY_DELAYS_MS[1] },
-  ];
+  const modelOf = (a: Attempt) => (a.model === 'main' ? env.GEMINI_MODEL : fallback);
+  const plan = ATTEMPTS[endpoint];
   const deadline = Date.now() + totalMs;
   for (let i = 0; ; i++) {
     const step = plan[i];
     if (step === undefined) throw new Error('unreachable');
-    if (step.delay > 0) await sleep(step.delay);
+    if (step.delayMs > 0) await sleep(step.delayMs);
+    const remaining = Math.max(1, deadline - Date.now());
+    // この回だけの上限が、全体の残りより短いときだけ「この回の打ち切り」になる
+    const capped = step.maxMs !== undefined && step.maxMs < remaining;
     try {
-      return await callGemini({ ...req, apiKey: env.GEMINI_API_KEY, model: step.model, timeoutMs: Math.max(1, deadline - Date.now()) }, deps.fetch);
+      return await callGemini(
+        { ...req, apiKey: env.GEMINI_API_KEY, model: modelOf(step), timeoutMs: capped ? (step.maxMs as number) : remaining },
+        deps.fetch,
+      );
     } catch (e) {
       const next = plan[i + 1];
-      if (!(e instanceof UpstreamError) || !isRetryable(e) || next === undefined || deadline - Date.now() - next.delay < MIN_ATTEMPT_MS) throw e;
-      deps.log(JSON.stringify({ endpoint, retry: i + 1, ...e.toLog(), nextModel: next.model === env.GEMINI_MODEL ? 'same' : 'fallback' }));
+      const retryable = e instanceof UpstreamError && (isRetryable(e) || (capped && e.reason === 'timeout'));
+      if (!retryable || next === undefined || deadline - Date.now() - next.delayMs < MIN_ATTEMPT_MS) throw e;
+      const nextModel = modelOf(next) === modelOf(step) ? 'same' : 'fallback';
+      deps.log(JSON.stringify({ endpoint, retry: i + 1, ...e.toLog(), nextModel }));
     }
   }
 }
