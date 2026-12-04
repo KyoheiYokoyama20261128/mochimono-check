@@ -17,6 +17,7 @@
 - 更新: 2026-11-29 リストの複製（Q11）を実装。`Checklist.duplicate` と既定の名前 `defaultDuplicateName`、`ChecklistService.duplicateChecklist`、リスト設定（S4）の「このリストを複製」と複製シート（D5）。共有モードは既存の `save_checklist`（upsert）で保存でき、DB の変更はなし（5.5・2.2・2.3・4.1・4.2・8.1）
 - 更新: 2026-11-29 効果音を追加。持ち物をチェックしたら「ポン」、そのチェックで準備OKになったら代わりに「ピロリン」。外したとき・リセット・相手の変更では鳴らさない。保存に成功してから鳴らす。アプリの設定（S5）に端末ごとの「効果音」ON/OFF（既定 ON、localStorage）。音声ファイルは使わず Web Audio API で合成（4.6・1章・4.1・8.1・9.12）
 - 更新: 2026-11-29 準備OKの「ピロリン」を合成音から利用者が用意した音声ファイル `public/sounds/junbi-ok.mp3` に変更（「ポン」は合成のまま）。最初の `prime()` で読み込んで decode し、読み込み前・失敗時は従来の合成音で代用。固定の音量 `READY_SAMPLE_GAIN = 0.18`。オフラインでも鳴るよう Service Worker のキャッシュに mp3 を追加（4.6・2章・8.1）
+- 更新: 2026-12-04 画面ロックから戻ると再起動するまで効果音が鳴らなくなる不具合を修正。裏に回ったら AudioContext を閉じ、次のタップで作り直す。`running` でなければ `resume()` せず作り直す（4.6「iPhone の注意」）
 - 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 更新: 2026-12-01 追加機能（園の資料の登録・明日のアドバイス・電車パレード）の設計を別の設計書 `docs/design-advice.md` に作成（本書の内容は変更なし）
 - 更新: 2026-12-01 追加機能の Q-A1 回答により、共有モードで登録情報・アドバイスの設定・アドバイスを Supabase に保存する。テーブル・RLS・RPC は `docs/design-advice.md` 2.6（マイグレーション `20261201000800_advice.sql` / `20261201000900_info_sources.sql` を追加予定）
@@ -518,7 +519,10 @@ export class NewerDataVersionError extends Error {}
 - `Services.sound`（`{ player, preference }`）として `composition.ts` で組み立て、ローカルモード・共有モードの両方で同じものを使う（共有モードでは所属が変わっても作り直さない）。
 
 #### iPhone（iOS Safari・ホーム画面版）の注意
-- AudioContext は**ユーザー操作の中で作る・再開する**必要がある。S2 のタップの処理で、保存を待つ前に**同期的に** `player.prime()`（作成または `resume()`）を呼び、保存に成功したら `play()` する。保存の後（await の後）ではユーザー操作の扱いが切れているため。電話の着信などで `interrupted` / `suspended` になっても、次のタップの `prime()` で再開する。
+- AudioContext は**ユーザー操作の中で作る・再開する**必要がある。S2 のタップの処理で、保存を待つ前に**同期的に** `player.prime()`（作成または `resume()`）を呼び、保存に成功したら `play()` する。保存の後（await の後）ではユーザー操作の扱いが切れているため。画面ロック・電話の着信などで止まった AudioContext は、iPhone では `resume()` で直らない（`interrupted` / `suspended` のまま、または `running` と報告するのに音が出ない）ことがあり、アプリを再起動するまで鳴らなくなっていた（2026-12-04 修正）。そのため:
+  - アプリが裏に回ったら（`visibilitychange` で `hidden`・`pagehide`）AudioContext を `close()` して捨てる。前面に戻って最初のタップの `prime()` で作り直す（タップの中なので iOS でも開始できる）。
+  - `prime()` のときに AudioContext が `running` でなければ、`resume()` に頼らず閉じて作り直す。
+  - decode 済みの準備OKの音声（`AudioBuffer`）は作り直した AudioContext でもそのまま使う。読み込み中に AudioContext が捨てられたときは次の `prime()` で読み込み直す。
 - `navigator.audioSession.type = 'ambient'`（Safari 16.4 以降）があれば、AudioContext を作る前に設定する。ほかのアプリの音楽を止めずに重ねて鳴り、**消音（マナーモード）スイッチ中は鳴らない**。無い環境では何もしない。
 - iPhone の Safari はバイブレーション（`navigator.vibrate`）に対応していないので使わない。
 

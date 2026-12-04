@@ -40,6 +40,7 @@ export interface AudioContextLike {
   readonly currentTime: number;
   readonly destination: unknown;
   resume(): Promise<void>;
+  close(): Promise<void>;
   createOscillator(): OscillatorLike;
   createGain(): GainLike;
   createBufferSource(): BufferSourceLike;
@@ -63,6 +64,11 @@ export interface WebAudioEnvironment {
   audioSession(): AudioSessionLike | undefined;
   /** 音声ファイルを読み込む。失敗したら拒否する */
   fetchArrayBuffer(url: string): Promise<ArrayBuffer>;
+  /**
+   * アプリが裏に回った（画面ロック・ほかのアプリへの切り替え）ときに呼ぶ関数を登録する。
+   * 戻り値は登録の解除。ブラウザ以外の環境では何もしない
+   */
+  onHidden(listener: () => void): () => void;
 }
 
 export interface WebAudioSoundPlayerOptions {
@@ -88,6 +94,18 @@ export function browserAudioEnvironment(): WebAudioEnvironment {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.arrayBuffer();
+    },
+    onHidden(listener) {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
+      const onVisibility = () => {
+        if (document.visibilityState === 'hidden') listener();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('pagehide', listener);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pagehide', listener);
+      };
     },
   };
 }
@@ -136,7 +154,13 @@ export function soundDuration(kind: SoundKind): number {
 
 /**
  * 効果音のプレーヤー。enabled() が false なら prime も play も何もしない（AudioContext も作らない）。
- * Web Audio が使えない・例外が出たときも何もしない（例外を投げない）
+ * Web Audio が使えない・例外が出たときも何もしない（例外を投げない）。
+ *
+ * iPhone では画面ロックなどで裏に回った AudioContext が、戻ってきても resume() で直らない
+ * （interrupted / suspended のまま、または running なのに音が出ない）ことがある。そのため
+ * - 裏に回ったら AudioContext を閉じて捨てる（次のタップの prime で作り直す）
+ * - prime のときに running でなければ resume に頼らず作り直す
+ * （design.md 4.6「iPhone の注意」）
  */
 export class WebAudioSoundPlayer implements SoundPlayer {
   private context: AudioContextLike | null = null;
@@ -144,6 +168,8 @@ export class WebAudioSoundPlayer implements SoundPlayer {
   /** 準備OKの音声ファイル。最初の prime で読み込み始め、失敗したらその起動の間は合成音を使う */
   private sample: { state: 'idle' | 'loading' | 'failed' } | { state: 'loaded'; buffer: AudioBufferLike } = { state: 'idle' };
   private readonly readySampleUrl: string | null;
+  /** 裏に回ったことの監視（最初に AudioContext を作るときに1回だけ登録する） */
+  private watchingVisibility = false;
 
   constructor(
     private readonly preference: { isEnabled(): boolean },
@@ -156,10 +182,12 @@ export class WebAudioSoundPlayer implements SoundPlayer {
   prime(): void {
     try {
       if (!this.preference.isEnabled()) return;
+      // 止まったままの AudioContext は resume しても直らないことがあるので、タップの中で作り直す
+      if (this.context !== null && this.context.state !== 'running') this.discardContext();
       const context = this.ensureContext();
       if (context === null) return;
       this.resume(context);
-      this.loadSample(context);
+      this.loadSample();
     } catch {
       // 鳴らせなくてもチェック自体には影響させない
     }
@@ -185,6 +213,7 @@ export class WebAudioSoundPlayer implements SoundPlayer {
   private ensureContext(): AudioContextLike | null {
     if (this.context !== null && this.context.state !== 'closed') return this.context;
     if (this.unavailable) return null;
+    this.watchVisibility();
     // ほかのアプリの音を止めず、消音スイッチに従う（Safari 16.4+）。AudioContext を作る前に設定する
     try {
       const session = this.env.audioSession();
@@ -201,13 +230,39 @@ export class WebAudioSoundPlayer implements SoundPlayer {
     return context;
   }
 
+  /** 裏に回ったら AudioContext を捨てる（登録は1回だけ） */
+  private watchVisibility(): void {
+    if (this.watchingVisibility) return;
+    this.watchingVisibility = true;
+    try {
+      this.env.onHidden(() => this.discardContext());
+    } catch {
+      // 監視できなくても prime の作り直しで直る
+    }
+  }
+
+  /** 今の AudioContext を閉じて捨てる。decode 済みの音声（AudioBuffer）は次の AudioContext でもそのまま使う */
+  private discardContext(): void {
+    const context = this.context;
+    this.context = null;
+    if (context === null || context.state === 'closed') return;
+    try {
+      context.close().catch(() => {});
+    } catch {
+      // 閉じられなくても捨てる
+    }
+  }
+
   private resume(context: AudioContextLike): void {
     if (context.state === 'running') return;
     context.resume().catch(() => {});
   }
 
-  /** 準備OKの音声ファイルを fetch して decode する（1回だけ）。例外も拒否も外に出さない */
-  private loadSample(context: AudioContextLike): void {
+  /**
+   * 準備OKの音声ファイルを fetch して decode する（1回だけ）。例外も拒否も外に出さない。
+   * decode は読み込みが終わった時点の AudioContext で行う。その間に捨てられて無ければ、次の prime でやり直す
+   */
+  private loadSample(): void {
     if (this.readySampleUrl === null || this.sample.state !== 'idle') return;
     this.sample = { state: 'loading' };
     const fail = () => {
@@ -220,12 +275,25 @@ export class WebAudioSoundPlayer implements SoundPlayer {
       fail();
       return;
     }
-    fetched.then((data) => this.decode(context, data)).then(
-      (buffer) => {
-        this.sample = { state: 'loaded', buffer };
-      },
-      fail,
-    );
+    let retryLater = false;
+    fetched
+      .then((data) => {
+        const context = this.context;
+        if (context === null) {
+          retryLater = true;
+          throw new Error('AudioContext was discarded');
+        }
+        return this.decode(context, data);
+      })
+      .then(
+        (buffer) => {
+          this.sample = { state: 'loaded', buffer };
+        },
+        () => {
+          if (retryLater) this.sample = { state: 'idle' };
+          else fail();
+        },
+      );
   }
 
   /** decodeAudioData をコールバック形式で呼ぶ（古い Safari は Promise を返さない）。返った Promise の結果も受け取るが、最初の1回だけ使う */
