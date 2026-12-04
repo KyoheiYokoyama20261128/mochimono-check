@@ -1,7 +1,7 @@
 import type { HouseholdGateway, Invite, Membership } from '../application/household/HouseholdGateway';
-import { AlreadyInHouseholdError, InvalidInviteCodeError } from '../application/household/errors';
+import { AlreadyInHouseholdError, InvalidInviteCodeError, LastMemberError } from '../application/household/errors';
 import type { Checklist, ChecklistId } from '../domain/checklist/Checklist';
-import { Member, type HouseholdId } from '../domain/household/Member';
+import { Member, type HouseholdId, type MemberId } from '../domain/household/Member';
 
 type Method =
   | 'getMyMembership'
@@ -10,6 +10,8 @@ type Method =
   | 'joinHousehold'
   | 'listMembers'
   | 'updateMyDisplayName'
+  | 'leaveHousehold'
+  | 'removeMember'
   | 'importChecklists';
 
 /**
@@ -28,6 +30,8 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     joinHousehold: 0,
     listMembers: 0,
     updateMyDisplayName: 0,
+    leaveHousehold: 0,
+    removeMember: 0,
     importChecklists: 0,
   };
   /** 招待コードの有効期限（発行時刻からではなく固定値。テストで比べやすいように） */
@@ -76,6 +80,14 @@ export class FakeHouseholdGateway implements HouseholdGateway {
   /** Realtime の通知をまねる（メンバーの追加・表示名の変更） */
   emitMembersChanged(householdId: HouseholdId): void {
     for (const listener of [...(this.memberListeners.get(householdId) ?? [])]) listener();
+  }
+
+  /** パートナーが自分を世帯から外した（通知も出す） */
+  removeMeByPartner(): void {
+    const membership = this.requireMembership();
+    this.deleteMember(membership.householdId, membership.member.id);
+    this.membership = null;
+    this.emitMembersChanged(membership.householdId);
   }
 
   /** 自分の世帯の共有リスト */
@@ -142,6 +154,23 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     return member;
   }
 
+  async leaveHousehold(): Promise<void> {
+    this.begin('leaveHousehold');
+    const { householdId, member } = this.requireMembership();
+    if ((this.members.get(householdId) ?? []).length <= 1) throw new LastMemberError();
+    this.deleteMember(householdId, member.id);
+    this.membership = null;
+    this.emitMembersChanged(householdId);
+  }
+
+  async removeMember(memberId: MemberId): Promise<void> {
+    this.begin('removeMember');
+    const { householdId, member } = this.requireMembership();
+    if (memberId === member.id) throw new Error('cannot_remove_self');
+    this.deleteMember(householdId, memberId);
+    this.emitMembersChanged(householdId);
+  }
+
   async importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }> {
     this.begin('importChecklists');
     const { householdId } = this.requireMembership();
@@ -173,6 +202,13 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     // 発行すると同じ世帯の未使用コードは無効になる（最新の1つだけ有効）
     for (const invite of this.invites.values()) if (invite.householdId === householdId) invite.used = true;
     this.invites.set(code, { householdId, used: false });
+  }
+
+  private deleteMember(householdId: HouseholdId, memberId: MemberId): void {
+    this.members.set(
+      householdId,
+      (this.members.get(householdId) ?? []).filter((m) => m.id !== memberId),
+    );
   }
 
   private addMember(householdId: HouseholdId, member: Member): void {

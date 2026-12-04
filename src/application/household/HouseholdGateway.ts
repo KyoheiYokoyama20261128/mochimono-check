@@ -1,5 +1,5 @@
 import type { Checklist } from '../../domain/checklist/Checklist';
-import type { HouseholdId, Member } from '../../domain/household/Member';
+import type { HouseholdId, Member, MemberId } from '../../domain/household/Member';
 
 /** 自分の所属（どの世帯の、どのメンバーか） */
 export interface Membership {
@@ -34,8 +34,18 @@ export interface HouseholdGateway {
   listMembers(): Promise<Member[]>;
   /** 自分の表示名を変える（RPC update_my_display_name） */
   updateMyDisplayName(displayName: string): Promise<Member>;
+  /**
+   * 自分が世帯から抜ける（RPC leave_household。Q17）。自分の記録は「不明」になり、世帯のリストは残る。
+   * 世帯の最後の1人なら LastMemberError
+   */
+  leaveHousehold(): Promise<void>;
+  /** 同じ世帯の別のメンバーを外す（RPC remove_household_member。Q17）。もう外れていれば何もしない */
+  removeMember(memberId: MemberId): Promise<void>;
   /** リストを世帯に追加する。同じ ID のリストがすでにあれば飛ばす（RPC import_checklists） */
   importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }>;
-  /** メンバーの追加・表示名の変更を通知する（Realtime household_members）。戻り値は購読解除関数 */
+  /**
+   * メンバーの追加・表示名の変更・抜けた・外されたを通知する（Realtime household_members）。戻り値は購読解除関数。
+   * 抜けた・外されたの通知（DELETE）は世帯で絞れないので、他の世帯の変更でも呼ばれることがある
+   */
   subscribeMembers(householdId: HouseholdId, listener: () => void): () => void;
 }

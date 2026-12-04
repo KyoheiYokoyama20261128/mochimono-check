@@ -13,8 +13,8 @@ export interface GateScreens {
   Starting: ComponentType;
   /** signedOut: A1 / A2 */
   SignedOut: ComponentType<{ shared: SharedRuntime }>;
-  /** needsHousehold: H1〜H3 */
-  NeedsHousehold: ComponentType<{ shared: SharedRuntime; email: string }>;
+  /** needsHousehold: H1〜H3（notice: 世帯から抜けた・外された直後の知らせ。Q17） */
+  NeedsHousehold: ComponentType<{ shared: SharedRuntime; email: string; notice?: 'left' | 'removed' }>;
   /** error: E1（オフラインで起動など） */
   StartupError: ComponentType<{ shared: SharedRuntime; error: unknown }>;
   /** ready で justCreated: M1（この端末のリストを共有に移すか） */
@@ -51,7 +51,7 @@ export function SharedAppGate({ shared, children, screens = DEFAULT_GATE_SCREENS
     case 'signedOut':
       return <screens.SignedOut shared={shared} />;
     case 'needsHousehold':
-      return <screens.NeedsHousehold shared={shared} email={state.email} />;
+      return <screens.NeedsHousehold shared={shared} email={state.email} notice={state.notice} />;
     case 'error':
       return <screens.StartupError shared={shared} error={state.error} />;
     case 'ready': {

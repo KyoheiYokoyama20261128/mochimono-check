@@ -33,6 +33,8 @@ function byCreatedAt(a: Checklist, b: Checklist): number {
 /**
  * 第2段階のリポジトリ（design.md 9.9）。世帯のリストを Supabase に保存する。
  * - キャッシュ（最後に読んだ・書いた内容）を差分保存の基準・オフライン時の表示・DELETE 通知の絞り込みに使う
+ * - 画面を速く変えるため（Q16）: 保存は先にキャッシュを変えて saved を通知し、完了を待たない（失敗したら戻して通知し直す）。
+ *   Realtime がつながっていて、読んでから相手の変更の通知が来ていないリスト（fresh）は、findById で取り直さずキャッシュを返す
  * - 保存は差分だけを RPC save_checklist で1トランザクションに
  * - Realtime の通知は「どのリストが変わったか」だけを伝え、100ms ためてまとめる（9.5）
  * - 通信できないとき: 読み込みはキャッシュを返す（無ければ OfflineError('read')）、書き込みは OfflineError('write')
@@ -52,6 +54,14 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   /** チャンネルが切れたことがあるか（つながり直したら全部取り直す） */
   private disconnected = false;
+  /** Realtime がつながっているか（つながっている間だけ fresh を信じる） */
+  private live = false;
+  /** 読んでから（保存してから）相手の変更の通知が来ていないリスト。findById で取り直さずキャッシュを返してよい */
+  private readonly fresh = new Set<ChecklistId>();
+  /** 保存中のリスト（件数）。保存中の findById は保存する内容を返す */
+  private readonly saving = new Map<ChecklistId, number>();
+  /** 保存中に変更の通知を出したリスト（保存中はキャッシュを返したので、保存が終わったら読み直してもらう） */
+  private readonly notifiedWhileSaving = new Set<ChecklistId>();
 
   /** Realtime 由来でためている通知（同じ ID は最後の1つ） */
   private readonly pending = new Map<ChecklistId, ChecklistChangeEvent>();
@@ -82,13 +92,23 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
       const c = this.parse(row, `checklists[${i}]`);
       if (c !== null) lists.push(c);
     });
+    // 保存中のリストは、保存する内容のまま（取り直した古い内容で画面を戻さない）
+    const next = new Map<ChecklistId, Checklist>();
+    for (const c of lists) next.set(c.id, this.saving.has(c.id) ? (this.cache.get(c.id) ?? c) : c);
+    for (const id of this.saving.keys()) {
+      const c = this.cache.get(id);
+      if (c !== undefined) next.set(id, c);
+    }
     this.cache.clear();
-    for (const c of lists) this.cache.set(c.id, c);
+    for (const [id, c] of next) this.cache.set(id, c);
+    for (const c of lists) this.markFresh(c.id);
     this.listLoaded = true;
-    return lists.sort(byCreatedAt);
+    return [...next.values()].sort(byCreatedAt);
   }
 
   async findById(id: ChecklistId): Promise<Checklist | null> {
+    const cached = this.cache.get(id);
+    if (cached !== undefined && (this.saving.has(id) || (this.live && this.fresh.has(id)))) return cached;
     let row: unknown;
     try {
       row = await this.api.fetchOne(id);
@@ -99,28 +119,50 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
       }
       throw toAppError(e, 'read');
     }
+    // 取り直している間に保存が始まったら、保存する内容を優先する
+    if (this.saving.has(id)) return this.cache.get(id) ?? null;
     const c = row === null ? null : this.parse(row, 'checklist');
     if (c === null) this.cache.delete(id);
-    else this.cache.set(id, c);
+    else {
+      this.cache.set(id, c);
+      this.markFresh(id);
+    }
     return c;
   }
 
   async save(checklist: Checklist): Promise<void> {
-    const payload = diffChecklist(this.cache.get(checklist.id) ?? null, checklist, this.householdId);
+    const id = checklist.id;
+    const base = this.cache.get(id) ?? null;
+    const payload = diffChecklist(base, checklist, this.householdId);
     if (payload === null) return;
+    // 先に画面を変える（保存の完了を待たない。Q16）
+    this.cache.set(id, checklist);
+    this.saving.set(id, (this.saving.get(id) ?? 0) + 1);
+    this.emit({ type: 'saved', id });
     try {
       await this.api.saveChecklist(payload);
     } catch (e) {
-      const error = toAppError(e, 'write', { checklistId: checklist.id });
+      const error = toAppError(e, 'write', { checklistId: id });
+      this.endSaving(id);
       if (error instanceof ChecklistNotFoundError) {
         // 相手が削除していた。復活させず、一覧へ戻れるよう deleted を通知する
-        this.cache.delete(checklist.id);
-        this.emit({ type: 'deleted', id: checklist.id });
+        this.cache.delete(id);
+        this.fresh.delete(id);
+        this.emit({ type: 'deleted', id });
+      } else {
+        // 元に戻して、画面も戻す
+        if (this.cache.get(id) === checklist) {
+          if (base === null) this.cache.delete(id);
+          else this.cache.set(id, base);
+        }
+        this.notifiedWhileSaving.delete(id);
+        this.emit({ type: 'saved', id });
       }
       throw error;
     }
-    this.cache.set(checklist.id, checklist);
-    this.emit({ type: 'saved', id: checklist.id });
+    this.endSaving(id);
+    // 保存中に相手の変更の通知が来ていたら、いまの内容を読み直してもらう
+    if (this.notifiedWhileSaving.delete(id)) this.emit({ type: 'saved', id });
   }
 
   async delete(id: ChecklistId): Promise<void> {
@@ -130,6 +172,7 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
       throw toAppError(e, 'write');
     }
     this.cache.delete(id);
+    this.fresh.delete(id);
     this.emit({ type: 'deleted', id });
   }
 
@@ -141,6 +184,7 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
       throw toReplaceAllError(e);
     }
     this.cache.clear();
+    this.fresh.clear();
     for (const c of checklists) this.cache.set(c.id, c);
     this.listLoaded = true;
     this.emit({ type: 'replacedAll' });
@@ -180,20 +224,34 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
       onStatus: (status) => {
         if (status === 'disconnected') {
           this.disconnected = true;
+          this.live = false;
+          this.fresh.clear();
         } else if (this.disconnected) {
+          this.live = true;
           // 切れている間の通知は失われているので、全部取り直す
           this.disconnected = false;
           this.queue({ type: 'replacedAll' });
+        } else {
+          // つながる前に読んだ内容は、つながるまでの間の変更を見ていないかもしれないので信じない
+          this.fresh.clear();
+          this.live = true;
         }
       },
     });
-    this.unsubscribeLifecycle = this.lifecycle?.onResume(() => this.queue({ type: 'replacedAll' })) ?? null;
+    this.unsubscribeLifecycle =
+      this.lifecycle?.onResume(() => {
+        // 裏にいた間は通知を受け取れていないかもしれない
+        this.fresh.clear();
+        this.queue({ type: 'replacedAll' });
+      }) ?? null;
   }
 
   private close(): void {
     this.closeTimer = null;
     this.unsubscribeRemote?.();
     this.unsubscribeRemote = null;
+    this.live = false;
+    this.fresh.clear();
     this.unsubscribeLifecycle?.();
     this.unsubscribeLifecycle = null;
     if (this.flushTimer !== null) clearTimeout(this.flushTimer);
@@ -203,8 +261,14 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
   }
 
   private queue(event: ChecklistChangeEvent): void {
-    if (event.type === 'replacedAll') this.pendingReplacedAll = true;
-    else this.pending.set(event.id, event);
+    // 相手（または自分の保存の反映）の変更の通知。次の findById では取り直す
+    if (event.type === 'replacedAll') {
+      this.pendingReplacedAll = true;
+      this.fresh.clear();
+    } else {
+      this.pending.set(event.id, event);
+      this.fresh.delete(event.id);
+    }
     this.flushTimer ??= setTimeout(() => this.flush(), this.coalesceMs);
   }
 
@@ -214,8 +278,22 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
     const all = this.pendingReplacedAll || events.length >= COALESCE_REPLACED_ALL_THRESHOLD;
     this.pending.clear();
     this.pendingReplacedAll = false;
+    // 保存中のリストはキャッシュ（保存する内容）を返すので、保存が終わったら読み直してもらう
+    for (const id of this.saving.keys()) {
+      if (all || events.some((e) => e.type !== 'replacedAll' && e.id === id)) this.notifiedWhileSaving.add(id);
+    }
     if (all) this.emit({ type: 'replacedAll' });
     else for (const event of events) this.emit(event);
+  }
+
+  private markFresh(id: ChecklistId): void {
+    if (this.live) this.fresh.add(id);
+  }
+
+  private endSaving(id: ChecklistId): void {
+    const n = (this.saving.get(id) ?? 1) - 1;
+    if (n <= 0) this.saving.delete(id);
+    else this.saving.set(id, n);
   }
 
   private emit(event: ChecklistChangeEvent): void {

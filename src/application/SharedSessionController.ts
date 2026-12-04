@@ -8,7 +8,8 @@ import type { HouseholdService } from './household/HouseholdService';
 export type SharedSessionState =
   | { status: 'starting' } // セッション・所属の確認中
   | { status: 'signedOut' } // A1 / A2
-  | { status: 'needsHousehold'; email: string } // H1〜H3
+  // H1〜H3。notice: 世帯から抜けた・外されたあとなら、その知らせ（Q17）
+  | { status: 'needsHousehold'; email: string; notice?: 'left' | 'removed' }
   | { status: 'ready'; email: string; membership: Membership; justCreated: boolean } // アプリ本体（justCreated なら M1 を先に出す）
   | { status: 'error'; error: unknown }; // 起動時に所属を読めなかった（オフラインなど）
 
@@ -25,6 +26,10 @@ export class SharedSessionController {
   /** 古い非同期処理の結果で状態を上書きしないための世代番号 */
   private generation = 0;
   private resolving: Promise<void> = Promise.resolve();
+  /** ready の間、自分の世帯のメンバーの変更を見る（外されたら needsHousehold にする。Q17） */
+  private memberWatch: { householdId: string; unsubscribe: () => void } | null = null;
+  /** 自分で抜けている途中（自分の削除の通知で「外された」と出さないように） */
+  private leaving = false;
 
   constructor(
     private readonly auth: AuthService,
@@ -84,6 +89,45 @@ export class SharedSessionController {
     this.setState({ ...this.state, justCreated: false });
   }
 
+  /** 世帯から抜ける（Q17）。成功で needsHousehold。失敗したら（最後の1人など）状態は変えずにエラーを投げる */
+  async leaveHousehold(): Promise<void> {
+    if (this.state.status !== 'ready') throw new Error(`世帯に入っていません（${this.state.status}）`);
+    const { email } = this.state;
+    const generation = ++this.generation;
+    this.leaving = true;
+    try {
+      await this.household.leaveHousehold();
+    } finally {
+      this.leaving = false;
+    }
+    if (generation !== this.generation) return;
+    this.setState({ status: 'needsHousehold', email, notice: 'left' });
+  }
+
+  /**
+   * いまの所属を確かめ直す（メンバーの変更の通知で呼ぶ）。ready のときだけ。
+   * 外されていたら needsHousehold、別の世帯・メンバーになっていたらその所属にする。読めなければ何もしない
+   */
+  async recheckMembership(): Promise<void> {
+    if (this.state.status !== 'ready' || this.leaving) return;
+    const { email, membership: current } = this.state;
+    const generation = this.generation;
+    let membership: Membership | null;
+    try {
+      membership = await this.household.getMyMembership();
+    } catch {
+      return; // オフラインなど。次の通知・起動で確かめる
+    }
+    if (generation !== this.generation || this.state.status !== 'ready' || this.leaving) return;
+    if (membership === null) {
+      this.generation += 1;
+      this.setState({ status: 'needsHousehold', email, notice: 'removed' });
+    } else if (membership.householdId !== current.householdId || membership.member.id !== current.member.id) {
+      this.generation += 1;
+      this.setState({ status: 'ready', email, membership, justCreated: false });
+    }
+  }
+
   /** 表示名を変えたとき。ready 以外・別のメンバーなら何もしない */
   updateMembership(member: Member): void {
     if (this.state.status !== 'ready' || this.state.membership.member.id !== member.id) return;
@@ -137,6 +181,19 @@ export class SharedSessionController {
     }
   }
 
+  /** ready の間だけ、その世帯のメンバーの変更を購読する */
+  private syncMemberWatch(): void {
+    const householdId = this.state.status === 'ready' ? this.state.membership.householdId : null;
+    if (this.memberWatch !== null && this.memberWatch.householdId === householdId) return;
+    this.memberWatch?.unsubscribe();
+    this.memberWatch = null;
+    if (householdId === null) return;
+    this.memberWatch = {
+      householdId,
+      unsubscribe: this.household.subscribeMembers(householdId, () => void this.recheckMembership()),
+    };
+  }
+
   private requireNeedsHousehold(): { email: string; generation: number } {
     if (this.state.status !== 'needsHousehold') {
       throw new Error(`世帯の準備中ではありません（${this.state.status}）`);
@@ -146,6 +203,7 @@ export class SharedSessionController {
 
   private setState(next: SharedSessionState): void {
     this.state = next;
+    this.syncMemberWatch();
     for (const listener of [...this.listeners]) listener(next);
   }
 }

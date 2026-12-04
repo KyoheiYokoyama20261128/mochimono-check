@@ -78,8 +78,12 @@ export class ChecklistService {
     return this.modify(id, (c, now) => c.moveItem(itemId, toIndex, now));
   }
 
-  toggleItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.toggleItem(itemId, now, this.members.currentMemberId()));
+  /**
+   * @param onApplied 変更した内容ができたとき（保存の前）に呼ぶ。共有モードは保存の完了を待たずに画面を変える
+   *   （design.md 9.13・Q16）ので、効果音などはここで出す。保存に失敗したら Promise が reject される
+   */
+  toggleItem(id: ChecklistId, itemId: ItemId, onApplied?: (next: Checklist) => void): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.toggleItem(itemId, now, this.members.currentMemberId()), onApplied);
   }
 
   reset(id: ChecklistId): Promise<Checklist> {
@@ -113,11 +117,16 @@ export class ChecklistService {
     return this.repo.takeSkippedDataReport();
   }
 
-  private modify(id: ChecklistId, operation: (checklist: Checklist, now: Date) => Checklist): Promise<Checklist> {
+  private modify(
+    id: ChecklistId,
+    operation: (checklist: Checklist, now: Date) => Checklist,
+    onApplied?: (next: Checklist) => void,
+  ): Promise<Checklist> {
     return this.serial.run(async () => {
       const current = await this.repo.findById(id);
       if (current === null) throw new ChecklistNotFoundError(id);
       const next = operation(current, this.clock.now());
+      onApplied?.(next);
       // 変更がなかった（同じインスタンスが返った）ときは保存しない
       if (next !== current) await this.repo.save(next);
       return next;

@@ -968,6 +968,14 @@
   overflow-wrap: anywhere;
 }
 
+.member-list__remove {
+  flex: none;
+  margin-left: auto;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  font-size: 15px;
+}
+
 .member-list__you {
   flex: none;
   padding: 1px var(--space-2);

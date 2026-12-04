@@ -75,24 +75,24 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     shownRef.current = checklist;
   }, [checklist]);
 
-  // 保存後の再描画は subscribe の通知で行う（ここでは再取得しない）。
-  // 効果音は自分のタップの保存が成功したときだけ（design.md 4.6）。iOS ではタップの処理の中で同期的に prime する
+  // 再描画は subscribe の通知で行う（ここでは再取得しない）。共有モードは保存の完了を待たずに通知が来る（design.md 9.13・Q16）。
+  // 効果音・シートは、自分のタップで画面が変わるとき（onApplied）に出す（design.md 4.6）。保存に失敗したら画面は元に戻り、エラーを出す。
+  // iOS ではタップの処理の中で同期的に prime する
   const toggle = useCallback(
     (itemId: string) => {
       sound.player.prime();
       const before = shownRef.current;
-      checklistService.toggleItem(id, itemId).then(
-        (after) => {
+      checklistService
+        .toggleItem(id, itemId, (after) => {
           setError(null);
           const kind = checkFeedback(before, after, itemId);
           if (kind !== null) sound.player.play(kind);
           // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
           if (kind === 'ready' && adviceEnabledRef.current) setAdviceOpen(true);
-        },
-        (e: unknown) => {
+        })
+        .catch((e: unknown) => {
           if (!leaveIfGone(e)) setError(errorMessage(e));
-        },
-      );
+        });
     },
     [checklistService, id, leaveIfGone, sound],
   );

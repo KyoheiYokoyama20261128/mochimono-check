@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { SharedServices } from '../../composition';
+import type { Member } from '../../domain/household/Member';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DisplayNameSheet } from '../components/DisplayNameSheet';
 import { CloudUploadIcon, PencilIcon, TicketIcon } from '../components/icons';
@@ -26,7 +27,7 @@ function NoticeText({ notice }: { notice: Notice }) {
   );
 }
 
-/** 「世帯」: メンバー一覧、表示名を変える（D4）、招待コードを発行（S6） */
+/** 「世帯」: メンバー一覧（ほかのメンバーを外す）、表示名を変える（D4）、招待コードを発行（S6）、世帯から抜ける（Q17） */
 export function HouseholdSection({ shared }: { shared: SharedServices }) {
   const { household, session } = shared;
   const sessionState = useSharedSessionState(session);
@@ -34,6 +35,22 @@ export function HouseholdSection({ shared }: { shared: SharedServices }) {
   const { members, reload } = useMembers();
   const [renaming, setRenaming] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const navigate = useNavigate();
+
+  const remove = async (member: Member) => {
+    await household.removeMember(member.id);
+    reload();
+    setRemoving(null);
+    setNotice({ kind: 'ok', text: `「${member.displayName}」を世帯から外しました` });
+  };
+
+  const leave = async () => {
+    await session.leaveHousehold();
+    // 世帯の準備の画面に変わる。次に世帯に入ったときは一覧から始める
+    void navigate('/', { replace: true });
+  };
 
   const rename = async (name: string) => {
     const member = await household.renameMe(name);
@@ -56,7 +73,20 @@ export function HouseholdSection({ shared }: { shared: SharedServices }) {
         {list.map((m) => (
           <li key={m.id} className="member-list__item">
             <span className="member-list__name">{m.id === me.id ? me.displayName : m.displayName}</span>
-            {m.id === me.id && <span className="member-list__you">あなた</span>}
+            {m.id === me.id ? (
+              <span className="member-list__you">あなた</span>
+            ) : (
+              <button
+                type="button"
+                className="button button--danger-outline member-list__remove"
+                onClick={() => {
+                  setNotice(null);
+                  setRemoving(m);
+                }}
+              >
+                外す
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -76,7 +106,35 @@ export function HouseholdSection({ shared }: { shared: SharedServices }) {
         <TicketIcon />
         招待コードを発行
       </Link>
+      <button
+        type="button"
+        className="button button--danger-outline"
+        onClick={() => {
+          setNotice(null);
+          setLeaving(true);
+        }}
+      >
+        世帯から抜ける
+      </button>
 
+      <ConfirmDialog
+        open={removing !== null}
+        title={`「${removing?.displayName ?? ''}」を世帯から外しますか？`}
+        message="外した人は、この世帯のリストや登録した情報を見られなくなります。もう一度一緒に使うときは、招待コードで参加してもらいます。これまでのチェックなどの記録には、その人の名前が出なくなります。"
+        confirmLabel="外す"
+        danger
+        onConfirm={() => (removing === null ? undefined : remove(removing))}
+        onCancel={() => setRemoving(null)}
+      />
+      <ConfirmDialog
+        open={leaving}
+        title="世帯から抜けますか？"
+        message="抜けると、この世帯のリストや登録した情報を見られなくなります（ほかのメンバーには残ります）。もう一度使うときは、招待コードで参加し直します。"
+        confirmLabel="抜ける"
+        danger
+        onConfirm={leave}
+        onCancel={() => setLeaving(false)}
+      />
       <DisplayNameSheet
         open={renaming}
         currentName={me.displayName}

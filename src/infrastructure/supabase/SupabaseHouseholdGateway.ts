@@ -4,7 +4,7 @@ import type { HouseholdGateway, Invite, Membership } from '../../application/hou
 import { InvalidInviteCodeError, TooManyJoinAttemptsError } from '../../application/household/errors';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { parseInviteCode } from '../../domain/household/InviteCode';
-import { Member, type HouseholdId } from '../../domain/household/Member';
+import { Member, type HouseholdId, type MemberId } from '../../domain/household/Member';
 import { toAppError } from './errors';
 import { subscribePostgresChanges } from './realtime';
 import { request } from './request';
@@ -122,6 +122,14 @@ export class SupabaseHouseholdGateway implements HouseholdGateway {
     );
   }
 
+  leaveHousehold(): Promise<void> {
+    return this.rpc('leave_household', {}, 'write', () => undefined);
+  }
+
+  removeMember(memberId: MemberId): Promise<void> {
+    return this.rpc('remove_household_member', { p_member_id: memberId }, 'write', () => undefined);
+  }
+
   async importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }> {
     // household_id はサーバーが自分の世帯で上書きするが、uuid として読める値が要る（jsonb_populate_recordset）
     const householdId = this.knownHouseholdId ?? (await this.getMyMembership())?.householdId;
@@ -142,7 +150,11 @@ export class SupabaseHouseholdGateway implements HouseholdGateway {
     return subscribePostgresChanges(
       this.client,
       `household-members:${householdId}`,
-      [{ event: '*', table: 'household_members', filter: `household_id=eq.${householdId}`, onChange: () => listener() }],
+      [
+        { event: '*', table: 'household_members', filter: `household_id=eq.${householdId}`, onChange: () => listener() },
+        // DELETE（抜けた・外された）はフィルタできず、フィルタ付きの登録には届かない。どの世帯の削除でも読み直してもらう（Q17）
+        { event: 'DELETE', table: 'household_members', onChange: () => listener() },
+      ],
       (status) => {
         if (status === 'disconnected') disconnected = true;
         else if (disconnected) {

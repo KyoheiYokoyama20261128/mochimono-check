@@ -4,6 +4,7 @@ import {
   AlreadyInHouseholdError,
   BackupIdConflictError,
   HouseholdFullError,
+  LastMemberError,
 } from '../../application/household/errors';
 import { ChecklistNotFoundError, DomainError, ValidationError } from '../../domain/checklist/errors';
 
@@ -33,7 +34,9 @@ export type RemoteErrorCode =
   | 'invalid_display_name'
   | 'household_full'
   | 'checklist_not_found'
-  | 'invalid_payload';
+  | 'invalid_payload'
+  | 'last_member'
+  | 'cannot_remove_self';
 
 /** 一意制約違反（バックアップ復元で他の世帯の ID と重なった） */
 export const UNIQUE_VIOLATION = '23505';
@@ -104,6 +107,8 @@ export function toAppError(
       return new AlreadyInHouseholdError({ cause: e });
     case 'household_full':
       return new HouseholdFullError({ cause: e });
+    case 'last_member':
+      return new LastMemberError({ cause: e });
     case 'invalid_display_name':
       return new ValidationError('表示名は1〜10文字で入力してください', 'displayName');
   }
