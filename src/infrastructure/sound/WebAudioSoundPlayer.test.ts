@@ -76,6 +76,7 @@ class FakeContext implements AudioContextLike {
   currentTime = 10;
   readonly destination = { kind: 'destination' };
   resumeCalls = 0;
+  closeCalls = 0;
   rejectResume = false;
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];
@@ -86,6 +87,11 @@ class FakeContext implements AudioContextLike {
     this.resumeCalls++;
     if (this.rejectResume) return Promise.reject(new Error('NotAllowedError'));
     this.state = 'running';
+    return Promise.resolve();
+  }
+  close() {
+    this.closeCalls++;
+    this.state = 'closed';
     return Promise.resolve();
   }
   createOscillator() {
@@ -149,15 +155,25 @@ function setup(
   const context = options.context === undefined ? new FakeContext() : options.context;
   let created = 0;
   const fetched: string[] = [];
+  /** 作った AudioContext（1つ目は context、2つ目以降は新しい FakeContext） */
+  const contexts: FakeContext[] = [];
+  const hiddenListeners: (() => void)[] = [];
   const env: WebAudioEnvironment = {
     createContext: () => {
       created++;
-      return context;
+      if (context === null) return null;
+      const next = contexts.length === 0 ? context : new FakeContext();
+      contexts.push(next);
+      return next;
     },
     audioSession: () => options.session,
     fetchArrayBuffer: (url) => {
       fetched.push(url);
       return options.fetch ? options.fetch(url) : Promise.resolve(SAMPLE_DATA);
+    },
+    onHidden: (listener) => {
+      hiddenListeners.push(listener);
+      return () => {};
     },
   };
   const player = new WebAudioSoundPlayer({ isEnabled: () => enabled }, env, {
@@ -167,6 +183,10 @@ function setup(
     player,
     context,
     fetched,
+    contexts,
+    hiddenListeners,
+    /** アプリが裏に回った（画面ロックなど） */
+    hide: () => hiddenListeners.forEach((l) => l()),
     created: () => created,
     setEnabled: (v: boolean) => {
       enabled = v;
@@ -191,12 +211,99 @@ describe('WebAudioSoundPlayer', () => {
     expect(context!.resumeCalls).toBe(1); // 動いている間は resume しない
   });
 
-  it('止められた（suspended / interrupted）AudioContext は次の prime で再開する', () => {
-    const { player, context } = setup();
+  it.each(['interrupted', 'suspended'])('止められた（%s）AudioContext は resume に頼らず、次の prime で閉じて作り直す', (state) => {
+    const { player, context, contexts, created } = setup();
     player.prime();
-    context!.state = 'interrupted';
+    context!.state = state;
     player.prime();
-    expect(context!.resumeCalls).toBe(2);
+    expect(created()).toBe(2);
+    expect(context!.closeCalls).toBe(1);
+    expect(context!.resumeCalls).toBe(1);
+    expect(contexts[1]!.state).toBe('running');
+    player.play('check');
+    expect(contexts[1]!.oscillators).toHaveLength(1);
+    expect(context!.oscillators).toHaveLength(0);
+  });
+
+  it('裏に回ったら（画面ロックなど）AudioContext を閉じ、戻って最初のタップの prime で作り直す', () => {
+    const { player, context, contexts, created, hide } = setup();
+    player.prime();
+    hide();
+    expect(context!.closeCalls).toBe(1);
+    expect(created()).toBe(1); // 裏にいる間は作らない
+    player.prime();
+    expect(created()).toBe(2);
+    expect(contexts[1]!.state).toBe('running');
+    player.play('check');
+    expect(contexts[1]!.oscillators).toHaveLength(1);
+  });
+
+  it('running のまま戻ってきても（iPhone で音が出なくなる場合）裏に回ったら作り直す', () => {
+    const { player, context, created, hide } = setup();
+    player.prime();
+    expect(context!.state).toBe('running');
+    hide();
+    player.prime();
+    expect(created()).toBe(2);
+  });
+
+  it('裏に回ったことの監視は1回だけ登録する', () => {
+    const { player, hiddenListeners, hide } = setup();
+    player.prime();
+    hide();
+    player.prime();
+    hide();
+    player.prime();
+    expect(hiddenListeners).toHaveLength(1);
+  });
+
+  it('効果音が OFF なら裏に回ったことも監視しない', () => {
+    const { player, hiddenListeners } = setup({ enabled: false });
+    player.prime();
+    expect(hiddenListeners).toHaveLength(0);
+  });
+
+  it('close が例外を投げても捨てて作り直す', () => {
+    const { player, context, created, hide } = setup();
+    player.prime();
+    context!.close = () => {
+      throw new Error('boom');
+    };
+    expect(() => hide()).not.toThrow();
+    player.prime();
+    expect(created()).toBe(2);
+  });
+
+  it('decode 済みの準備OKの音声は作り直した AudioContext でもそのまま使う（読み込み直さない）', async () => {
+    const { player, contexts, fetched, hide } = setup();
+    player.prime();
+    await flush();
+    hide();
+    player.prime();
+    player.play('ready');
+    expect(fetched).toHaveLength(1);
+    expect(contexts[1]!.sources).toHaveLength(1);
+    expect(contexts[1]!.sources[0]!.buffer).toBe(DECODED);
+  });
+
+  it('読み込み中に裏に回って AudioContext が無くなったら、次の prime で読み込み直す', async () => {
+    let release: (data: ArrayBuffer) => void = () => {};
+    let calls = 0;
+    const { player, contexts, fetched, hide } = setup({
+      fetch: () => {
+        calls++;
+        return calls === 1 ? new Promise<ArrayBuffer>((r) => (release = r)) : Promise.resolve(SAMPLE_DATA);
+      },
+    });
+    player.prime();
+    hide();
+    release(SAMPLE_DATA);
+    await flush();
+    player.prime();
+    await flush();
+    expect(fetched).toHaveLength(2);
+    player.play('ready');
+    expect(contexts[1]!.sources).toHaveLength(1);
   });
 
   it('閉じられた AudioContext は作り直す', () => {
@@ -305,6 +412,9 @@ describe('WebAudioSoundPlayer', () => {
       fetchArrayBuffer: () => {
         throw new Error('fetch');
       },
+      onHidden: () => {
+        throw new Error('listener');
+      },
     };
     const player = new WebAudioSoundPlayer({ isEnabled: () => true }, throwing);
     expect(() => player.prime()).not.toThrow();
@@ -312,7 +422,7 @@ describe('WebAudioSoundPlayer', () => {
 
     const context = new FakeContext();
     context.rejectResume = true;
-    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA) });
+    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {} });
     expect(() => p2.prime()).not.toThrow();
     await Promise.resolve(); // resume の拒否が未処理のまま残らない
     context.createOscillator = () => {
@@ -326,7 +436,7 @@ describe('WebAudioSoundPlayer', () => {
           throw new Error('storage');
         },
       },
-      { createContext: () => new FakeContext(), audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA) },
+      { createContext: () => new FakeContext(), audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {} },
     );
     expect(() => p3.prime()).not.toThrow();
     expect(() => p3.play('check')).not.toThrow();
