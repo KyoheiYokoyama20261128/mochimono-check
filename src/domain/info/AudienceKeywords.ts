@@ -1,23 +1,14 @@
 import { ValidationError } from '../checklist/errors';
+import { normalizeForMatching } from '../shared/normalizeForMatching';
 
 /** 1語の最大文字数 */
 export const AUDIENCE_KEYWORD_MAX_LENGTH = 20;
 /** 語の最大数 */
 export const AUDIENCE_KEYWORDS_MAX = 20;
 
-/**
- * 表記ゆれを吸収した比較用の文字列。
- * NFKC（全角英数→半角・半角カナ→全角）、カタカナ→ひらがな、空白の除去、英字の小文字化。
- */
+/** 表記ゆれを吸収した比較用の文字列（normalizeForMatching と同じ） */
 export function normalizeAudienceText(text: string): string {
-  const nfkc = text.normalize('NFKC');
-  let out = '';
-  for (const ch of nfkc) {
-    const code = ch.codePointAt(0) ?? 0;
-    // カタカナ（ァ〜ヶ）→ ひらがな
-    out += code >= 0x30a1 && code <= 0x30f6 ? String.fromCodePoint(code - 0x60) : ch;
-  }
-  return out.replace(/\s+/gu, '').toLowerCase();
+  return normalizeForMatching(text);
 }
 
 /** 1つの入力に複数の語を書いたときの区切り（読点・カンマ・中黒・スラッシュ） */
