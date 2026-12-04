@@ -17,5 +17,11 @@ export const ADVICE_SWITCH_HOUR = 12;
 /** 作り直しの上限（リスト・対象日ごと。Q-A16） */
 export const ADVICE_REGENERATION_LIMIT = 3;
 
+/** AI のアドバイスを待つ時間（秒）。過ぎたらルール（天気と件数）のアドバイスに切り替える（design-advice.md 1.3） */
+export const ADVICE_AI_TIMEOUT_SECONDS = 25;
+
+/** AI のアドバイスにふだんかかる時間（秒）。作成中の進み具合の目安にだけ使う（5.2） */
+export const ADVICE_AI_TYPICAL_SECONDS = 8;
+
 /** アドバイスの保持日数 */
 export const ADVICE_RETENTION_DAYS = 14;

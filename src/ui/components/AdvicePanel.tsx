@@ -4,6 +4,7 @@ import type { AdviceEntry } from '../../domain/advice/AdviceContext';
 import type { AdviceBasisEntry, AdviceBasisNotice } from '../../domain/advice/Advice';
 import { dayLabelText, type DayLabel } from '../../domain/advice/targetDate';
 import { infoLine, weatherSummary } from '../format/adviceFormat';
+import { AdviceProgressView } from './AdviceProgressView';
 import { errorMessage } from '../format/errorMessage';
 import type { AdviceState } from '../hooks/useAdvice';
 import { FORWARD } from '../navigation';
@@ -110,13 +111,7 @@ export function AdvicePanel({ state }: { state: AdviceState }) {
 }
 
 function PanelBody({ state }: { state: AdviceState }) {
-  if (state.status === 'loading') {
-    return (
-      <div className="advice__placeholder" aria-busy="true">
-        アドバイスを作っています…
-      </div>
-    );
-  }
+  if (state.status === 'loading') return <AdviceProgressView progress={state.progress} since={state.since} />;
   if (state.status === 'error') {
     return (
       <p className="form-error form-error--block" role="alert">

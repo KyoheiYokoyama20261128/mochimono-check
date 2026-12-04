@@ -75,6 +75,40 @@ describe('AdviceService.getOrCreate', () => {
     expect(fetchDaily).toHaveBeenCalledTimes(1);
   });
 
+  it('作っている途中の段階を順に知らせる（ルールで作るときは ai: false）', async () => {
+    const { service } = setup();
+    const phases: string[] = [];
+    await service.getOrCreate(list, (p) => phases.push(`${p.phase}:${p.ai}`));
+    expect(phases).toEqual(['collecting:false', 'weather:false', 'writing:false', 'saving:false']);
+  });
+
+  it('保存済みがあれば確認の段階だけ', async () => {
+    const { service } = setup();
+    await service.getOrCreate(list);
+    const phases: string[] = [];
+    await service.getOrCreate(list, (p) => phases.push(p.phase));
+    expect(phases).toEqual(['collecting']);
+  });
+
+  it('生成中に2回目に呼ぶと、いまの段階からすぐ知らせ、その後も知らせる', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { service } = setup({
+      weather: async (_, date) => {
+        await gate;
+        return forecast({ date });
+      },
+    });
+    const first = service.getOrCreate(list);
+    await new Promise((r) => setTimeout(r, 0));
+    const phases: string[] = [];
+    const second = service.getOrCreate(list, (p) => phases.push(p.phase));
+    expect(phases).toEqual(['weather']);
+    release();
+    expect(await second).toBe(await first);
+    expect(phases).toEqual(['weather', 'writing', 'saving']);
+  });
+
   it('リストごとに別のアドバイス', async () => {
     const { service, repository } = setup();
     await service.getOrCreate(list);

@@ -32,6 +32,26 @@ export interface AdviceForList {
   advice: Advice | null;
 }
 
+/**
+ * アドバイスを作っている途中の段階（画面の進み具合に使う。design-advice.md 5.2）。
+ * collecting: 保存済み・登録情報を確かめる → weather: 天気予報を取る → writing: 文を作る → saving: 保存する
+ */
+export type AdvicePhase = 'collecting' | 'weather' | 'writing' | 'saving';
+
+export interface AdviceProgress {
+  phase: AdvicePhase;
+  /** AI（Gemini）で作るか（false ならルールで、すぐ終わる） */
+  ai: boolean;
+}
+
+export type AdviceProgressListener = (progress: AdviceProgress) => void;
+
+interface Inflight {
+  promise: Promise<AdviceResult>;
+  listeners: Set<AdviceProgressListener>;
+  last: AdviceProgress | null;
+}
+
 interface TargetInfo {
   date: LocalDate;
   dayLabel: DayLabel;
@@ -66,8 +86,8 @@ export interface AdviceServiceDeps {
  * 絞り込みは登録情報、文面は advisor、検証は Advice が行う
  */
 export class AdviceService {
-  /** 生成中の Promise（リスト・日付ごと。同時に呼ばれても生成は1回） */
-  private readonly inflight = new Map<string, Promise<AdviceResult>>();
+  /** 生成中の Promise と進み具合の通知先（リスト・日付ごと。同時に呼ばれても生成は1回） */
+  private readonly inflight = new Map<string, Inflight>();
 
   constructor(private readonly deps: AdviceServiceDeps) {}
 
@@ -85,16 +105,31 @@ export class AdviceService {
     return adviceTargetDate(this.deps.clock.now(), this.deps.switchHour);
   }
 
-  /** そのリストの対象日のアドバイス。保存済みがあればそれ、無ければ作って保存して返す */
-  getOrCreate(checklist: AdviceChecklistRef): Promise<AdviceResult> {
+  /**
+   * そのリストの対象日のアドバイス。保存済みがあればそれ、無ければ作って保存して返す。
+   * onProgress には作っている途中の段階を知らせる（生成中に2回目に呼んだときは、いまの段階からすぐ知らせる）
+   */
+  getOrCreate(checklist: AdviceChecklistRef, onProgress?: AdviceProgressListener): Promise<AdviceResult> {
     const { date } = this.target();
     // 基準の日ごとにまとめる（お休みの日を飛ばした先は、同じ基準の日なら同じ）
     const key = `${checklist.id}|${date.toString()}`;
     const running = this.inflight.get(key);
-    if (running) return running;
-    const p = this.createIfMissing(checklist).finally(() => this.inflight.delete(key));
-    this.inflight.set(key, p);
-    return p;
+    if (running) {
+      if (onProgress) {
+        running.listeners.add(onProgress);
+        if (running.last !== null) onProgress(running.last);
+      }
+      return running.promise;
+    }
+    const entry: Inflight = { promise: Promise.resolve({ status: 'disabled' }), listeners: new Set(), last: null };
+    if (onProgress) entry.listeners.add(onProgress);
+    const emit: AdviceProgressListener = (p) => {
+      entry.last = p;
+      for (const l of entry.listeners) l(p);
+    };
+    entry.promise = this.createIfMissing(checklist, emit).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, entry);
+    return entry.promise;
   }
 
   /** 管理画面から: 対象日のアドバイスを作り直す（上限を超えたら RegenerationLimitError、天気が取れなければ WeatherUnavailableError） */
@@ -128,19 +163,22 @@ export class AdviceService {
     return this.deps.repository.subscribe(listener);
   }
 
-  private async createIfMissing(checklist: AdviceChecklistRef): Promise<AdviceResult> {
+  private async createIfMissing(checklist: AdviceChecklistRef, emit: AdviceProgressListener): Promise<AdviceResult> {
     const settings = await this.deps.settings.load();
     if (!settings.isAdviceEnabledFor(checklist.id)) return { status: 'disabled' };
+    const ai = this.deps.advisor.hasPrimary && settings.useAi;
+    emit({ phase: 'collecting', ai });
     const target = await this.resolveTarget(checklist, settings);
     const { date, dayLabel } = target;
     const audienceEmpty = settings.audience.isEmpty;
     const saved = await this.deps.repository.find(checklist.id, date);
     if (saved !== null) return { status: 'ready', advice: saved, date, dayLabel, audienceEmpty };
-    const made = await this.make(checklist, settings, target);
+    const made = await this.make(checklist, settings, target, (phase) => emit({ phase, ai }));
     if (made.status === 'weatherUnavailable') {
       return { status: 'weatherUnavailable', entries: made.entries, notices: made.notices, date, dayLabel, audienceEmpty };
     }
     // 相手が先に保存していれば、そちらを表示する
+    emit({ phase: 'saving', ai });
     const stored = await this.deps.repository.saveIfAbsent(made.advice);
     return { status: 'ready', advice: stored, date, dayLabel, audienceEmpty };
   }
@@ -164,12 +202,14 @@ export class AdviceService {
     checklist: AdviceChecklistRef,
     settings: AdviceSettings,
     target: ResolvedTarget,
+    onPhase: (phase: 'weather' | 'writing') => void = () => {},
   ): Promise<{ status: 'made'; advice: Advice } | { status: 'weatherUnavailable'; entries: AdviceEntry[]; notices: AdviceEntry[] }> {
     const { clock, weather, advisor, template, location } = this.deps;
     const { date, dayLabel } = target;
     const audience = settings.audienceFor(checklist.id);
     const { entries, notices } = target.info;
     let forecast;
+    onPhase('weather');
     try {
       forecast = await weather.fetchDaily(location, date);
     } catch (e) {
@@ -186,6 +226,7 @@ export class AdviceService {
       audience,
       isDayOff: target.isDayOff,
     });
+    onPhase('writing');
     const result = await advisor.advise(context, template, settings.useAi);
     const advice = Advice.create({
       checklistId: checklist.id,
