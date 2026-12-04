@@ -17,6 +17,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { periodText, yearMonthText } from '../format/infoFormat';
+import { weekdayText } from '../../domain/advice/targetDate';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useInfoLibrary } from '../hooks/useInfoLibrary';
 import { useLeaveWhenSourceGone } from '../hooks/useLeaveWhenSourceGone';
@@ -676,25 +677,33 @@ function DraftRow({ row, index, count, period, audience, error, onChange, onMove
         <label className="field__label" htmlFor={`${id}-date`}>
           日付
         </label>
-        <input
-          id={`${id}-date`}
-          type="date"
-          className="field__input"
-          value={draft.date?.toString() ?? ''}
-          min={`${period.from.toString()}-01`}
-          max={LocalDate.parse(`${period.to.plusMonths(1).toString()}-01`).plusDays(-1).toString()}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === '') set({ date: null });
-            else {
-              try {
-                set({ date: LocalDate.parse(v), month: null });
-              } catch {
-                // 入力途中の値は無視する
+        <div className="draft-row__date-input">
+          <input
+            id={`${id}-date`}
+            type="date"
+            className="field__input"
+            value={draft.date?.toString() ?? ''}
+            min={`${period.from.toString()}-01`}
+            max={LocalDate.parse(`${period.to.plusMonths(1).toString()}-01`).plusDays(-1).toString()}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === '') set({ date: null });
+              else {
+                try {
+                  set({ date: LocalDate.parse(v), month: null });
+                } catch {
+                  // 入力途中の値は無視する
+                }
               }
-            }
-          }}
-        />
+            }}
+          />
+          {/* iPhone の日付の入力欄は曜日を出さないので、横に添える */}
+          {draft.date !== null && (
+            <span className="draft-row__weekday" aria-hidden="true">
+              （{weekdayText(draft.date)}）
+            </span>
+          )}
+        </div>
         {draft.date === null && (
           <select
             className="field__input"

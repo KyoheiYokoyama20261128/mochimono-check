@@ -316,6 +316,24 @@
   gap: var(--space-2);
 }
 
+/* 日付の入力欄と曜日を横に並べる。入力欄は縮められるようにして、カードからはみ出さないようにする */
+.draft-row__date-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draft-row__date-input .field__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.draft-row__weekday {
+  flex: none;
+  font-size: 17px;
+  font-weight: 700;
+}
+
 .field__textarea {
   min-height: 72px;
   padding: var(--space-3) var(--space-4);

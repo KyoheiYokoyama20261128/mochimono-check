@@ -543,6 +543,20 @@
   font-size: 17px;
 }
 
+/* iPhone の Safari は日付の入力欄に固有の最小幅を持たせ、親の幅を超えてはみ出すので、幅に収める */
+.field__input[type='date'] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field__input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .field__input:focus {
   outline: none;
   border-color: var(--color-accent);
