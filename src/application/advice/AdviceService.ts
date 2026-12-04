@@ -152,10 +152,10 @@ export class AdviceService {
   private async resolveTarget(checklist: AdviceChecklistRef, settings: AdviceSettings): Promise<ResolvedTarget> {
     // リストごとの設定で、使う語・使う資料を絞る（Q-A29）
     const filter = { audience: settings.audienceFor(checklist.id), usesSource: (id: string) => settings.usesSource(id, checklist.id) };
-    const weekendIsDayOff = settings.treatsWeekendAsDayOff(checklist.id);
+    const rule = settings.dayOffRuleFor(checklist.id);
     const r = await skipDaysOff(this.target(), async (date) => {
       const info = await this.deps.info.infoFor(date, filter);
-      return { off: isDayOff(date, info.entries.length, weekendIsDayOff), value: info };
+      return { off: isDayOff(date, info.entries.length, rule), value: info };
     });
     return { date: r.date, dayLabel: r.dayLabel, isDayOff: r.isDayOff, info: r.value };
   }

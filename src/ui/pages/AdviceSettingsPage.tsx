@@ -50,6 +50,7 @@ export function AdviceSettingsPage() {
               onToggle={(listId, on) => run(() => advice.settings.setAdviceEnabled(listId, on))}
             />
             <WeekendSection settings={settings} lists={lists.data} onToggle={(listId, on) => run(() => advice.settings.setWeekendDayOff(listId, on))} />
+            <YearEndSection settings={settings} onChange={(on) => run(() => advice.settings.update({ yearEndIsDayOff: on }))} />
             {advice.relayAvailable && (
               <AiSection settings={settings} onChange={(on) => run(() => advice.settings.update({ useAi: on }))} />
             )}
@@ -238,6 +239,32 @@ function WeekendSection({
           />
         </label>
       ))}
+    </section>
+  );
+}
+
+/** 年末年始もお休みの日とみなすか（世帯で共通。Q-A39） */
+function YearEndSection({ settings, onChange }: { settings: AdviceSettings; onChange: (on: boolean) => void }) {
+  const inputId = useId();
+  return (
+    <section className="card" aria-labelledby="year-end-title">
+      <h2 id="year-end-title" className="card__title">
+        年末年始
+      </h2>
+      <label className="switch-row" htmlFor={inputId}>
+        <span className="switch-row__label">年末年始（12/29〜1/3）もお休みの日とみなす</span>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={settings.yearEndIsDayOff}
+          onChange={(e) => onChange(e.currentTarget.checked)}
+        />
+      </label>
+      <p className="card__text">
+        「土日祝日はお休みの日とみなす」がオンのリストで、年末年始（その日の情報が無い日）も飛ばして、お休み明けの日のアドバイスを出します。
+      </p>
     </section>
   );
 }

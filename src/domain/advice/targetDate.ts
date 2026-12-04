@@ -18,16 +18,30 @@ export function adviceTargetDate(now: Date, switchHour: number): AdviceTarget {
   return now.getHours() < switchHour ? { date: today, dayLabel: 'today' } : { date: today.plusDays(1), dayLabel: 'tomorrow' };
 }
 
-/**
- * お休みの日（Q-A8・Q-A38）。「土日祝日はお休み」がオンのリストで、対象日が土日か祝日で、その日の情報が1件も無ければ true。
- * 祝日は japaneseHolidays の計算で決める（一覧は持たない）
- */
-export function isDayOff(date: LocalDate, entriesCount: number, weekendIsDayOff: boolean): boolean {
-  return weekendIsDayOff && (date.isWeekend() || isJapaneseHoliday(date)) && entriesCount === 0;
+/** どの日をお休みの日とみなすか（リストごと。AdviceSettings.dayOffRuleFor） */
+export interface DayOffRule {
+  /** 土日・祝日（「土日祝日はお休み」。リストごと。オフならどの日もお休みにしない） */
+  weekendAndHolidays: boolean;
+  /** 年末年始（12/29〜1/3。世帯で共通。Q-A39）。weekendAndHolidays がオンのリストだけに効く */
+  yearEnd: boolean;
 }
 
-/** お休みの日を飛ばして先へ進める日数の上限（これを超えて続くときは飛ばさない） */
-export const MAX_DAYS_OFF_TO_SKIP = 7;
+/** 年末年始（12/29〜1/3）か（Q-A39） */
+export function isYearEndHolidays(date: LocalDate): boolean {
+  return (date.month === 12 && date.day >= 29) || (date.month === 1 && date.day <= 3);
+}
+
+/**
+ * お休みの日（Q-A8・Q-A38・Q-A39）。「土日祝日はお休み」がオンのリストで、対象日が土日・祝日（設定がオンなら年末年始も）で、
+ * その日の情報が1件も無ければ true。祝日は japaneseHolidays の計算で決める（一覧は持たない）
+ */
+export function isDayOff(date: LocalDate, entriesCount: number, rule: DayOffRule): boolean {
+  if (!rule.weekendAndHolidays || entriesCount > 0) return false;
+  return date.isWeekend() || isJapaneseHoliday(date) || (rule.yearEnd && isYearEndHolidays(date));
+}
+
+/** お休みの日を飛ばして先へ進める日数の上限（年末年始と土日がつながっても届く日数。これを超えて続くときは飛ばさない） */
+export const MAX_DAYS_OFF_TO_SKIP = 14;
 
 /**
  * お休みの日を飛ばした対象日（Q-A38）。基準の対象日から1日ずつ見て、最初のお休みでない日を返す。

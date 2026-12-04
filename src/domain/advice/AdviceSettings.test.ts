@@ -14,6 +14,7 @@ describe('AdviceSettings', () => {
     expect(s.useAi).toBe(true);
     expect(s.showParade).toBe(true);
     expect(s.showSky).toBe(true);
+    expect(s.yearEndIsDayOff).toBe(true);
     expect(s.audience.isEmpty).toBe(true);
     expect(s.updatedAt).toBeNull();
   });
@@ -30,6 +31,22 @@ describe('AdviceSettings', () => {
     const restored = AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>);
     expect(restored.showParade).toBe(true);
     expect(restored.showSky).toBe(true);
+  });
+
+  it('年末年始をお休みにするかを変えられ、値の無い古いスナップショットはお休み（Q-A39）', () => {
+    const s = AdviceSettings.defaults().update({ yearEndIsDayOff: false }, actor, now);
+    expect(s.yearEndIsDayOff).toBe(false);
+    expect(AdviceSettings.restore(s.toSnapshot())).toEqual(s);
+    const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = s.toSnapshot();
+    delete old.yearEndIsDayOff;
+    expect(AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>).yearEndIsDayOff).toBe(true);
+  });
+
+  it('dayOffRuleFor: 土日祝日はリストごと、年末年始は世帯で共通', () => {
+    const s = AdviceSettings.defaults().withWeekendDayOff('swim', false, actor, now).update({ yearEndIsDayOff: false }, actor, now);
+    expect(s.dayOffRuleFor('swim')).toEqual({ weekendAndHolidays: false, yearEnd: false });
+    expect(s.dayOffRuleFor('nursery')).toEqual({ weekendAndHolidays: true, yearEnd: false });
+    expect(AdviceSettings.defaults().dayOffRuleFor('nursery')).toEqual({ weekendAndHolidays: true, yearEnd: true });
   });
 
   it('選んだリストだけで出す', () => {

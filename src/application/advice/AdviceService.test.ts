@@ -146,6 +146,24 @@ describe('AdviceService.getOrCreate', () => {
       expect(r.status === 'ready' && r.date.toString()).toBe('2026-11-24');
     });
 
+    it('年末年始も飛ばす（12/28(月)夜 → 12/29〜1/3(日) を飛ばして 1/4(月)。12/28 は普通の日。Q-A39）', async () => {
+      const r = await setup({ clock: new Date('2026-12-28T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2027-01-04', 'afterDayOff']);
+      const fri = await setup({ clock: new Date('2026-12-25T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(fri.status === 'ready' && fri.date.toString()).toBe('2026-12-28');
+    });
+
+    it('いちばん長い年末年始（2025年: 12/27(土)〜1/4(日) の9日）も上限内で飛ばす', async () => {
+      const r = await setup({ clock: new Date('2025-12-26T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && r.date.toString()).toBe('2026-01-05');
+    });
+
+    it('年末年始の設定がオフなら、年末の平日（12/28(月)）で止まる', async () => {
+      const settings = AdviceSettings.defaults().update({ yearEndIsDayOff: false }, null, now);
+      const r = await setup({ clock: new Date('2026-12-28T20:00:00+09:00'), info: infoOn(), settings }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2026-12-29', 'tomorrow']);
+    });
+
     it('12時前に土曜を開くと、今日（土）を飛ばして月曜', async () => {
       const r = await setup({ clock: new Date('2026-12-05T09:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
       expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2026-12-07', 'afterDayOff']);

@@ -61,6 +61,7 @@ describe('SupabaseAdviceRowMapper', () => {
           useAi: false,
           showParade: false,
           showSky: false,
+          yearEndIsDayOff: false,
         },
         'member-1',
         at,
@@ -72,6 +73,7 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
     expect(payload.show_parade).toBe(false);
     expect(payload.show_sky).toBe(false);
+    expect(payload.year_end_day_off).toBe(false);
     const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
   });
@@ -90,6 +92,8 @@ describe('SupabaseAdviceRowMapper', () => {
     // show_parade / show_sky（20261204001100）の前の行は出す
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).showParade).toBe(true);
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).showSky).toBe(true);
+    // year_end_day_off（20261205001200）の前の行は年末年始をお休みにする
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).yearEndIsDayOff).toBe(true);
   });
 });
 

@@ -81,6 +81,7 @@ export const SupabaseAdviceRowMapper = {
       use_ai: s.useAi,
       show_parade: s.showParade,
       show_sky: s.showSky,
+      year_end_day_off: s.yearEndIsDayOff,
     };
   },
 
@@ -103,6 +104,8 @@ export const SupabaseAdviceRowMapper = {
         // 列を足す前の Supabase（20261204001100 の前）でも読めるように、無ければ出す
         showParade: o.show_parade !== false,
         showSky: o.show_sky !== false,
+        // 列を足す前の Supabase（20261205001200 の前）でも読めるように、無ければお休み
+        yearEndIsDayOff: o.year_end_day_off !== false,
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),
       });
