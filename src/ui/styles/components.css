@@ -976,6 +976,16 @@
   font-size: 15px;
 }
 
+.member-list__owner {
+  flex: none;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
 .member-list__you {
   flex: none;
   padding: 1px var(--space-2);

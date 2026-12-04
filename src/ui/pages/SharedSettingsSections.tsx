@@ -27,12 +27,12 @@ function NoticeText({ notice }: { notice: Notice }) {
   );
 }
 
-/** 「世帯」: メンバー一覧（ほかのメンバーを外す）、表示名を変える（D4）、招待コードを発行（S6）、世帯から抜ける（Q17） */
+/** 「世帯」: メンバー一覧（代表はほかのメンバーを外せる。Q18）、表示名を変える（D4）、招待コードを発行（S6）、世帯から抜ける（Q17） */
 export function HouseholdSection({ shared }: { shared: SharedServices }) {
   const { household, session } = shared;
   const sessionState = useSharedSessionState(session);
   const me = sessionState.status === 'ready' ? sessionState.membership.member : shared.membership.member;
-  const { members, reload } = useMembers();
+  const { members, ownerId, reload } = useMembers();
   const [renaming, setRenaming] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -62,6 +62,9 @@ export function HouseholdSection({ shared }: { shared: SharedServices }) {
 
   // 読み込み前（オフラインで起動直後など）は自分だけ出す
   const list = members ?? [me];
+  // 外せるのは代表だけ（Q18）。代表が分からない間は出さない
+  const iAmOwner = ownerId === me.id;
+  const owner = list.find((m) => m.id === ownerId);
 
   return (
     <section className="card" aria-labelledby="household-title">
@@ -73,23 +76,33 @@ export function HouseholdSection({ shared }: { shared: SharedServices }) {
         {list.map((m) => (
           <li key={m.id} className="member-list__item">
             <span className="member-list__name">{m.id === me.id ? me.displayName : m.displayName}</span>
+            {m.id === ownerId && <span className="member-list__owner">代表</span>}
             {m.id === me.id ? (
               <span className="member-list__you">あなた</span>
             ) : (
-              <button
-                type="button"
-                className="button button--danger-outline member-list__remove"
-                onClick={() => {
-                  setNotice(null);
-                  setRemoving(m);
-                }}
-              >
-                外す
-              </button>
+              iAmOwner && (
+                <button
+                  type="button"
+                  className="button button--danger-outline member-list__remove"
+                  onClick={() => {
+                    setNotice(null);
+                    setRemoving(m);
+                  }}
+                >
+                  外す
+                </button>
+              )
             )}
           </li>
         ))}
       </ul>
+      {owner !== undefined && list.length > 1 && (
+        <p className="card__text">
+          {iAmOwner
+            ? 'あなたは世帯の代表（世帯を作った人）なので、ほかのメンバーを外せます。'
+            : `メンバーを外せるのは、世帯の代表（世帯を作った人）の「${owner.displayName}」だけです。`}
+        </p>
+      )}
       <NoticeText notice={notice} />
       <button
         type="button"

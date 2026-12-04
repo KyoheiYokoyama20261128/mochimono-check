@@ -55,7 +55,7 @@
 - 第2段階で「誰がチェック／リセットしたか」（`checkedBy` / `lastResetBy`）を記録・表示する。操作者は `now` と同様に引数で注入する（design.md 5.4）。第1段階では記録しない
 - リポジトリのメソッドは非同期（Promise）。UI は保存後に自分で再取得せず、`subscribe` の通知で更新する
 - 共有モードのリストの保存は楽観的更新（キャッシュを先に変えて通知し、失敗したら戻して通知し直す）。Realtime がつながっていて通知の無いリストは保存前の取得を省く（design.md 9.9・Q16）
-- 世帯から抜ける（最後の1人は不可）・ほかのメンバーを外すは RPC `leave_household` / `remove_household_member`（design.md 9.4・Q17）
+- 世帯から抜ける（最後の1人は不可）・ほかのメンバーを外すは RPC `leave_household` / `remove_household_member`（design.md 9.4・Q17）。外せるのは代表（世帯を作った人。抜けたらいちばん先に入った人）だけ（Q18）
 - ビルド時に `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` が無ければローカルモード（第1段階と同じ動き）を保つ。テストは実際の Supabase に接続しない（偽物のゲートウェイを使う）
 - `supabase/migrations/` の適用済みファイルは書き換えず、変更は新しいファイルで足す。テーブルには必ず RLS を付け、pgTAP（`supabase/tests/`）でテストする
 

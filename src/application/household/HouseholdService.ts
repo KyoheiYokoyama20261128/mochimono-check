@@ -2,7 +2,7 @@ import type { ChecklistRepository } from '../../domain/checklist/ChecklistReposi
 import { parseInviteCode } from '../../domain/household/InviteCode';
 import { normalizeDisplayName, type HouseholdId, type Member, type MemberId } from '../../domain/household/Member';
 import type { Clock } from '../../domain/shared/Clock';
-import type { HouseholdGateway, Invite, Membership } from './HouseholdGateway';
+import type { HouseholdGateway, Invite, MemberList, Membership } from './HouseholdGateway';
 import type { LocalUploadStateStore } from './LocalUploadStateStore';
 
 /**
@@ -41,7 +41,8 @@ export class HouseholdService {
     return this.gateway.createInvite();
   }
 
-  listMembers(): Promise<Member[]> {
+  /** メンバー一覧と代表（Q18） */
+  listMembers(): Promise<MemberList> {
     return this.gateway.listMembers();
   }
 
@@ -55,7 +56,7 @@ export class HouseholdService {
     return this.gateway.leaveHousehold();
   }
 
-  /** 同じ世帯の別のメンバーを外す（Q17） */
+  /** 同じ世帯の別のメンバーを外す（Q17）。代表でなければ NotHouseholdOwnerError（Q18） */
   removeMember(memberId: MemberId): Promise<void> {
     return this.gateway.removeMember(memberId);
   }

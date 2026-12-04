@@ -7,6 +7,15 @@ export interface Membership {
   member: Member;
 }
 
+/**
+ * 世帯のメンバー一覧と代表（Q18）。代表 = 世帯を作った人。その人がもう世帯にいなければ、いちばん先に入った人。
+ * ほかのメンバーを外せるのは代表だけ。ownerId は分からなければ（代表の列が無い古いサーバー）null
+ */
+export interface MemberList {
+  members: Member[];
+  ownerId: MemberId | null;
+}
+
 /** 発行した招待コード。code は正規化済みの6文字（表示は formatInviteCode） */
 export interface Invite {
   code: string;
@@ -30,8 +39,8 @@ export interface HouseholdGateway {
    * InvalidInviteCodeError / TooManyJoinAttemptsError / AlreadyInHouseholdError / HouseholdFullError
    */
   joinHousehold(code: string, displayName: string): Promise<Membership>;
-  /** 世帯のメンバー一覧（RPC list_household_members） */
-  listMembers(): Promise<Member[]>;
+  /** 世帯のメンバー一覧と代表（RPC list_household_members） */
+  listMembers(): Promise<MemberList>;
   /** 自分の表示名を変える（RPC update_my_display_name） */
   updateMyDisplayName(displayName: string): Promise<Member>;
   /**
@@ -39,7 +48,10 @@ export interface HouseholdGateway {
    * 世帯の最後の1人なら LastMemberError
    */
   leaveHousehold(): Promise<void>;
-  /** 同じ世帯の別のメンバーを外す（RPC remove_household_member。Q17）。もう外れていれば何もしない */
+  /**
+   * 同じ世帯の別のメンバーを外す（RPC remove_household_member。Q17）。もう外れていれば何もしない。
+   * 自分が代表でなければ NotHouseholdOwnerError（Q18）
+   */
   removeMember(memberId: MemberId): Promise<void>;
   /** リストを世帯に追加する。同じ ID のリストがすでにあれば飛ばす（RPC import_checklists） */
   importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }>;

@@ -1,5 +1,5 @@
-import type { HouseholdGateway, Invite, Membership } from '../application/household/HouseholdGateway';
-import { AlreadyInHouseholdError, InvalidInviteCodeError, LastMemberError } from '../application/household/errors';
+import type { HouseholdGateway, Invite, MemberList, Membership } from '../application/household/HouseholdGateway';
+import { AlreadyInHouseholdError, InvalidInviteCodeError, LastMemberError, NotHouseholdOwnerError } from '../application/household/errors';
 import type { Checklist, ChecklistId } from '../domain/checklist/Checklist';
 import { Member, type HouseholdId, type MemberId } from '../domain/household/Member';
 
@@ -135,9 +135,15 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     return this.membership;
   }
 
-  async listMembers(): Promise<Member[]> {
+  async listMembers(): Promise<MemberList> {
     this.begin('listMembers');
-    return [...(this.members.get(this.requireMembership().householdId) ?? [])];
+    const { householdId } = this.requireMembership();
+    return { members: this.membersOf(householdId), ownerId: this.ownerOf(householdId) };
+  }
+
+  /** 世帯の代表（Q18）。偽物では、いちばん先に加わったメンバー（世帯を作った人。抜けたら次の人） */
+  ownerOf(householdId: HouseholdId): MemberId | null {
+    return this.members.get(householdId)?.[0]?.id ?? null;
   }
 
   async updateMyDisplayName(displayName: string): Promise<Member> {
@@ -167,6 +173,7 @@ export class FakeHouseholdGateway implements HouseholdGateway {
     this.begin('removeMember');
     const { householdId, member } = this.requireMembership();
     if (memberId === member.id) throw new Error('cannot_remove_self');
+    if (this.ownerOf(householdId) !== member.id) throw new NotHouseholdOwnerError();
     this.deleteMember(householdId, memberId);
     this.emitMembersChanged(householdId);
   }

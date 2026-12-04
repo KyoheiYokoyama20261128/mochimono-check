@@ -19,6 +19,7 @@
 - 更新: 2026-11-29 準備OKの「ピロリン」を合成音から利用者が用意した音声ファイル `public/sounds/junbi-ok.mp3` に変更（「ポン」は合成のまま）。最初の `prime()` で読み込んで decode し、読み込み前・失敗時は従来の合成音で代用。固定の音量 `READY_SAMPLE_GAIN = 0.18`。オフラインでも鳴るよう Service Worker のキャッシュに mp3 を追加（4.6・2章・8.1）
 - 更新: 2026-12-04 画面ロックから戻ると再起動するまで効果音が鳴らなくなる不具合を修正。裏に回ったら AudioContext を閉じ、次のタップで作り直す。`running` でなければ `resume()` せず作り直す（4.6「iPhone の注意」）
 - 更新: 2026-12-04 確認事項 Q16・Q17 の回答を反映。共有モードのチェックを楽観的更新に変更（タップ直後に表示を変え、保存に失敗したら元に戻してエラー表示。Realtime がつながっていて変更の通知が無いリストは保存前の取得を省く）。効果音は表示が変わったときに鳴らす。世帯から抜ける・メンバーを外すを追加（RPC `leave_household` / `remove_household_member`、マイグレーション `20261206001300_leave_household.sql`）（4.6・8.1・9.4・9.9・9.12・9.13・9.17）
+- 更新: 2026-12-04 確認事項 Q18 の回答を反映。メンバーを外せるのを世帯の「代表」（世帯を作った人。その人が抜けたら、いちばん先に入った人）だけにした。`list_household_members` に `is_owner` を足し、`remove_household_member` は代表以外なら `not_household_owner`（マイグレーション `20261207001400_household_owner.sql`）（8.1・9.4・9.12）
 - 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 更新: 2026-12-01 追加機能（園の資料の登録・明日のアドバイス・電車パレード）の設計を別の設計書 `docs/design-advice.md` に作成（本書の内容は変更なし）
 - 更新: 2026-12-01 追加機能の Q-A1 回答により、共有モードで登録情報・アドバイスの設定・アドバイスを Supabase に保存する。テーブル・RLS・RPC は `docs/design-advice.md` 2.6（マイグレーション `20261201000800_advice.sql` / `20261201000900_info_sources.sql` を追加予定）
@@ -893,7 +894,8 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 招待コードは31種の英数字6文字・最新1つだけ有効・失敗は1時間10回まで | 口頭や LINE で伝えやすく、読み間違えやすい文字（0/O, 1/I/L）がない。総当たりを防ぐ | 長いランダム文字列、リンク |
 | 「共有に移す」は追加（同じ ID は飛ばす）で、ローカルは消さない | 何度押しても安全。Safari 本体とホーム画面版の両方から移せる。失敗しても元データが残る | 全置き換え、移したらローカルを消す |
 | 自分ひとり・リスト0件の世帯からは招待で移れる | 間違えて「新しく世帯を作る」を押した人を救う。データを失う心配がない場合に限る | 退出機能を作る、移れない |
-| 世帯から抜ける・ほかのメンバーを外すを設定画面に置く（2026-12-04、Q17）。最後の1人は抜けられない。外すのはメンバーならだれでもできる（役割は作らない） | 夫婦2人でも、間違えて参加した・端末を替えたなどで困る場面がある。最後の1人が抜けると世帯とデータが宙に浮くので、残す。夫婦2人の利用で管理者を分ける意味は薄い | 画面を作らず Supabase で行を消す、最後の1人が抜けたら世帯ごと消す、作った人だけが外せる |
+| 世帯から抜ける・ほかのメンバーを外すを設定画面に置く（2026-12-04、Q17）。最後の1人は抜けられない | 夫婦2人でも、間違えて参加した・端末を替えたなどで困る場面がある。最後の1人が抜けると世帯とデータが宙に浮くので、残す | 画面を作らず Supabase で行を消す、最後の1人が抜けたら世帯ごと消す |
+| ほかのメンバーを外せるのは世帯の代表だけ。代表は世帯を作った人で、その人が抜けたら、いちばん先に入った人（2026-12-04、Q18） | 招待した側（作った人）が世帯を管理するほうが分かりやすく、参加した人に作った人を外されない。代表を列に持たずその時のメンバーから決めるので、代表が抜けても外せる人がいなくならない | だれでも外せる（当初の案）、作った人だけで代わりを決めない、代表を選び直す画面を作る |
 | ログアウトはこの端末だけ | 1台でログアウトしても他の端末（相手ではなく自分の別端末）は使い続けられる | 全端末からログアウト |
 | 持ち物のアイコンは ID の文字列（`Item.icon`）で持ち、画像と一覧は UI 層（`src/ui/item-icons/`）に置く。ドメインは形式だけ検証する（2026-11-29） | 画像・名前は表示の都合で、業務ルールではない。一覧にあるかまで検証すると、新しい版で足したアイコンが古い版で「壊れたデータ」になり読み飛ばされる（5.7） | 画像そのもの（data URL）を保存する、ドメインで一覧を持つ |
 | アイコンはいらすとやの固定の画像から選ぶ。写真の撮影・自由な画像は使わない | 子どもに分かりやすい絵柄がそろう。データが小さく、Supabase に画像を置かずに済む（Storage・容量・RLS が不要）（5.7） | カメラで撮った写真、絵文字 |
@@ -925,6 +927,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 
 - **Q16. チェックの反応の速さ** → 実機で**遅く感じる時がある**ため、**楽観的更新を入れる**（2026-12-04）。タップ直後に表示を変えて効果音を鳴らし、保存に失敗したら元に戻してエラーを出す。あわせて、Realtime がつながっていて変更の通知が来ていないリストは保存前の取得（往復1回）を省く（9.9・9.13）。
 - **Q17. 世帯からの退出・メンバーの削除** → **追加する**（2026-12-04）。アプリの設定（S5）の「世帯」に、ほかのメンバーの「外す」と「世帯から抜ける」（どちらも確認ダイアログ）。最後の1人は抜けられない。外された・抜けた人は世帯の準備（H1）に戻り、知らせを出す。その人の記録（チェックした人など）は名前が出なくなる（9.4・9.12）。
+- **Q18. メンバーを外せる人** → **世帯を作った人だけ**にする（2026-12-04）。作った人が抜けたら、残っている中でいちばん先に入った人が代わる（この人たちを「代表」と呼ぶ）。設定の「世帯」で代表に「代表」の印を付け、代表でない人には「外す」を出さず「メンバーを外せるのは、世帯の代表（世帯を作った人）の「○○」だけです。」と出す（9.4・9.12）。
 
 #### 未回答
 - なし
@@ -1246,6 +1249,7 @@ grant select, insert, update, delete on table public.checklists, public.items to
 - どちらも `security definer`。2人が同時に互いを外す・抜けると0人になり得るので、世帯ごとの `pg_advisory_xact_lock` で1つずつ実行する。`authenticated` だけが実行できる。
 - 消したメンバーの記録（`checked_by` / `last_reset_by` / `created_by` / `updated_by` など）は外部キーの `on delete set null` で空になり、画面では名前が出なくなる。その人が発行した招待コードは `on delete cascade` で消える（使えなくなる）。リスト・登録情報は世帯に残る。
 - テストは `supabase/tests/13_leave_household.test.sql`。
+- **外せるのは代表だけ（2026-12-04、Q18。`20261207001400_household_owner.sql`）**: 代表 = 世帯を作った人（`households.created_by` のユーザーのメンバー行）。その人がもう世帯にいなければ、`created_at`・`id` の順でいちばん先のメンバー。列には持たず `private.household_owner_id(household_id)` で毎回決める。`remove_household_member` はロックを取ったあと、自分が代表でなければ `not_household_owner`（`NotHouseholdOwnerError`）。`list_household_members` の戻り値に `is_owner boolean` を足した（戻り値の列が変わるので作り直し）。アプリは `is_owner` の無い古いサーバーでは代表を `null` とし、「外す」を出さない。テストは `supabase/tests/14_household_owner.test.sql`。
 
 #### `supabase/migrations/20261128000300_functions.sql`
 
@@ -1789,10 +1793,10 @@ export interface HouseholdGateway {
   createHousehold(displayName: string): Promise<Membership>;         // RPC create_household
   createInvite(): Promise<Invite>;                                   // RPC create_invite
   joinHousehold(code: string, displayName: string): Promise<Membership>; // RPC join_household。status を各エラーに変える
-  listMembers(): Promise<Member[]>;                                  // RPC list_household_members
+  listMembers(): Promise<MemberList>;                                // RPC list_household_members。{ members, ownerId }（ownerId は代表。Q18）
   updateMyDisplayName(displayName: string): Promise<Member>;         // RPC update_my_display_name
   leaveHousehold(): Promise<void>;                                   // RPC leave_household。last_member は LastMemberError（Q17）
-  removeMember(memberId: MemberId): Promise<void>;                   // RPC remove_household_member（Q17）
+  removeMember(memberId: MemberId): Promise<void>;                   // RPC remove_household_member（Q17）。代表でなければ NotHouseholdOwnerError（Q18）
   importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }>; // RPC import_checklists
   subscribeMembers(householdId: HouseholdId, listener: () => void): () => void; // Realtime household_members（DELETE は絞り込めないので世帯を問わず受けて通知する）
 }
@@ -1813,7 +1817,7 @@ export class HouseholdService {
   createHousehold(displayName: string): Promise<Membership>;          // normalizeDisplayName してから
   joinHousehold(code: string, displayName: string): Promise<Membership>; // parseInviteCode・normalizeDisplayName してから
   issueInvite(): Promise<Invite>;
-  listMembers(): Promise<Member[]>;
+  listMembers(): Promise<MemberList>;
   renameMe(displayName: string): Promise<Member>;
   subscribeMembers(householdId: HouseholdId, listener: () => void): () => void;
 
@@ -2126,7 +2130,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - リストの画面（S2〜S4）の操作が `ChecklistNotFoundError` で失敗したら、`useLeaveOnListNotFound()` で一覧へ置き換える（エラーは出さない）。`ChecklistService` は保存の前に `findById` で読み直すので、相手が消したリストは保存の前に「無い」と分かり、その場合リポジトリの `deleted` 通知（9.9）は出ないため。
 
 #### 実装で決めた細部（9.16 ステップ9: 設定）
-- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。「世帯」のカードは、メンバー一覧（自分以外の行に「外す」）→「表示名を変える」→「招待コードを発行」→「世帯から抜ける」（赤枠。2026-12-04 追加、Q17）。外す・抜けるは確認ダイアログ（抜けるとき最後の1人なら、ダイアログ内に「あなたが世帯の最後の1人のため、抜けられません」）。抜けた・外された（`SharedSessionController` が ready の間メンバーの変更を購読し、通知で所属を確かめ直す）ら H1 に戻り、上に「世帯から抜けました。」／「世帯から外されました。」を出す。並びは「世帯」→「この端末のリストを共有に移す」→「効果音」（4.6、2026-11-29 追加）→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階の並びの先頭に「効果音」が加わるだけ。
+- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。「世帯」のカードは、メンバー一覧（代表の行に「代表」の印。自分が代表なら自分以外の行に「外す」、Q18）→代表についての一文→「表示名を変える」→「招待コードを発行」→「世帯から抜ける」（赤枠。2026-12-04 追加、Q17）。外す・抜けるは確認ダイアログ（抜けるとき最後の1人なら、ダイアログ内に「あなたが世帯の最後の1人のため、抜けられません」）。抜けた・外された（`SharedSessionController` が ready の間メンバーの変更を購読し、通知で所属を確かめ直す）ら H1 に戻り、上に「世帯から抜けました。」／「世帯から外されました。」を出す。並びは「世帯」→「この端末のリストを共有に移す」→「効果音」（4.6、2026-11-29 追加）→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階の並びの先頭に「効果音」が加わるだけ。
 - 「世帯」のメンバー一覧は `useMembers()`。自分には「あなた」のバッジを付け、自分の表示名は `session` の状態（`updateMembership` 後の最新）から出す。一覧を読めていない間は自分だけを出す。
 - D4 で保存したら `household.renameMe` → `session.updateMembership(member)` → `useMembers().reload()`、「表示名を「◯◯」に変えました」。
 - 「この端末のリストを共有に移す」の結果の文言は `uploadResultMessage`: 「3件のリストを共有に移しました」「1件のリストを共有に移しました（2件はすでに共有済みでした）」、全部飛ばしたら「3件のリストはすべて共有済みでした」。ローカルは消さないので、移したあとも項目は残る（2回押しても重複しない）。

@@ -68,7 +68,9 @@ describe('HouseholdService', () => {
       const m = await service.joinHousehold('k7q-4mz', ' ママ ');
       expect(m.householdId).toBe(householdId);
       expect(m.member.displayName).toBe('ママ');
-      expect((await service.listMembers()).map((x) => x.displayName)).toEqual(['パパ', 'ママ']);
+      const list = await service.listMembers();
+      expect(list.members.map((x) => x.displayName)).toEqual(['パパ', 'ママ']);
+      expect(list.ownerId).toBe(list.members[0]?.id); // 世帯を作ったパパが代表
     });
 
     it('joinHousehold は形式が違えば通信せずに ValidationError', async () => {
@@ -96,7 +98,7 @@ describe('HouseholdService', () => {
       await service.createHousehold('パパ');
       const member = await service.renameMe(' とうちゃん ');
       expect(member.displayName).toBe('とうちゃん');
-      expect((await service.listMembers()).map((m) => m.displayName)).toEqual(['とうちゃん']);
+      expect((await service.listMembers()).members.map((m) => m.displayName)).toEqual(['とうちゃん']);
       await expect(service.renameMe('')).rejects.toBeInstanceOf(ValidationError);
       expect(gateway.calls.updateMyDisplayName).toBe(1);
     });
