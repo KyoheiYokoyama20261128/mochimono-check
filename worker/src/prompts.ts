@@ -2,7 +2,7 @@ import type { AdviceRequestPayload, AdviceSectionSpecPayload, ExtractRequestPayl
 
 /** アドバイスのシステム指示（design-advice.md 3.3） */
 export function adviceSystemInstruction(req: Pick<AdviceRequestPayload, 'listName' | 'dayLabel'>): string {
-  const day = req.dayLabel === 'today' ? '今日' : '明日';
+  const day = req.dayLabel === 'today' ? '今日' : req.dayLabel === 'tomorrow' ? '明日' : 'お休み明けの日';
   return [
     `あなたは子どもの保護者に、${day}の準備のアドバイスをする係です。`,
     `- 保護者は「${req.listName}」という持ち物リストの準備を終えたところです。`,

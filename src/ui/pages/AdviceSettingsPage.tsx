@@ -220,10 +220,10 @@ function WeekendSection({
   return (
     <section className="card" aria-labelledby="weekend-title">
       <h2 id="weekend-title" className="card__title">
-        土日はお休みの日とみなす
+        土日祝日はお休みの日とみなす
       </h2>
       <p className="card__text">
-        オフにすると、土日も普通の日としてアドバイスを出します（スイミングなど土日に使うリスト向け）。
+        オンのリストは、土日祝日（その日の情報が無い日）を飛ばして、お休み明けの日のアドバイスを出します。オフにすると、土日祝日も普通の日としてアドバイスを出します（スイミングなど土日に使うリスト向け）。
       </p>
       {lists.length === 0 && <p className="card__text">リストがまだありません。</p>}
       {lists.map((l) => (

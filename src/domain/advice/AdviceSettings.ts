@@ -194,7 +194,7 @@ export class AdviceSettings {
     return this.update({ adviceChecklistIds: enabled ? [...rest, checklistId] : rest }, actor, now);
   }
 
-  /** リストの「土日はお休みの日とみなす」を切り替える */
+  /** リストの「土日祝日はお休みの日とみなす」を切り替える */
   withWeekendDayOff(checklistId: string, dayOff: boolean, actor: MemberId | null, now: Date): AdviceSettings {
     const rest = this.noDayOffChecklistIds.filter((x) => x !== checklistId);
     return this.update({ noDayOffChecklistIds: dayOff ? rest : [...rest, checklistId] }, actor, now);

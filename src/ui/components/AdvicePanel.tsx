@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import type { AdviceResult } from '../../application/advice/AdviceService';
 import type { AdviceEntry } from '../../domain/advice/AdviceContext';
 import type { AdviceBasisEntry, AdviceBasisNotice } from '../../domain/advice/Advice';
-import { dayLabelText } from '../../domain/advice/targetDate';
+import { dayLabelText, type DayLabel } from '../../domain/advice/targetDate';
 import { infoLine, weatherSummary } from '../format/adviceFormat';
 import { errorMessage } from '../format/errorMessage';
 import type { AdviceState } from '../hooks/useAdvice';
@@ -58,7 +58,7 @@ function InfoList({ entries, moreLabel }: { entries: readonly { heading: string;
   );
 }
 
-function DayInfo({ dayLabel, entries }: { dayLabel: 'today' | 'tomorrow'; entries: readonly (AdviceBasisEntry | AdviceEntry)[] }) {
+function DayInfo({ dayLabel, entries }: { dayLabel: DayLabel; entries: readonly (AdviceBasisEntry | AdviceEntry)[] }) {
   if (entries.length === 0) return null;
   const related = entries.filter((e) => !('related' in e) || e.related);
   const others = entries.filter((e) => 'related' in e && !e.related);

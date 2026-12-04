@@ -142,7 +142,7 @@ function entryFrom(v: unknown, path: string): AdviceBasisEntry {
 /** 元情報の写し（localStorage と Supabase の basis 列で共通） */
 export function basisFromRaw(v: unknown, path: string): AdviceBasis {
   const o = rec(v, path);
-  const dayLabel = o.dayLabel === 'today' ? 'today' : 'tomorrow';
+  const dayLabel = o.dayLabel === 'today' || o.dayLabel === 'afterDayOff' ? o.dayLabel : 'tomorrow';
   return {
     listName: requireString(o, 'listName', path),
     dayLabel,

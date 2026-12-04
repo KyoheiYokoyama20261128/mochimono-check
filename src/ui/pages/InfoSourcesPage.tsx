@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { Advice } from '../../domain/advice/Advice';
-import type { DayLabel } from '../../domain/advice/targetDate';
+import type { AdviceChecklistRef, AdviceForList } from '../../application/advice/AdviceService';
+import { dayLabelText } from '../../domain/advice/targetDate';
 import type { InfoSource } from '../../domain/info/InfoSource';
-import type { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ChevronRightIcon, PlusIcon, TrashIcon } from '../components/icons';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
-import { adviceHeading } from '../format/adviceFormat';
+import { adviceHeading, targetDayText } from '../format/adviceFormat';
 import { errorMessage } from '../format/errorMessage';
 import { formatTime } from '../format/formatRelativeDateTime';
 import { entryCountText, periodText, sourceByText } from '../format/infoFormat';
@@ -114,27 +114,31 @@ function latestUpdateOf(sources: readonly InfoSource[]): Date | null {
 
 type AdviceListState =
   | { status: 'loading' }
-  | { status: 'ready'; date: LocalDate; dayLabel: DayLabel; advices: Advice[] }
+  | { status: 'ready'; rows: AdviceForList[] }
   | { status: 'error'; error: unknown };
 
 /**
  * 対象日に作ったアドバイスの一覧と作り直し（design-advice.md 5.5、Q-A16）。
- * まだ作っていないリストは出さない。リスト・対象日ごとに上限まで
+ * 対象日はリストごと（お休みの日を飛ばすと変わる。Q-A38）。まだ作っていないリストは出さない。リスト・対象日ごとに上限まで
  */
 function AdviceRegenerationSection({ latestUpdate }: { latestUpdate: Date | null }) {
   const { advice } = useServices();
   const lists = useChecklists();
   const [state, setState] = useState<AdviceListState>({ status: 'loading' });
-  const [target, setTarget] = useState<{ id: string; name: string; count: number } | null>(null);
+  const [target, setTarget] = useState<{ id: string; name: string; count: number; day: string } | null>(null);
+  const refs = lists.status === 'ready' ? lists.data.map((l) => ({ id: l.id, name: l.name })) : null;
+  const refsKey = refs === null ? null : JSON.stringify(refs);
 
   useEffect(() => {
+    if (refsKey === null) return;
+    const checklists = JSON.parse(refsKey) as AdviceChecklistRef[];
     let alive = true;
     let generation = 0;
     const load = () => {
       const current = ++generation;
-      advice.advice.listForTargetDate().then(
-        (r) => {
-          if (alive && current === generation) setState({ status: 'ready', ...r });
+      advice.advice.listForTargets(checklists).then(
+        (rows) => {
+          if (alive && current === generation) setState({ status: 'ready', rows });
         },
         (error: unknown) => {
           if (alive && current === generation) setState({ status: 'error', error });
@@ -147,35 +151,39 @@ function AdviceRegenerationSection({ latestUpdate }: { latestUpdate: Date | null
       alive = false;
       off();
     };
-  }, [advice]);
+  }, [advice, refsKey]);
 
   if (state.status !== 'ready') return null;
   const limit = advice.advice.regenerationLimit;
-  const nameOf = (a: Advice) =>
-    (lists.status === 'ready' ? lists.data.find((l) => l.id === a.checklistId)?.name : undefined) ?? a.basis.listName;
-  const dayWord = state.dayLabel === 'today' ? '今日' : '明日';
+  const made = state.rows.flatMap((r) => (r.advice === null ? [] : [{ ...r, advice: r.advice }]));
+  const nameOf = (a: Advice) => refs?.find((l) => l.id === a.checklistId)?.name ?? a.basis.listName;
+  // 対象日がすべてのリストで同じなら見出しに出し、違えば行ごとに出す
+  const first = state.rows[0];
+  const sameDay = first !== undefined && state.rows.every((r) => r.date.equals(first.date) && r.dayLabel === first.dayLabel);
   // 資料を登録・直したあとに作ったアドバイスでなければ、作り直しを案内する
-  const showHint = latestUpdate !== null && state.advices.some((a) => a.generatedAt.getTime() < latestUpdate.getTime());
+  const showHint = latestUpdate !== null && made.some((r) => r.advice.generatedAt.getTime() < latestUpdate.getTime());
 
   return (
     <section className="card" aria-labelledby="regenerate-title">
       <h2 id="regenerate-title" className="card__title">
-        {adviceHeading(state.date, state.dayLabel)}
+        {sameDay ? adviceHeading(first.date, first.dayLabel) : 'アドバイス'}
       </h2>
       {showHint && <p className="card__text info-hint">登録した情報をアドバイスに反映するには作り直してください</p>}
-      {state.advices.length === 0 ? (
+      {made.length === 0 ? (
         <p className="card__text">まだ作っていません（準備OKになると作ります）</p>
       ) : (
         <ul className="advice-rows">
-          {state.advices.map((a) => {
+          {made.map(({ advice: a, date, dayLabel }) => {
             const left = limit - a.regenerationCount;
             const name = nameOf(a);
+            const day = targetDayText(date, dayLabel);
             return (
               <li key={a.checklistId} className="advice-row">
                 <div className="advice-row__body">
                   <span className="advice-row__name">{name}</span>
                   <span className="advice-row__text">{a.sections[0]?.text ?? ''}</span>
                   <span className="advice-row__meta">
+                    {!sameDay && `${day}・`}
                     {formatTime(a.generatedAt)} 作成・作り直し {a.regenerationCount}/{limit}
                   </span>
                 </div>
@@ -183,7 +191,7 @@ function AdviceRegenerationSection({ latestUpdate }: { latestUpdate: Date | null
                   type="button"
                   className="button button--secondary advice-row__button"
                   disabled={left <= 0}
-                  onClick={() => setTarget({ id: a.checklistId, name, count: left })}
+                  onClick={() => setTarget({ id: a.checklistId, name, count: left, day: dayLabelText(dayLabel) })}
                 >
                   作り直す
                 </button>
@@ -195,7 +203,7 @@ function AdviceRegenerationSection({ latestUpdate }: { latestUpdate: Date | null
       )}
       <ConfirmDialog
         open={target !== null}
-        title={`${target?.name ?? ''}の${dayWord}のアドバイスを作り直しますか？`}
+        title={`${target?.name ?? ''}の${target?.day ?? ''}のアドバイスを作り直しますか？`}
         message={`天気と登録情報を取り直して作ります（今日あと${target?.count ?? 0}回）。`}
         confirmLabel="作り直す"
         onConfirm={async () => {

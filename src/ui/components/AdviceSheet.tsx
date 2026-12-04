@@ -2,7 +2,6 @@ import { useId, type ReactNode } from 'react';
 import type { AdviceChecklistRef } from '../../application/advice/AdviceService';
 import { adviceHeading } from '../format/adviceFormat';
 import { useAdvice } from '../hooks/useAdvice';
-import { useServices } from '../ServiceContext';
 import { AdvicePanel } from './AdvicePanel';
 import { Modal } from './Modal';
 import { WeatherSky } from './WeatherSky';
@@ -23,11 +22,13 @@ interface Props {
  */
 export function AdviceSheet({ open, onClose, checklist, header, showSky = false }: Props) {
   const titleId = useId();
-  const { advice } = useServices();
   const state = useAdvice(checklist, open);
-  // 結果が届いたらその対象日（開いている間に12時をまたいでも、表示中のアドバイスの日付に合わせる）
-  const target =
-    state.status === 'done' && state.result.status !== 'disabled' ? state.result : advice.advice.target();
+  // 結果が届いたらその対象日（開いている間に12時をまたいでも、表示中のアドバイスの日付に合わせる）。
+  // 対象日はお休みの日を飛ばすとリストごとに変わる（Q-A38）ので、届くまでは日付を出さない
+  const heading =
+    state.status === 'done' && state.result.status !== 'disabled'
+      ? adviceHeading(state.result.date, state.result.dayLabel)
+      : 'アドバイス';
   const dayOff = state.status === 'done' && state.result.status === 'ready' && state.result.advice.basis.isDayOff;
   // 空模様はアドバイスの元になった天気で描く。作っている間は場所だけ取り、天気が無ければ出さない。
   // 電車パレード（header）があれば空の中を走らせる（Q-A34）。空を出さないときはこれまでどおりパレードだけ
@@ -48,7 +49,7 @@ export function AdviceSheet({ open, onClose, checklist, header, showSky = false 
         </button>
         {skyWeather === undefined ? header : <WeatherSky weather={skyWeather} ground={header} />}
         <h2 id={titleId} className="advice-sheet__title">
-          {adviceHeading(target.date, target.dayLabel)}
+          {heading}
           {dayOff && <span className="advice-sheet__badge">お休みの日</span>}
         </h2>
         <AdvicePanel state={state} />

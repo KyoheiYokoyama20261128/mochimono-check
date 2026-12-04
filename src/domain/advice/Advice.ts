@@ -2,6 +2,7 @@ import { DomainError } from '../checklist/errors';
 import { LocalDate } from '../shared/LocalDate';
 import type { AdviceContext } from './AdviceContext';
 import type { AdviceTemplate } from './AdviceTemplate';
+import type { DayLabel } from './targetDate';
 
 export type AdviceSource = 'gemini' | 'rule';
 export type FallbackReason = 'unavailable' | 'limit' | 'invalid';
@@ -42,7 +43,7 @@ export interface AdviceBasisNotice {
 /** アドバイスを作った時点の元情報の写し（design-advice.md 2.4） */
 export interface AdviceBasis {
   readonly listName: string;
-  readonly dayLabel: 'today' | 'tomorrow';
+  readonly dayLabel: DayLabel;
   readonly isDayOff: boolean;
   readonly weather: AdviceBasisWeather;
   readonly entries: readonly AdviceBasisEntry[];

@@ -1,6 +1,8 @@
+import { isJapaneseHoliday } from '../shared/japaneseHolidays';
 import { LocalDate } from '../shared/LocalDate';
 
-export type DayLabel = 'today' | 'tomorrow';
+/** 対象日の呼び方。afterDayOff は今日・明日がお休みの日で、その先の最初の普通の日（Q-A38） */
+export type DayLabel = 'today' | 'tomorrow' | 'afterDayOff';
 
 export interface AdviceTarget {
   date: LocalDate;
@@ -17,16 +19,39 @@ export function adviceTargetDate(now: Date, switchHour: number): AdviceTarget {
 }
 
 /**
- * お休みの日（Q-A8）。「土日はお休み」がオンのリストで、対象日が土日で、その日の情報が1件も無ければ true。
- * 祝日の一覧は持たない（平日の祝日は普通の日）
+ * お休みの日（Q-A8・Q-A38）。「土日祝日はお休み」がオンのリストで、対象日が土日か祝日で、その日の情報が1件も無ければ true。
+ * 祝日は japaneseHolidays の計算で決める（一覧は持たない）
  */
 export function isDayOff(date: LocalDate, entriesCount: number, weekendIsDayOff: boolean): boolean {
-  return weekendIsDayOff && date.isWeekend() && entriesCount === 0;
+  return weekendIsDayOff && (date.isWeekend() || isJapaneseHoliday(date)) && entriesCount === 0;
 }
 
-/** 「今日」「明日」 */
+/** お休みの日を飛ばして先へ進める日数の上限（これを超えて続くときは飛ばさない） */
+export const MAX_DAYS_OFF_TO_SKIP = 7;
+
+/**
+ * お休みの日を飛ばした対象日（Q-A38）。基準の対象日から1日ずつ見て、最初のお休みでない日を返す。
+ * 飛ばしたときの呼び方は「お休み明け」。上限まで全部お休みなら基準の日のまま（お休みの日として出す）
+ * @param check その日がお休みの日か（その日の情報の件数を調べるため非同期）と、その日に集めたもの
+ */
+export async function skipDaysOff<T>(
+  base: AdviceTarget,
+  check: (date: LocalDate) => Promise<{ off: boolean; value: T }>,
+): Promise<AdviceTarget & { isDayOff: boolean; value: T }> {
+  const first = await check(base.date);
+  if (!first.off) return { ...base, isDayOff: false, value: first.value };
+  let date = base.date;
+  for (let i = 0; i < MAX_DAYS_OFF_TO_SKIP; i++) {
+    date = date.plusDays(1);
+    const r = await check(date);
+    if (!r.off) return { date, dayLabel: 'afterDayOff', isDayOff: false, value: r.value };
+  }
+  return { ...base, isDayOff: true, value: first.value };
+}
+
+/** 「今日」「明日」「お休み明け」 */
 export function dayLabelText(label: DayLabel): string {
-  return label === 'today' ? '今日' : '明日';
+  return label === 'today' ? '今日' : label === 'tomorrow' ? '明日' : 'お休み明け';
 }
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'] as const;

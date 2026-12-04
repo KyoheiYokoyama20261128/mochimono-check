@@ -72,7 +72,7 @@
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する
-- お休みの日（`isDayOff`）は「対象日が土日で、その日の情報が1件も無い」日。祝日の一覧は持たない。この判定はリストごとに切り替えられる（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン、土日に使うリストはオフ＝`noDayOffChecklistIds` に入れる）
+- お休みの日（`isDayOff`）は「対象日が土日か祝日で、その日の情報が1件も無い」日。祝日は一覧を持たず `isJapaneseHoliday` で計算する。お休みの日は飛ばして、その先の最初の普通の日（「お休み明け」、`dayLabel: 'afterDayOff'`）のアドバイスを作る（`skipDaysOff`、最大7日。design-advice.md Q-A38）。この判定はリストごとに切り替えられる（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン、土日に使うリストはオフ＝`noDayOffChecklistIds` に入れる）
 - ルール判定で、登録情報に無い一般的な持ち物（水筒・帽子など）は出さない
 - 登録した情報はすべて Gemini に渡してよい（名前の置き換えはしない）。ただし外部に送る形は `AdviceContext.toExternalPayload()` の1か所で作る（ID・作成者・日時は送らない）。送る項目を変えたらテストと設計書を同時に直す
 - 地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値

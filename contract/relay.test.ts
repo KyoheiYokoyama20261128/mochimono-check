@@ -89,6 +89,8 @@ const adviceRequest = () => ({
 describe('validateAdviceRequest', () => {
   it('正しい本文はそのまま通す', () => {
     expect(validateAdviceRequest(adviceRequest())).toEqual(adviceRequest());
+    const afterDayOff = { ...adviceRequest(), dayLabel: 'afterDayOff' as const };
+    expect(validateAdviceRequest(afterDayOff)).toEqual(afterDayOff);
   });
 
   it.each<[string, (r: ReturnType<typeof adviceRequest>) => unknown]>([
