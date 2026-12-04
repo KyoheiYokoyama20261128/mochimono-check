@@ -2,6 +2,9 @@
   {
     "id": "tshirt",
     "label": "Tシャツ",
+    "aliases": [
+      "シャツ"
+    ],
     "file": "tshirt.png",
     "source": "https://www.irasutoya.com/2017/06/blog-post_76.html",
     "title": "男の子のシャツのイラスト（車）"
@@ -9,6 +12,9 @@
   {
     "id": "pants",
     "label": "ズボン",
+    "aliases": [
+      "長ズボン"
+    ],
     "file": "pants.png",
     "source": "https://www.irasutoya.com/2013/05/blog-post_7868.html",
     "title": "カラーパンツ・ズボン・ボトムスのイラスト"
@@ -16,6 +22,10 @@
   {
     "id": "long-sleeve",
     "label": "長袖",
+    "aliases": [
+      "ながそで",
+      "長そで"
+    ],
     "file": "long-sleeve.png",
     "source": "https://www.irasutoya.com/2014/01/blog-post_8543.html",
     "title": "子供服のイラスト（動物）"
@@ -23,6 +33,11 @@
   {
     "id": "socks",
     "label": "靴下",
+    "aliases": [
+      "くつした",
+      "くつ下",
+      "ソックス"
+    ],
     "file": "socks.png",
     "source": "https://www.irasutoya.com/2017/06/blog-post_55.html",
     "title": "男の子の靴下のイラスト（車）"
@@ -30,6 +45,10 @@
   {
     "id": "underpants",
     "label": "パンツ",
+    "aliases": [
+      "下着",
+      "したぎ"
+    ],
     "file": "underpants.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_84.html",
     "title": "男性用下着のイラスト"
@@ -37,6 +56,11 @@
   {
     "id": "dirty-clothes-bag",
     "label": "汚れ物袋",
+    "aliases": [
+      "よごれものぶくろ",
+      "汚れ物入れ",
+      "ビニール袋"
+    ],
     "file": "dirty-clothes-bag.png",
     "source": "https://www.irasutoya.com/2014/05/blog-post_394.html",
     "title": "レジ袋のイラスト"
@@ -44,6 +68,9 @@
   {
     "id": "loop-towel",
     "label": "ループタオル",
+    "aliases": [
+      "タオル"
+    ],
     "file": "loop-towel.png",
     "source": "https://www.irasutoya.com/2016/05/blog-post_880.html",
     "title": "タオル掛けのイラスト"
@@ -51,6 +78,9 @@
   {
     "id": "cup-bag",
     "label": "コップ袋",
+    "aliases": [
+      "コップぶくろ"
+    ],
     "file": "cup-bag.png",
     "source": "https://www.irasutoya.com/2017/05/blog-post_35.html",
     "title": "巾着のイラスト"
@@ -58,6 +88,7 @@
   {
     "id": "cup",
     "label": "コップ",
+    "aliases": [],
     "file": "cup.png",
     "source": "https://www.irasutoya.com/2013/12/blog-post_3814.html",
     "title": "コップのイラスト"
@@ -65,6 +96,11 @@
   {
     "id": "hat",
     "label": "帽子",
+    "aliases": [
+      "ぼうし",
+      "キャップ",
+      "赤白帽"
+    ],
     "file": "hat.png",
     "source": "https://www.irasutoya.com/2018/06/blog-post_275.html",
     "title": "黄色い通学帽のイラスト（ハット）"
@@ -72,6 +108,12 @@
   {
     "id": "indoor-shoes",
     "label": "上履き",
+    "aliases": [
+      "うわばき",
+      "上ばき",
+      "上靴",
+      "うわぐつ"
+    ],
     "file": "indoor-shoes.png",
     "source": "https://www.irasutoya.com/2014/04/blog-post_2054.html",
     "title": "青い上履きのイラスト"
@@ -79,6 +121,7 @@
   {
     "id": "vest",
     "label": "ベスト",
+    "aliases": [],
     "file": "vest.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_232.html",
     "title": "ダウンベストのイラスト"
@@ -86,6 +129,13 @@
   {
     "id": "outdoor-shoes",
     "label": "外靴",
+    "aliases": [
+      "そとぐつ",
+      "靴",
+      "くつ",
+      "運動靴",
+      "スニーカー"
+    ],
     "file": "outdoor-shoes.png",
     "source": "https://www.irasutoya.com/2013/02/blog-post_17.html",
     "title": "スニーカーのイラスト（靴）"
@@ -93,6 +143,11 @@
   {
     "id": "shorts",
     "label": "半ズボン",
+    "aliases": [
+      "はんずぼん",
+      "短パン",
+      "ハーフパンツ"
+    ],
     "file": "shorts.png",
     "source": "https://www.irasutoya.com/2020/08/blog-post_54.html",
     "title": "ハーフパンツのイラスト"
@@ -100,6 +155,12 @@
   {
     "id": "jacket",
     "label": "上着",
+    "aliases": [
+      "うわぎ",
+      "ジャンパー",
+      "ジャケット",
+      "コート"
+    ],
     "file": "jacket.png",
     "source": "https://www.irasutoya.com/2014/06/blog-post_5664.html",
     "title": "ダウンジャケットのイラスト"
@@ -107,6 +168,12 @@
   {
     "id": "raincoat",
     "label": "レインコート",
+    "aliases": [
+      "カッパ",
+      "合羽",
+      "雨合羽",
+      "ポンチョ"
+    ],
     "file": "raincoat.png",
     "source": "https://www.irasutoya.com/2015/09/blog-post_117.html",
     "title": "レインコート・カッパのイラスト"
@@ -114,6 +181,10 @@
   {
     "id": "rain-boots",
     "label": "長靴",
+    "aliases": [
+      "ながぐつ",
+      "レインブーツ"
+    ],
     "file": "rain-boots.png",
     "source": "https://www.irasutoya.com/2015/03/blog-post_72.html",
     "title": "黄色い長靴のイラスト"
@@ -121,6 +192,9 @@
   {
     "id": "swimsuit",
     "label": "水着",
+    "aliases": [
+      "みずぎ"
+    ],
     "file": "swimsuit.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_471.html",
     "title": "スクール水着のイラスト"
@@ -128,6 +202,9 @@
   {
     "id": "diaper",
     "label": "おむつ",
+    "aliases": [
+      "紙おむつ"
+    ],
     "file": "diaper.png",
     "source": "https://www.irasutoya.com/2013/05/blog-post_2887.html",
     "title": "おむつのイラスト"
@@ -135,6 +212,9 @@
   {
     "id": "bib",
     "label": "スタイ",
+    "aliases": [
+      "よだれかけ"
+    ],
     "file": "bib.png",
     "source": "https://www.irasutoya.com/2016/05/blog-post_634.html",
     "title": "よだれかけ・スタイのイラスト"
@@ -142,6 +222,7 @@
   {
     "id": "apron",
     "label": "エプロン",
+    "aliases": [],
     "file": "apron.png",
     "source": "https://www.irasutoya.com/2015/01/blog-post_47.html",
     "title": "エプロンのイラスト"
@@ -149,6 +230,12 @@
   {
     "id": "lunch-box",
     "label": "お弁当箱",
+    "aliases": [
+      "お弁当",
+      "弁当箱",
+      "べんとう",
+      "ランチボックス"
+    ],
     "file": "lunch-box.png",
     "source": "https://www.irasutoya.com/2012/11/blog-post_2949.html",
     "title": "お弁当のイラスト「お弁当箱」"
@@ -156,6 +243,9 @@
   {
     "id": "water-bottle",
     "label": "水筒",
+    "aliases": [
+      "すいとう"
+    ],
     "file": "water-bottle.png",
     "source": "https://www.irasutoya.com/2014/09/blog-post_367.html",
     "title": "水筒のイラスト"
@@ -163,6 +253,7 @@
   {
     "id": "handkerchief",
     "label": "ハンカチ",
+    "aliases": [],
     "file": "handkerchief.png",
     "source": "https://www.irasutoya.com/2013/11/blog-post_8.html",
     "title": "ハンカチのイラスト"
@@ -170,6 +261,7 @@
   {
     "id": "bath-towel",
     "label": "バスタオル",
+    "aliases": [],
     "file": "bath-towel.png",
     "source": "https://www.irasutoya.com/2012/12/blog-post_9985.html",
     "title": "お風呂のイラスト「バスタオル」"
@@ -177,6 +269,11 @@
   {
     "id": "nap-futon",
     "label": "お昼寝布団",
+    "aliases": [
+      "布団",
+      "ふとん",
+      "おひるねふとん"
+    ],
     "file": "nap-futon.png",
     "source": "https://www.irasutoya.com/2013/01/blog-post_7105.html",
     "title": "布団のイラスト"
@@ -184,6 +281,9 @@
   {
     "id": "toothbrush",
     "label": "歯ブラシ",
+    "aliases": [
+      "はぶらし"
+    ],
     "file": "toothbrush.png",
     "source": "https://www.irasutoya.com/2013/04/blog-post_4808.html",
     "title": "歯ブラシのイラスト"
@@ -191,6 +291,7 @@
   {
     "id": "mask",
     "label": "マスク",
+    "aliases": [],
     "file": "mask.png",
     "source": "https://www.irasutoya.com/2020/04/blog-post_257.html",
     "title": "布マスクのイラスト（正面）"
@@ -198,6 +299,9 @@
   {
     "id": "tissues",
     "label": "ティッシュ",
+    "aliases": [
+      "ちり紙"
+    ],
     "file": "tissues.png",
     "source": "https://www.irasutoya.com/2015/08/blog-post_451.html",
     "title": "ポケットティッシュのイラスト"
@@ -205,6 +309,10 @@
   {
     "id": "backpack",
     "label": "リュック",
+    "aliases": [
+      "かばん",
+      "鞄"
+    ],
     "file": "backpack.png",
     "source": "https://www.irasutoya.com/2014/01/blog-post_1406.html",
     "title": "リュックサックのイラスト"
@@ -212,6 +320,10 @@
   {
     "id": "contact-book",
     "label": "連絡帳",
+    "aliases": [
+      "れんらくちょう",
+      "連絡ノート"
+    ],
     "file": "contact-book.png",
     "source": "https://www.irasutoya.com/2017/07/blog-post_957.html",
     "title": "れんらく帳のイラスト"
@@ -219,6 +331,9 @@
   {
     "id": "picture-book",
     "label": "絵本",
+    "aliases": [
+      "えほん"
+    ],
     "file": "picture-book.png",
     "source": "https://www.irasutoya.com/2016/08/blog-post_596.html",
     "title": "児童書のイラスト"
@@ -226,6 +341,9 @@
   {
     "id": "umbrella",
     "label": "傘",
+    "aliases": [
+      "かさ"
+    ],
     "file": "umbrella.png",
     "source": "https://www.irasutoya.com/2020/09/blog-post_737.html",
     "title": "いろいろな傘のイラスト"

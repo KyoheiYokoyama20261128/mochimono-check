@@ -1,4 +1,5 @@
 import type { ItemIconId } from '../../domain/checklist/Item';
+import { normalizeForMatching } from '../../domain/shared/normalizeForMatching';
 import catalog from './catalog.json';
 
 /**
@@ -18,6 +19,8 @@ export interface ItemIcon {
 interface CatalogEntry {
   id: string;
   label: string;
+  /** 名前からの候補に使う別名・読みがな（「くつした」「ソックス」） */
+  aliases: string[];
   file: string;
 }
 
@@ -37,21 +40,28 @@ export function itemIconOf(id: ItemIconId | null): ItemIcon | null {
   return id === null ? null : (BY_ID.get(id) ?? null);
 }
 
+/** 候補に使う語（ラベル＋別名）を表記ゆれを吸収した形にしたもの */
+const MATCH_TERMS: readonly { id: ItemIconId; term: string }[] = (catalog as readonly CatalogEntry[]).flatMap((e) =>
+  [e.label, ...e.aliases].map((word) => ({ id: e.id, term: normalizeForMatching(word) })),
+);
+
 /**
- * 持ち物の名前が一覧のラベルを含めば（部分一致）、そのアイコンの ID（design.md 5.7）。
- * 複数のラベルを含むときは長いラベルを優先する（「半ズボン」は「ズボン」ではなく「半ズボン」）。
- * 同じ長さなら名前の中で先に出てくる方、それも同じなら一覧の順。
+ * 持ち物の名前がアイコンのラベルか別名を含めば（部分一致）、そのアイコンの ID（design.md 5.7）。
+ * 比較は表記ゆれを吸収する（ひらがな・カタカナ、全角・半角、空白、英字の大小）。
+ * 複数の語を含むときは長い語を優先する（「半ズボン」は「ズボン」ではなく「半ズボン」）。
+ * 同じ長さなら名前の後ろにある方（日本語の複合語は最後の語が中心。「パンツタイプおむつ」→ おむつ）、
+ * それも同じなら一覧の順。
  */
 export function suggestItemIcon(name: string): ItemIconId | null {
-  const target = name.trim();
+  const target = normalizeForMatching(name);
   if (target === '') return null;
   let best: { id: ItemIconId; length: number; index: number } | null = null;
-  for (const icon of ITEM_ICONS) {
-    const index = target.indexOf(icon.label);
+  for (const { id, term } of MATCH_TERMS) {
+    const index = target.lastIndexOf(term);
     if (index < 0) continue;
-    const length = icon.label.length;
-    if (best === null || length > best.length || (length === best.length && index < best.index)) {
-      best = { id: icon.id, length, index };
+    const length = term.length;
+    if (best === null || length > best.length || (length === best.length && index > best.index)) {
+      best = { id, length, index };
     }
   }
   return best?.id ?? null;
