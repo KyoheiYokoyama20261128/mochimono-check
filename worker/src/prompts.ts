@@ -1,10 +1,13 @@
 import type { AdviceRequestPayload, AdviceSectionSpecPayload, ExtractRequestPayload } from '../../contract/relay';
 
 /** アドバイスのシステム指示（design-advice.md 3.3） */
-export function adviceSystemInstruction(req: Pick<AdviceRequestPayload, 'listName' | 'dayLabel'>): string {
+export function adviceSystemInstruction(
+  req: Pick<AdviceRequestPayload, 'listName' | 'dayLabel' | 'date' | 'weekday'>,
+): string {
   const day = req.dayLabel === 'today' ? '今日' : req.dayLabel === 'tomorrow' ? '明日' : 'お休み明けの日';
   return [
     `あなたは子どもの保護者に、${day}の準備のアドバイスをする係です。`,
+    dayWordingRule(req),
     `- 保護者は「${req.listName}」という持ち物リストの準備を終えたところです。`,
     '- 入力の entries は「対象日の日付が書かれていた情報」、notices は「今月のお知らせ」です。',
     `  資料ごとに書き方が違うので、内容を読んで、リスト名「${req.listName}」に関連し、準備に関係するもの（持ち物・行事・提出物・給食など）を見つけてください。`,
@@ -19,6 +22,25 @@ export function adviceSystemInstruction(req: Pick<AdviceRequestPayload, 'listNam
     '- 欄に当てはまる情報が無いときは、天気から言えることだけを書くか、「特にありません」と書いてください。',
     '- 保護者向けの、やさしく短い口調（です・ます）にしてください。',
   ].join('\n');
+}
+
+/**
+ * 対象日の呼び方。お休み明けの日（例 月曜）に「本日は」「明日は」と書かれないように、使う言葉と使わない言葉を示す
+ */
+function dayWordingRule(req: Pick<AdviceRequestPayload, 'dayLabel' | 'date' | 'weekday'>): string {
+  const [, m, d] = req.date.split('-').map(Number);
+  const date = `${m}月${d}日（${req.weekday}）`;
+  switch (req.dayLabel) {
+    case 'today':
+      return `- 対象日は今日（${date}）です。文の中では「今日は」と書いてください。`;
+    case 'tomorrow':
+      return `- 対象日は明日（${date}）です。文の中では「明日は」と書いてください。「本日」「今日」は使わないでください。`;
+    case 'afterDayOff':
+      return (
+        `- 対象日は、お休みの日が明けた${date}です。文の中では「${req.weekday}曜日は」` +
+        `（または「お休み明けの${req.weekday}曜日は」）と書いてください。「本日」「今日」「明日」は使わないでください。`
+      );
+  }
 }
 
 /** テンプレートから responseSchema を組み立てる（欄の id ごとの文字列と relatedEntries） */
