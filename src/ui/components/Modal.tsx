@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useFitToVisualViewport } from '../hooks/useFitToVisualViewport';
 
 interface Props {
   open: boolean;
@@ -17,6 +18,8 @@ interface Props {
  */
 export function Modal({ open, onClose, variant, labelledBy, closeOnBackdrop = true, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  // シートはキーボードに隠れないよう、見えている範囲の下端に置く
+  useFitToVisualViewport(ref, open && variant === 'sheet');
 
   useEffect(() => {
     const dialog = ref.current;
