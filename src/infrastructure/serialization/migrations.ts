@@ -1,7 +1,7 @@
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
 
 /** 現在の保存形式のバージョン。形式を変えたら上げて、MIGRATIONS に移行処理を足す */
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 type RawRoot = Record<string, unknown>;
 
@@ -80,7 +80,44 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
         )
       : root.checklists,
   }),
+  /**
+   * v5 → v6（5.11）: リストに sortOrder を足す。これまでの一覧の並び（作成日時の昇順、同じなら ID の昇順）に
+   * 1000, 2000, … と振る。作成日時の読めないリストは最後（その中では ID の順）。
+   * 壊れたリスト（オブジェクトでない）はそのまま残し、ChecklistMapper の検証で1件ずつ読み飛ばす
+   */
+  5: (root) => {
+    if (!Array.isArray(root.checklists)) return { ...root, schemaVersion: 6 };
+    const lists: unknown[] = root.checklists;
+    const order = lists
+      .map((c, index) => ({ c, index }))
+      .filter((e): e is { c: RawRoot; index: number } => isRecord(e.c))
+      .sort((a, b) => compareForMigration(a.c, b.c));
+    const sortOrders = new Map<number, number>(order.map((e, i) => [e.index, (i + 1) * 1000]));
+    return {
+      ...root,
+      schemaVersion: 6,
+      checklists: lists.map((c, index) => {
+        const sortOrder = sortOrders.get(index);
+        return isRecord(c) && sortOrder !== undefined ? { ...c, sortOrder } : c;
+      }),
+    };
+  },
 };
+
+/** v5 → v6 で使う、これまでの一覧の並び（作成日時の昇順 → ID の昇順。読めない作成日時は最後） */
+function compareForMigration(a: RawRoot, b: RawRoot): number {
+  const ta = createdAtMs(a);
+  const tb = createdAtMs(b);
+  if (ta !== tb) return ta - tb;
+  const ia = typeof a.id === 'string' ? a.id : '';
+  const ib = typeof b.id === 'string' ? b.id : '';
+  return ia < ib ? -1 : ia > ib ? 1 : 0;
+}
+
+function createdAtMs(c: RawRoot): number {
+  const ms = typeof c.createdAt === 'string' ? Date.parse(c.createdAt) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
+}
 
 /**
  * 保存データ（JSON.parse 済み）を現在のバージョンの形に移行する。

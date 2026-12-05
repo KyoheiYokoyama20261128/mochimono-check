@@ -51,6 +51,14 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
     for (const item of items) this.items.set(item.id, item);
   }
 
+  /** 世帯の末尾に足すときの並び順（最大 + 1000。リストが無ければ 1000）。サーバーの save_checklist・import_checklists と同じ（5.11） */
+  nextSortOrder(householdId: string): number {
+    const orders = [...this.checklists.values()]
+      .filter((c) => c.household_id === householdId)
+      .map((c) => c.sort_order ?? 0);
+    return (orders.length === 0 ? 0 : Math.max(...orders)) + 1000;
+  }
+
   /** サーバーで直接リストを消す（相手の端末が削除した） */
   remove(id: string): void {
     this.checklists.delete(id);
@@ -77,7 +85,12 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
     this.begin('fetchAll');
     return [...this.checklists.values()]
       .filter((c) => c.household_id === householdId)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+      .sort(
+        (a, b) =>
+          (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+          a.created_at.localeCompare(b.created_at) ||
+          a.id.localeCompare(b.id),
+      )
       .map((c) => this.withItems(c));
   }
 
@@ -95,7 +108,16 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
     if ((payload.mode === 'update' || payload.mode === 'items_only') && !exists) {
       throw new RemoteCallError('server', 'P0001', 'checklist_not_found', 400);
     }
-    if (payload.mode !== 'items_only') this.checklists.set(id, clone(payload.checklist));
+    if (payload.mode !== 'items_only') {
+      // 古いアプリの送るリストには sort_order キーが無いことがある（テストでは キーを消して送る）。
+      // 本物と同じく、新しいリストは世帯の末尾、既存のリストは保存済みの並び順を残す（5.11）
+      const sent: Partial<ChecklistRow> = payload.checklist;
+      const sortOrder =
+        typeof sent.sort_order === 'number'
+          ? sent.sort_order
+          : (this.checklists.get(id)?.sort_order ?? this.nextSortOrder(payload.checklist.household_id));
+      this.checklists.set(id, { ...clone(payload.checklist), sort_order: sortOrder });
+    }
     for (const itemId of payload.deleteItemIds) {
       if (this.items.get(itemId)?.checklist_id === id) this.items.delete(itemId);
     }

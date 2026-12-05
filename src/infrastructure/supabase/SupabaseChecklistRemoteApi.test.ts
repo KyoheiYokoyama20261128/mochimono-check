@@ -20,6 +20,7 @@ describe('SupabaseChecklistRemoteApi', () => {
       name: '保育園',
       last_reset_at: null,
       last_reset_by: null,
+      sort_order: 1000,
       created_at: '2026-11-28T00:00:00.000Z',
       updated_at: '2026-11-28T00:00:00.000Z',
     };

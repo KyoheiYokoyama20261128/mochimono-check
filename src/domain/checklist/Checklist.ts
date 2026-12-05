@@ -7,6 +7,7 @@ import {
   toTimeOrNull,
   validateId,
   validateMemberIdOrNull,
+  validateSortOrder,
 } from './validation';
 import type { MemberId } from '../household/Member';
 import type { LocalDate } from '../shared/LocalDate';
@@ -21,6 +22,8 @@ export interface ChecklistSnapshot {
   lastResetAt: Date | null;
   /** 最後にリセットした人（第2段階）。リセットしていない・記録なしは null */
   lastResetBy: MemberId | null;
+  /** 一覧での並び順（5.11） */
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
   items: ItemSnapshot[];
@@ -80,6 +83,8 @@ export class Checklist {
     private readonly lastResetAtMs: number | null,
     /** 最後にリセットした人。リセットしていない・記録なしは null */
     readonly lastResetBy: MemberId | null,
+    /** 一覧（S1）での並び順。昇順に並べる（5.11。checklistOrder.ts） */
+    readonly sortOrder: number,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -88,7 +93,8 @@ export class Checklist {
   }
 
   /** 新規作成。名前をバリデーション */
-  static create(params: { id: ChecklistId; name: string; now: Date }): Checklist {
+  /** 新規作成。sortOrder は一覧での並び順（省略時 SORT_ORDER_STEP。ChecklistService は末尾の値を渡す。5.11） */
+  static create(params: { id: ChecklistId; name: string; now: Date; sortOrder?: number }): Checklist {
     const t = toTime(params.now, 'now');
     return new Checklist(
       validateId(params.id),
@@ -96,6 +102,7 @@ export class Checklist {
       [],
       null,
       null,
+      validateSortOrder(params.sortOrder ?? SORT_ORDER_STEP),
       t,
       t,
     );
@@ -118,6 +125,7 @@ export class Checklist {
       sortItems(items),
       lastResetAtMs,
       lastResetBy,
+      validateSortOrder(snapshot.sortOrder),
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -144,6 +152,13 @@ export class Checklist {
     const normalized = normalizeName(name, CHECKLIST_NAME_LABEL);
     if (normalized === this.name) return this;
     return this.copy({ name: normalized }, now);
+  }
+
+  /** 一覧での並び順を変える（5.11）。同じ値なら自身 */
+  withSortOrder(sortOrder: number, now: Date): Checklist {
+    const value = validateSortOrder(sortOrder);
+    if (value === this.sortOrder) return this;
+    return this.copy({ sortOrder: value }, now);
   }
 
   /**
@@ -278,7 +293,10 @@ export class Checklist {
    * ID はリスト・持ち物とも新しく採番（newItemId を持ち物の数だけ呼ぶ）。チェック・リセットはすべて無し（「誰が」も null）。
    * createdAt / updatedAt はリスト・持ち物とも now。名前は create と同じルールで検証する
    */
-  duplicate(params: { newId: ChecklistId; newName: string; newItemId: () => ItemId }, now: Date): Checklist {
+  duplicate(
+    params: { newId: ChecklistId; newName: string; newItemId: () => ItemId; sortOrder?: number },
+    now: Date,
+  ): Checklist {
     const t = toTime(now, 'now');
     const id = validateId(params.newId);
     const name = normalizeName(params.newName, CHECKLIST_NAME_LABEL);
@@ -298,7 +316,8 @@ export class Checklist {
     );
     const ids = new Set(items.map((i) => i.id));
     if (ids.size !== items.length) throw new DomainError('持ち物の ID が重複しています');
-    return new Checklist(id, name, items, null, null, t, t);
+    // 並び順は ChecklistService が末尾の値を渡す（省略時は元と同じ値。5.11）
+    return new Checklist(id, name, items, null, null, validateSortOrder(params.sortOrder ?? this.sortOrder), t, t);
   }
 
   // ---- 問い合わせ ----
@@ -423,6 +442,7 @@ export class Checklist {
       name: this.name,
       lastResetAt: this.lastResetAt,
       lastResetBy: this.lastResetBy,
+      sortOrder: this.sortOrder,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
       items: this.items.map((i) => i.toSnapshot()),
@@ -454,6 +474,7 @@ export class Checklist {
       this.items.map((i) => (i.id === item.id ? item : i)),
       this.lastResetAtMs,
       this.lastResetBy,
+      this.sortOrder,
       this.createdAtMs,
       this.updatedAtMs,
     );
@@ -465,6 +486,7 @@ export class Checklist {
       items: readonly Item[];
       lastResetAtMs: number | null;
       lastResetBy: MemberId | null;
+      sortOrder: number;
     }>,
     now: Date,
   ): Checklist {
@@ -474,6 +496,7 @@ export class Checklist {
       changes.items ?? this.items,
       changes.lastResetAtMs !== undefined ? changes.lastResetAtMs : this.lastResetAtMs,
       changes.lastResetBy !== undefined ? changes.lastResetBy : this.lastResetBy,
+      changes.sortOrder ?? this.sortOrder,
       this.createdAtMs,
       toTime(now, 'now'),
     );

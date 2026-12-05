@@ -6,6 +6,8 @@ export interface ChecklistRow {
   name: string;
   last_reset_at: string | null;
   last_reset_by: string | null;
+  /** 一覧（S1）での並び順（design.md 5.11） */
+  sort_order: number;
   created_at: string;
   updated_at: string;
 }
@@ -35,7 +37,8 @@ export interface ChecklistWithItemsRow extends ChecklistRow {
 }
 
 /** 取得するときの列（items は外部キーで埋め込む） */
-export const CHECKLIST_COLUMNS = 'id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at';
+export const CHECKLIST_COLUMNS =
+  'id, household_id, name, last_reset_at, last_reset_by, sort_order, created_at, updated_at';
 export const ITEM_COLUMNS =
   'id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, icon, weekdays, only_on, created_at, updated_at';
 export const CHECKLIST_WITH_ITEMS_SELECT = `${CHECKLIST_COLUMNS}, items(${ITEM_COLUMNS})`;

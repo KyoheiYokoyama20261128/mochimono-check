@@ -113,8 +113,9 @@ function EditView({ checklist }: { checklist: Checklist }) {
                     aria-label={`「${item.label}」${mark === null ? '' : `（${mark}）`}を編集`}
                   >
                     <ItemIconImage iconId={item.icon} size="small" />
+                    {/* 長い名前は2行までで省略する（全体は編集シートで見る。印は省略しない。design.md 4.1 S3） */}
                     <span className="edit-row__label">
-                      {item.label}
+                      <span className="edit-row__name">{item.label}</span>
                       {mark !== null && <span className="weekday-mark">{mark}</span>}
                     </span>
                     <PencilIcon className="edit-row__pencil" />

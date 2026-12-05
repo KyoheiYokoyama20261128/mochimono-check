@@ -40,6 +40,7 @@ export const ChecklistMapper = {
       name: s.name,
       lastResetAt: s.lastResetAt?.toISOString() ?? null,
       lastResetBy: s.lastResetBy,
+      sortOrder: s.sortOrder,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
       items: s.items.map(
@@ -70,6 +71,7 @@ export const ChecklistMapper = {
       name: requireString(raw, 'name', path),
       lastResetAt: parseDateOrNull(raw, 'lastResetAt', path),
       lastResetBy: requireStringOrNull(raw, 'lastResetBy', path),
+      sortOrder: requireNumber(raw, 'sortOrder', path),
       createdAt: parseDate(raw, 'createdAt', path),
       updatedAt: parseDate(raw, 'updatedAt', path),
       items: items.map((item, i) => itemFromDto(item, `${path}.items[${i}]`)),

@@ -5,6 +5,7 @@ import type {
   ChecklistRepository,
   SkippedDataReport,
 } from '../../domain/checklist/ChecklistRepository';
+import { compareChecklists } from '../../domain/checklist/checklistOrder';
 import { ChecklistNotFoundError } from '../../domain/checklist/errors';
 import type { HouseholdId } from '../../domain/household/Member';
 import type { ResumeEventSource } from '../BrowserLifecycle';
@@ -25,10 +26,6 @@ export interface SupabaseChecklistRepositoryOptions {
 
 /** ためた通知のうち異なるリストがこの数以上なら replacedAll 1つにまとめる */
 export const COALESCE_REPLACED_ALL_THRESHOLD = 4;
-
-function byCreatedAt(a: Checklist, b: Checklist): number {
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
 
 /**
  * 第2段階のリポジトリ（design.md 9.9）。世帯のリストを Supabase に保存する。
@@ -103,7 +100,7 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
     for (const [id, c] of next) this.cache.set(id, c);
     for (const c of lists) this.markFresh(c.id);
     this.listLoaded = true;
-    return [...next.values()].sort(byCreatedAt);
+    return [...next.values()].sort(compareChecklists);
   }
 
   async findById(id: ChecklistId): Promise<Checklist | null> {
@@ -301,7 +298,7 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
   }
 
   private cachedList(): Checklist[] {
-    return [...this.cache.values()].sort(byCreatedAt);
+    return [...this.cache.values()].sort(compareChecklists);
   }
 
   private isNetwork(e: unknown): boolean {

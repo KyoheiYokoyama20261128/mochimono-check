@@ -4,10 +4,7 @@ import type {
   ChecklistRepository,
   SkippedDataReport,
 } from '../../domain/checklist/ChecklistRepository';
-
-function byCreatedAt(a: Checklist, b: Checklist): number {
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
+import { compareChecklists } from '../../domain/checklist/checklistOrder';
 
 /** テスト・開発用。Map で保持する（Checklist はイミュータブルなのでそのまま持てる） */
 export class InMemoryChecklistRepository implements ChecklistRepository {
@@ -19,7 +16,7 @@ export class InMemoryChecklistRepository implements ChecklistRepository {
   }
 
   async findAll(): Promise<Checklist[]> {
-    return [...this.checklists.values()].sort(byCreatedAt);
+    return [...this.checklists.values()].sort(compareChecklists);
   }
 
   async findById(id: ChecklistId): Promise<Checklist | null> {

@@ -1,5 +1,18 @@
-// 保存形式の型（design.md 5.2・9.7・5.7・5.9・5.10）。localStorage とバックアップファイルで共用する。
-// 現在はスキーマ v5。v1〜v4 の型は移行（migrations.ts）のテスト用に残す。
+// 保存形式の型（design.md 5.2・9.7・5.7・5.9・5.10・5.11）。localStorage とバックアップファイルで共用する。
+// 現在はスキーマ v6。v1〜v5 の型は移行（migrations.ts）のテスト用に残す。
+
+// ---- v6（リストの並び順。5.11） ----
+
+export interface StorageRootV6 {
+  schemaVersion: 6;
+  exportedAt?: string; // バックアップファイルのみ
+  checklists: ChecklistDtoV6[];
+}
+
+export interface ChecklistDtoV6 extends ChecklistDtoV5 {
+  /** 一覧（S1）での並び順（有限の数値。小さいほど上） */
+  sortOrder: number;
+}
 
 // ---- v5（今回だけの持ち物。5.10） ----
 
@@ -111,6 +124,6 @@ export interface ItemDtoV1 {
 }
 
 /** 現在の保存形式 */
-export type StorageRoot = StorageRootV5;
-export type ChecklistDto = ChecklistDtoV5;
+export type StorageRoot = StorageRootV6;
+export type ChecklistDto = ChecklistDtoV6;
 export type ItemDto = ItemDtoV5;

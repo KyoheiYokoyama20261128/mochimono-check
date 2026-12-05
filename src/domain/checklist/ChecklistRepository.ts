@@ -6,7 +6,7 @@ import type { Checklist, ChecklistId } from './Checklist';
  * （どちらも application/errors.ts。ドメインは import しない）。
  */
 export interface ChecklistRepository {
-  /** すべてのリストを取得（並び順は作成日時の昇順） */
+  /** すべてのリストを取得（一覧の並び。compareChecklists：並び順 → 作成日時 → ID の昇順。design.md 5.11） */
   findAll(): Promise<Checklist[]>;
 
   /** 1件取得。存在しなければ null */

@@ -16,6 +16,7 @@ function sameChecklistRow(a: ChecklistRow, b: ChecklistRow): boolean {
     a.name === b.name &&
     a.last_reset_at === b.last_reset_at &&
     a.last_reset_by === b.last_reset_by &&
+    a.sort_order === b.sort_order &&
     a.updated_at === b.updated_at
   );
 }

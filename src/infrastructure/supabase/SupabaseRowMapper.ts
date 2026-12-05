@@ -45,6 +45,8 @@ export const SupabaseRowMapper = {
       name: requireString(raw, 'name', path),
       lastResetAt: parseDateOrNull(raw, 'last_reset_at', path),
       lastResetBy: requireStringOrNull(raw, 'last_reset_by', path),
+      // 列が無い（マイグレーション 20261210001700 の前の行の形）なら 0 として読む（作成日時の順に並ぶ。5.11）
+      sortOrder: 'sort_order' in raw ? requireNumber(raw, 'sort_order', path) : 0,
       createdAt: parseDate(raw, 'created_at', path),
       updatedAt: parseDate(raw, 'updated_at', path),
       items: items.map((item, i) => itemFromRow(item, `${path}.items[${i}]`)),
@@ -63,6 +65,7 @@ export const SupabaseRowMapper = {
       name: checklist.name,
       last_reset_at: checklist.lastResetAt?.toISOString() ?? null,
       last_reset_by: checklist.lastResetBy,
+      sort_order: checklist.sortOrder,
       created_at: checklist.createdAt.toISOString(),
       updated_at: checklist.updatedAt.toISOString(),
     };

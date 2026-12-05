@@ -77,7 +77,9 @@ class DevHouseholdGateway extends FakeHouseholdGateway {
     const householdId = this.householdId();
     for (const c of checklists) {
       if (before.has(c.id) || householdId === null) continue;
-      this.api.seed(SupabaseRowMapper.toChecklistWithItemsRow(c, householdId));
+      // 本物の import_checklists と同じく、世帯の末尾に送った順で足す（5.11）
+      const row = SupabaseRowMapper.toChecklistWithItemsRow(c, householdId);
+      this.api.seed({ ...row, sort_order: this.api.nextSortOrder(householdId) });
       // 本物では自分の書き込みも Realtime で届く
       this.api.emitChecklistChanged(c.id);
     }
@@ -143,6 +145,7 @@ export function createFakeAppRuntime(): AppRuntime {
     name: '保育園',
     last_reset_at: t(6, 50),
     last_reset_by: papa.id,
+    sort_order: 1000,
     created_at: created,
     updated_at: t(7, 30),
     items: (

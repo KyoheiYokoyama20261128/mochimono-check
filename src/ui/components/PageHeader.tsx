@@ -12,6 +12,8 @@ interface Props {
   title: string;
   /** 戻り先とボタンの文言。省略時は戻るボタンなし */
   back?: PageHeaderBack;
+  /** 左上の操作（戻るボタンの無い画面だけ。一覧の「並べ替え」など） */
+  leading?: ReactNode;
   /** 右上の操作（設定ボタンなど） */
   action?: ReactNode;
 }
@@ -24,13 +26,13 @@ interface Props {
 export const PageHeaderBannerContext = createContext<ReactNode>(null);
 
 /** 画面上部のヘッダー（ステータスバーの下に入り込まないよう safe-area を考慮） */
-export function PageHeader({ title, back, action }: Props) {
+export function PageHeader({ title, back, leading, action }: Props) {
   const banner = useContext(PageHeaderBannerContext);
   return (
     <>
       <header className="page-header">
         <div className="page-header__side">
-          {back && ('parent' in back ? <RouterBackButton {...back} /> : <BackButton {...back} />)}
+          {back ? 'parent' in back ? <RouterBackButton {...back} /> : <BackButton {...back} /> : leading}
         </div>
         <h1 className="page-header__title">{title}</h1>
         <div className="page-header__side page-header__side--end">{action}</div>
