@@ -105,7 +105,9 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
       if (current !== undefined && current.checklist_id !== id) continue;
       // 本物と同じく、icon キーの無い持ち物（古いアプリ）は保存済みのアイコンを残す（5.7）
       const icon = 'icon' in item ? item.icon : (current?.icon ?? null);
-      this.items.set(item.id, { ...clone(item), icon, checklist_id: id, household_id: householdId });
+      // weekdays も同じ（5.9）
+      const weekdays = 'weekdays' in item ? item.weekdays : (current?.weekdays ?? null);
+      this.items.set(item.id, { ...clone(item), icon, weekdays, checklist_id: id, household_id: householdId });
     }
   }
 

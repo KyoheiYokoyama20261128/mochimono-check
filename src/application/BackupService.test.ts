@@ -6,6 +6,10 @@ import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { BackupImportError, BackupService, backupFileName } from './BackupService';
 import { ChecklistService } from './ChecklistService';
 import { SerialExecutor } from './SerialExecutor';
+import { LocalDate } from '../domain/shared/LocalDate';
+
+/** 数える日（曜日付きの持ち物が無いリストでは、どの日でも結果は同じ。design.md 5.9） */
+const DAY = LocalDate.of(2026, 11, 28);
 
 describe('BackupService', () => {
   let repo: InMemoryChecklistRepository;
@@ -40,7 +44,7 @@ describe('BackupService', () => {
   it('書き出しは保存形式（schemaVersion・exportedAt 付き）の JSON', async () => {
     const { json } = await backup.exportAll();
     const parsed = JSON.parse(json);
-    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.schemaVersion).toBe(4);
     expect(parsed.exportedAt).toBe('2026-11-28T12:06:00.000Z');
     expect(parsed.checklists.map((c: { name: string }) => c.name)).toEqual(['保育園', '旅行']);
   });
@@ -136,12 +140,12 @@ describe('BackupService', () => {
 
     it('実行中の消し込みが終わってから復元するので、復元した内容が残る', async () => {
       const after = await setup(true);
-      expect(after.checkedCount()).toBe(0);
+      expect(after.checkedCount(DAY)).toBe(0);
     });
 
     it('（参考）共有しないと、消し込みが復元の後に保存されて復元内容を上書きしてしまう', async () => {
       const after = await setup(false);
-      expect(after.checkedCount()).toBe(1);
+      expect(after.checkedCount(DAY)).toBe(1);
     });
   });
 });

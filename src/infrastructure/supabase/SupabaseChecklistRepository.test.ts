@@ -67,6 +67,19 @@ describe('SupabaseChecklistRepository', () => {
       expect(api.items.get('c1-i1')).toMatchObject({ name: 'シャツ', icon: 'tshirt' });
     });
 
+    it('曜日を保存して読み込める。weekdays を送らない古いアプリの保存でも消えない（5.9）', async () => {
+      const { api, repo } = setup();
+      const c = sample().updateItem('c1-i1', { weekdays: [1, 4] }, at(5));
+      await repo.save(c);
+      expect((await repo.findById('c1'))?.getItem('c1-i1').weekdays).toEqual([1, 4]);
+      // 古いアプリ: weekdays キーの無い持ち物の行を送る
+      const payload = api.savedPayloads.at(-1)!;
+      const oldItem: Record<string, unknown> = { ...payload.upsertItems[0]!, name: 'シーツ' };
+      delete oldItem.weekdays;
+      await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [oldItem as never] });
+      expect(api.items.get('c1-i1')).toMatchObject({ name: 'シーツ', weekdays: [1, 4] });
+    });
+
     it('findAll は作成日時順。読めない行は読み飛ばして警告する', async () => {
       const { api, repo } = setup();
       api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c2', 10), 'h1'));

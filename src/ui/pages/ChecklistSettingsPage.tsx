@@ -6,7 +6,7 @@ import { DuplicateChecklistSheet } from '../components/DuplicateChecklistSheet';
 import { CopyIcon, ShareIcon, TrashIcon } from '../components/icons';
 import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
-import { checklistShareText } from '../format/checklistShareText';
+import { checklistShareText, shareLabel } from '../format/checklistShareText';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
@@ -156,7 +156,7 @@ function ShareSection({ checklist }: { checklist: Checklist }) {
   const [notice, setNotice] = useState<ShareNotice>(null);
   const canShare = share.canShare();
   const empty = checklist.items.length === 0;
-  const text = () => checklistShareText(checklist.name, checklist.items.map((i) => i.label));
+  const text = () => checklistShareText(checklist.name, checklist.items.map(shareLabel));
 
   const copy = async () => {
     setNotice(null);

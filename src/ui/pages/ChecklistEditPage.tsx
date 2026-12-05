@@ -8,6 +8,7 @@ import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '.
 import { ItemIconImage } from '../components/ItemIconImage';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
+import { weekdaysMark } from '../format/weekdays';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
@@ -15,7 +16,7 @@ import { useGoBack } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
-/** S3 持ち物の編集（整える画面）。追加・名前/数量/アイコンの変更・削除・並べ替え */
+/** S3 持ち物の編集（整える画面）。追加・名前/数量/アイコン/曜日の変更・削除・並べ替え */
 export function ChecklistEditPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
@@ -36,7 +37,9 @@ function EditView({ checklist }: { checklist: Checklist }) {
 
   const submit = async (target: ItemEditorTarget, values: ItemEditorValues) => {
     try {
-      if (target.kind === 'add') await checklistService.addItem(id, values.name, values.quantity, values.icon);
+      if (target.kind === 'add') {
+        await checklistService.addItem(id, values.name, values.quantity, values.icon, values.weekdays);
+      }
       else await checklistService.updateItem(id, target.itemId, values);
     } catch (e) {
       if (leaveIfGone(e)) return;
@@ -92,12 +95,22 @@ function EditView({ checklist }: { checklist: Checklist }) {
                   type="button"
                   className="edit-row__main"
                   onClick={() =>
-                    setEditor({ kind: 'edit', itemId: item.id, name: item.name, quantity: item.quantity, icon: item.icon })
+                    setEditor({
+                      kind: 'edit',
+                      itemId: item.id,
+                      name: item.name,
+                      quantity: item.quantity,
+                      icon: item.icon,
+                      weekdays: item.weekdays,
+                    })
                   }
-                  aria-label={`「${item.label}」を編集`}
+                  aria-label={`「${item.label}」${item.weekdays === null ? '' : `（${weekdaysMark(item.weekdays)}）`}を編集`}
                 >
                   <ItemIconImage iconId={item.icon} size="small" />
-                  <span className="edit-row__label">{item.label}</span>
+                  <span className="edit-row__label">
+                    {item.label}
+                    {item.weekdays !== null && <span className="weekday-mark">{weekdaysMark(item.weekdays)}</span>}
+                  </span>
                   <PencilIcon className="edit-row__pencil" />
                 </button>
                 <button

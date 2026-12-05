@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Checklist } from '../../domain/checklist/Checklist';
-import { checklistShareText } from './checklistShareText';
+import { checklistShareText, shareLabel } from './checklistShareText';
 
 const now = new Date('2026-12-05T12:00:00Z');
 
@@ -15,13 +15,24 @@ describe('checklistShareText（design.md 5.8）', () => {
     expect(checklistShareText('スイミング', ['水着'])).toBe('スイミングの持ち物\n・水着');
   });
 
-  it('Item.label を並び順どおりに渡すと、チェックの状態に関係なく同じ文面になる', () => {
+  it('shareLabel を並び順どおりに渡すと、チェックの状態に関係なく同じ文面になる', () => {
     const list = Checklist.create({ id: 'c1', name: '保育園', now })
       .addItem({ id: 'a', name: '着替え', quantity: 3 }, now)
       .addItem({ id: 'b', name: '帽子' }, now)
       .moveItem('b', 0, now);
-    const text = (c: Checklist) => checklistShareText(c.name, c.items.map((i) => i.label));
+    const text = (c: Checklist) => checklistShareText(c.name, c.items.map(shareLabel));
     expect(text(list)).toBe('保育園の持ち物\n・帽子\n・着替え ×3');
     expect(text(list.toggleItem('a', now))).toBe(text(list));
+  });
+
+  it('曜日付きの持ち物は「（月曜）」「（平日）」「（月・木）」を付ける（5.9）', () => {
+    const list = Checklist.create({ id: 'c1', name: '保育園', now })
+      .addItem({ id: 'a', name: 'シーツ', weekdays: [1] }, now)
+      .addItem({ id: 'b', name: '体操服', quantity: 2, weekdays: [1, 4] }, now)
+      .addItem({ id: 'c', name: '連絡帳', weekdays: [1, 2, 3, 4, 5] }, now)
+      .addItem({ id: 'd', name: '帽子' }, now);
+    expect(checklistShareText(list.name, list.items.map(shareLabel))).toBe(
+      '保育園の持ち物\n・シーツ（月曜）\n・体操服 ×2（月・木）\n・連絡帳（平日）\n・帽子',
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from './errors';
+import { LocalDate } from '../shared/LocalDate';
 import { Item, type ItemSnapshot } from './Item';
 
 const T0 = new Date('2026-11-28T07:00:00.000Z');
@@ -167,6 +168,7 @@ describe('Item.restore / toSnapshot', () => {
     checkedAt: new Date('2026-11-28T12:10:00.000Z'),
     checkedBy: 'm1',
     icon: 'tshirt',
+    weekdays: [1, 4],
     createdAt: T0,
     updatedAt: new Date('2026-11-28T12:10:00.000Z'),
   };
@@ -202,6 +204,15 @@ describe('Item.restore / toSnapshot', () => {
     expect(() => Item.restore({ ...snapshot, checkedBy: '' })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, checkedBy: 1 as unknown as string })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, checkedBy: undefined as unknown as null })).toThrow(ValidationError);
+  });
+
+  it('restore は weekdays を検証して整える（null・重複除去・並べ替え・7日分は毎日）', () => {
+    expect(Item.restore({ ...snapshot, weekdays: null }).weekdays).toBeNull();
+    expect(Item.restore({ ...snapshot, weekdays: [4, 1, 4] }).weekdays).toEqual([1, 4]);
+    expect(Item.restore({ ...snapshot, weekdays: [0, 1, 2, 3, 4, 5, 6] }).weekdays).toBeNull();
+    expect(Item.restore({ ...snapshot, weekdays: [] }).weekdays).toBeNull();
+    expect(() => Item.restore({ ...snapshot, weekdays: [7] })).toThrow(expect.objectContaining({ field: 'weekdays' }));
+    expect(() => Item.restore({ ...snapshot, weekdays: undefined as unknown as null })).toThrow(ValidationError);
   });
 
   it('restore: checkedAt が null なのに checkedBy があればエラー（field: checkedBy）', () => {
@@ -257,5 +268,72 @@ describe('Item のアイコン（5.7）', () => {
     expect(item.icon).toBe('socks');
     expect(item.uncheck(T1).icon).toBe('socks');
     expect(item.toSnapshot().icon).toBe('socks');
+  });
+});
+
+describe('Item の曜日（5.9）', () => {
+  // 2026-12-07 は月曜、12-10 は木曜、12-06 は日曜
+  const MON = LocalDate.of(2026, 12, 7);
+  const TUE = LocalDate.of(2026, 12, 8);
+  const THU = LocalDate.of(2026, 12, 10);
+  const SUN = LocalDate.of(2026, 12, 6);
+
+  it('create: 省略時は null（毎日）。指定すると重複を除いて昇順にそろえる', () => {
+    expect(make().weekdays).toBeNull();
+    expect(Item.create({ id: 'i1', name: 'シーツ', sortOrder: 1, weekdays: [4, 1, 1] }, T0).weekdays).toEqual([1, 4]);
+  });
+
+  it('create: 空・7日すべては「毎日」（null）として扱う', () => {
+    expect(Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: [] }, T0).weekdays).toBeNull();
+    expect(Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: [6, 5, 4, 3, 2, 1, 0] }, T0).weekdays).toBeNull();
+  });
+
+  it.each([[[7]], [[-1]], [[1.5]], [['1']], [[null]]])('不正な曜日 %j は ValidationError（field: weekdays）', (weekdays) => {
+    expect(() =>
+      Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: weekdays as unknown as number[] }, T0),
+    ).toThrow(expect.objectContaining({ field: 'weekdays' }));
+  });
+
+  it('weekdays は凍結されていて外から書き換えられない', () => {
+    const input = [1, 4];
+    const item = Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: input }, T0);
+    input.push(5);
+    expect(item.weekdays).toEqual([1, 4]);
+    expect(Object.isFrozen(item.weekdays)).toBe(true);
+  });
+
+  it('isNeededOn: 毎日なら常に true、曜日指定ならその曜日だけ true', () => {
+    expect(make().isNeededOn(SUN)).toBe(true);
+    const sheets = Item.create({ id: 'i1', name: 'シーツ', sortOrder: 1, weekdays: [1, 4] }, T0);
+    expect(sheets.isNeededOn(MON)).toBe(true);
+    expect(sheets.isNeededOn(THU)).toBe(true);
+    expect(sheets.isNeededOn(TUE)).toBe(false);
+    expect(sheets.isNeededOn(SUN)).toBe(false);
+    const sunday = Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: [0] }, T0);
+    expect(sunday.isNeededOn(SUN)).toBe(true);
+  });
+
+  it('withWeekdays は新しいインスタンスを返し、updatedAt を now にする。元は変わらない', () => {
+    const item = make();
+    const next = item.withWeekdays([1], T1);
+    expect(next.weekdays).toEqual([1]);
+    expect(next.updatedAt).toEqual(T1);
+    expect(item.weekdays).toBeNull();
+  });
+
+  it('withWeekdays は同じ値（並びが違うだけ・7日すべて＝毎日）なら自身を返す', () => {
+    const item = make().withWeekdays([1, 4], T0);
+    expect(item.withWeekdays([4, 1], T1)).toBe(item);
+    const plain = make();
+    expect(plain.withWeekdays(null, T1)).toBe(plain);
+    expect(plain.withWeekdays([0, 1, 2, 3, 4, 5, 6], T1)).toBe(plain);
+    expect(item.withWeekdays(null, T1).weekdays).toBeNull();
+    expect(() => item.withWeekdays([8], T1)).toThrow(ValidationError);
+  });
+
+  it('チェック・名前の変更をしても曜日は残る', () => {
+    const item = make().withWeekdays([2], T0).check(T1).withName('体操服', T1);
+    expect(item.weekdays).toEqual([2]);
+    expect(item.toSnapshot().weekdays).toEqual([2]);
   });
 });

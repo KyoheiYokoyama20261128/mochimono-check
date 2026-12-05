@@ -9,11 +9,12 @@
 
 /*
  * 準備OKのあいだはヘッダーの下に固定する。最後の1つを画面の下の方でチェックしてシートを閉じても、
- * スクロールし直さずに「アドバイス」ボタンを押せる。持ち物の行の位置は変わらない（design-advice.md 5.2）
+ * スクロールし直さずに「アドバイス」ボタンを押せる。持ち物の行の位置は変わらない（design-advice.md 5.2）。
+ * 共有モードでオフラインのときは、同じくヘッダーの下に固定するオフライン表示の下に出す（高さは ConnectionBanner が入れる）
  */
 .ready-banner-wrap:has(.ready-banner) {
   position: sticky;
-  top: calc(56px + var(--safe-top) + var(--space-2));
+  top: calc(56px + var(--safe-top) + var(--space-2) + var(--connection-banner-height, 0px));
   z-index: 8;
 }
 

@@ -151,6 +151,7 @@ export function createFakeAppRuntime(): AppRuntime {
         ['タオル', 'loop-towel'],
         ['水筒', 'water-bottle'],
         ['連絡帳', null],
+        ['シーツ', null],
       ] as const
     ).map(([name, icon], i) => ({
       id: `dev-item-${i + 1}`,
@@ -162,6 +163,8 @@ export function createFakeAppRuntime(): AppRuntime {
       checked_at: i < 2 ? t(7, 30 - i * 5) : null,
       checked_by: i < 2 ? papa.id : null,
       icon,
+      // 曜日ごとの持ち物（5.9）の見た目の確認用: シーツは月曜だけ
+      weekdays: name === 'シーツ' ? [1] : null,
       created_at: created,
       updated_at: t(7, 30),
     })),

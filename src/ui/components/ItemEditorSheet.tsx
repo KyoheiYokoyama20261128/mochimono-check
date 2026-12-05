@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
+import type { Weekday } from '../../domain/checklist/Item';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
+import { WEEKDAY_CHOICES, weekdaysMark } from '../format/weekdays';
 import { itemIconOf, suggestItemIcon } from '../item-icons/itemIcons';
 import { ChevronRightIcon } from './icons';
 import { IconPicker } from './IconPicker';
@@ -10,13 +12,23 @@ import { TextField } from './TextField';
 
 export type ItemEditorTarget =
   | { kind: 'add' }
-  | { kind: 'edit'; itemId: string; name: string; quantity: number; icon: string | null };
+  | {
+      kind: 'edit';
+      itemId: string;
+      name: string;
+      quantity: number;
+      icon: string | null;
+      /** 使う曜日（5.9）。毎日は null */
+      weekdays: readonly Weekday[] | null;
+    };
 
 export interface ItemEditorValues {
   name: string;
   quantity: number;
   /** アイコンの ID（5.7）。なしは null */
   icon: string | null;
+  /** 使う曜日（0=日〜6=土、5.9）。毎日は null（7つ全部を選んでもドメインが毎日として保存する） */
+  weekdays: Weekday[] | null;
 }
 
 interface Props {
@@ -64,8 +76,11 @@ function ItemForm({
   const [icon, setIcon] = useState<string | null>(isEdit ? target.icon : null);
   // 追加のとき、利用者が自分でアイコンを選んだら、名前からの自動選択をやめる（5.7）
   const [iconChosen, setIconChosen] = useState(isEdit);
+  const [weekdays, setWeekdays] = useState<Weekday[]>(isEdit && target.weekdays !== null ? [...target.weekdays] : []);
   const [picking, setPicking] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; quantity?: string; icon?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; quantity?: string; icon?: string; weekdays?: string }>(
+    {},
+  );
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,6 +88,13 @@ function ItemForm({
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const quantityLabelId = useId();
   const iconLabelId = useId();
+  const weekdaysLabelId = useId();
+
+  const toggleWeekday = (day: Weekday) => {
+    setWeekdays((current) =>
+      current.includes(day) ? current.filter((d) => d !== day) : [...current, day].sort((a, b) => a - b),
+    );
+  };
 
   const changeName = (value: string) => {
     setName(value);
@@ -86,7 +108,7 @@ function ItemForm({
     setError(null);
     setAdded(null);
     try {
-      await onSubmit(target, { name, quantity, icon });
+      await onSubmit(target, { name, quantity, icon, weekdays: weekdays.length === 0 ? null : weekdays });
       if (isEdit) {
         onClose();
         return;
@@ -97,12 +119,14 @@ function ItemForm({
       setQuantity(1);
       setIcon(null);
       setIconChosen(false);
+      setWeekdays([]);
       formRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     } catch (err) {
       const invalid = validationErrorOf(err);
       if (invalid?.field === 'name') setFieldErrors({ name: invalid.message });
       else if (invalid?.field === 'quantity') setFieldErrors({ quantity: invalid.message });
       else if (invalid?.field === 'icon') setFieldErrors({ icon: invalid.message });
+      else if (invalid?.field === 'weekdays') setFieldErrors({ weekdays: invalid.message });
       else setError(errorMessage(err));
     }
     setBusy(false);
@@ -131,6 +155,12 @@ function ItemForm({
 
   const current = itemIconOf(icon);
   const sameName = hasSameName?.(name, isEdit ? target.itemId : undefined) ?? false;
+  const weekdaysHint =
+    weekdays.length === 0
+      ? '選ばなければ毎日です'
+      : weekdays.length === WEEKDAY_CHOICES.length
+        ? '全部選ぶと毎日です'
+        : `${weekdaysMark(weekdays)}だけ使います`;
 
   return (
     <form ref={formRef} className="sheet-form" onSubmit={(e) => void submit(e)} noValidate>
@@ -184,6 +214,38 @@ function ItemForm({
         {fieldErrors.icon && (
           <p className="form-error" role="alert">
             {fieldErrors.icon}
+          </p>
+        )}
+      </div>
+      <div className="field">
+        <span id={weekdaysLabelId} className="field__label">
+          曜日
+        </span>
+        <div
+          className="weekday-picker"
+          role="group"
+          aria-labelledby={weekdaysLabelId}
+          aria-describedby={`${weekdaysLabelId}-hint`}
+        >
+          {WEEKDAY_CHOICES.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              className="weekday-picker__day"
+              aria-pressed={weekdays.includes(choice.value)}
+              aria-label={`${choice.label}曜日`}
+              onClick={() => toggleWeekday(choice.value)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+        <p id={`${weekdaysLabelId}-hint`} className="field__hint" aria-live="polite">
+          {weekdaysHint}
+        </p>
+        {fieldErrors.weekdays && (
+          <p className="form-error" role="alert">
+            {fieldErrors.weekdays}
           </p>
         )}
       </div>

@@ -47,3 +47,14 @@ export function requireStringOrNull(obj: Record<string, unknown>, key: string, p
   if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
   return obj[key] === null ? null : requireString(obj, key, path);
 }
+
+/** キーは必須で、値は null か数値の配列（範囲などの検証はドメインで行う） */
+export function requireNumberArrayOrNull(obj: Record<string, unknown>, key: string, path: string): number[] | null {
+  if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
+  const value = obj[key];
+  if (value === null) return null;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    throw new CorruptDataError(`${path}.${key} が数値の配列ではありません`);
+  }
+  return [...(value as number[])];
+}
