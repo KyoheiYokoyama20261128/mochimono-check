@@ -67,6 +67,34 @@ export function validateIconIdOrNull(icon: unknown): string | null {
   return icon;
 }
 
+/** 曜日（0=日〜6=土。LocalDate.dayOfWeek() と同じ。design.md 5.9） */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * 持ち物を使う曜日を検証・正規化する（design.md 5.9）。null は毎日。
+ * null・空配列・7曜日全部 → null（毎日）、重複は1つに、昇順に並べる。
+ * 0〜6 の整数以外が入っている・配列でなければ ValidationError
+ */
+export function normalizeWeekdays(value: unknown): readonly Weekday[] | null {
+  if (value === null) return null;
+  if (!Array.isArray(value)) throw new ValidationError('曜日が不正です', 'weekdays');
+  const days = new Set<Weekday>();
+  for (const v of value as unknown[]) {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 6) {
+      throw new ValidationError('曜日が不正です', 'weekdays');
+    }
+    days.add(v as Weekday);
+  }
+  if (days.size === 0 || days.size === 7) return null;
+  return Object.freeze([...days].sort((a, b) => a - b));
+}
+
+/** 曜日の並びが同じか（どちらも normalizeWeekdays 済み） */
+export function sameWeekdays(a: readonly Weekday[] | null, b: readonly Weekday[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((d, i) => d === b[i]);
+}
+
 /** 「誰が」の ID（null か空でない文字列）を検証する */
 export function validateMemberIdOrNull(id: unknown, field: string): string | null {
   if (id === null) return null;

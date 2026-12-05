@@ -44,6 +44,31 @@ describe('diffChecklist', () => {
     expect(diffChecklist(b, next, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
   });
 
+  it('曜日の変更は items_only・その1行（5.9）', () => {
+    const b = base();
+    const p = diffChecklist(b, b.updateItem('i2', { weekdays: [1, 4] }, at(10)), 'h1');
+    expect(p?.mode).toBe('items_only');
+    expect(p?.upsertItems).toHaveLength(1);
+    expect(p?.upsertItems[0]).toMatchObject({ id: 'i2', weekdays: [1, 4] });
+  });
+
+  it('updatedAt が同じでも weekdays が違えば送る。同じ曜日なら送らない', () => {
+    const b = base().updateItem('i1', { weekdays: [1] }, at(5));
+    const snap = b.toSnapshot();
+    const changed = Checklist.restore({
+      ...snap,
+      items: snap.items.map((i) => (i.id === 'i1' ? { ...i, weekdays: [1, 2] } : i)),
+    });
+    expect(diffChecklist(b, changed, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
+    const same = Checklist.restore({ ...snap, items: snap.items.map((i) => ({ ...i })) });
+    expect(diffChecklist(b, same, 'h1')).toBeNull();
+    const toEveryDay = Checklist.restore({
+      ...snap,
+      items: snap.items.map((i) => (i.id === 'i1' ? { ...i, weekdays: null } : i)),
+    });
+    expect(diffChecklist(b, toEveryDay, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
+  });
+
   it('名前変更なら update・持ち物0行', () => {
     const b = base();
     const p = diffChecklist(b, b.rename('旅行', at(10)), 'h1');

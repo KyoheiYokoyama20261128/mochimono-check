@@ -9,6 +9,7 @@ import {
   validateMemberIdOrNull,
 } from './validation';
 import type { MemberId } from '../household/Member';
+import type { LocalDate } from '../shared/LocalDate';
 import { normalizeForMatching } from '../shared/normalizeForMatching';
 
 export type ChecklistId = string;
@@ -145,8 +146,11 @@ export class Checklist {
     return this.copy({ name: normalized }, now);
   }
 
-  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000）。icon は省略時 null（5.7） */
-  addItem(params: { id: ItemId; name: string; quantity?: number; icon?: ItemIconId | null }, now: Date): Checklist {
+  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000）。icon は省略時 null（5.7）、weekdays は省略時 null＝毎日（5.9） */
+  addItem(
+    params: { id: ItemId; name: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
+    now: Date,
+  ): Checklist {
     if (this.items.some((i) => i.id === params.id)) {
       throw new DomainError(`持ち物の ID が重複しています（${params.id}）`);
     }
@@ -157,12 +161,12 @@ export class Checklist {
   }
 
   /**
-   * 持ち物の名前・数量・アイコンを変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新）。
-   * undefined の項目は変えない。icon: null はアイコンなしにする（5.7）
+   * 持ち物の名前・数量・アイコン・曜日を変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新）。
+   * undefined の項目は変えない。icon: null はアイコンなし（5.7）、weekdays: null は毎日にする（5.9）
    */
   updateItem(
     itemId: ItemId,
-    changes: { name?: string; quantity?: number; icon?: ItemIconId | null },
+    changes: { name?: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
     now: Date,
   ): Checklist {
     const current = this.getItem(itemId);
@@ -170,6 +174,7 @@ export class Checklist {
     if (changes.name !== undefined) next = next.withName(changes.name, now);
     if (changes.quantity !== undefined) next = next.withQuantity(changes.quantity, now);
     if (changes.icon !== undefined) next = next.withIcon(changes.icon, now);
+    if (changes.weekdays !== undefined) next = next.withWeekdays(changes.weekdays, now);
     if (next === current) return this;
     return this.replaceItem(next);
   }
@@ -241,7 +246,7 @@ export class Checklist {
   }
 
   /**
-   * 複製（5.5）。持ち物の名前・数量・アイコン・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
+   * 複製（5.5）。持ち物の名前・数量・アイコン・曜日・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
    * ID はリスト・持ち物とも新しく採番（newItemId を持ち物の数だけ呼ぶ）。チェック・リセットはすべて無し（「誰が」も null）。
    * createdAt / updatedAt はリスト・持ち物とも now。名前は create と同じルールで検証する
    */
@@ -251,7 +256,14 @@ export class Checklist {
     const name = normalizeName(params.newName, CHECKLIST_NAME_LABEL);
     const items = this.items.map((item) =>
       Item.create(
-        { id: params.newItemId(), name: item.name, quantity: item.quantity, icon: item.icon, sortOrder: item.sortOrder },
+        {
+          id: params.newItemId(),
+          name: item.name,
+          quantity: item.quantity,
+          icon: item.icon,
+          weekdays: item.weekdays,
+          sortOrder: item.sortOrder,
+        },
         now,
       ),
     );
@@ -272,19 +284,43 @@ export class Checklist {
     return this.isChecked(this.getItem(itemId));
   }
 
-  /** チェック済みの数 */
-  checkedCount(): number {
+  /** 対象日 day に使う持ち物か（毎日の持ち物か、曜日がその日の曜日を含む。design.md 5.9） */
+  isItemNeededOn(itemId: ItemId, day: LocalDate): boolean {
+    return this.getItem(itemId).isNeededOn(day);
+  }
+
+  /** 対象日に使う持ち物の数（進捗「3 / 7」の分母。design.md 5.9） */
+  neededCount(day: LocalDate): number {
+    return this.neededItems(day).length;
+  }
+
+  /** 対象日に使う持ち物のうちチェック済みの数。対象日に使わない持ち物はチェックしても数えない（design.md 5.9） */
+  checkedCount(day: LocalDate): number {
+    return this.neededItems(day).filter((i) => this.isChecked(i)).length;
+  }
+
+  /** 対象日に関係なく、チェック済みの持ち物の数（リセットで外れる数。リセットボタン・確認の文言に使う。design.md 5.9） */
+  allCheckedCount(): number {
     return this.items.filter((i) => this.isChecked(i)).length;
   }
 
-  /** 全部消し込み済みか（持ち物0件のときは false） */
-  isReady(): boolean {
-    return this.items.length > 0 && this.items.every((i) => this.isChecked(i));
+  /** 対象日に使う持ち物を全部消し込み済みか（対象日に使う持ち物が0件のときは false。design.md 5.9） */
+  isReady(day: LocalDate): boolean {
+    const needed = this.neededItems(day);
+    return needed.length > 0 && needed.every((i) => this.isChecked(i));
   }
 
-  /** まだチェックしていない持ち物（並び順どおり）。一覧のカードの「あと：帽子、水筒」に使う（design.md 4.1） */
-  uncheckedItems(): Item[] {
-    return this.items.filter((i) => !this.isChecked(i));
+  /**
+   * 対象日に使う持ち物のうち、まだチェックしていないもの（並び順どおり）。
+   * 一覧のカードの「あと：帽子、水筒」に使う（design.md 4.1・5.9）
+   */
+  uncheckedItems(day: LocalDate): Item[] {
+    return this.neededItems(day).filter((i) => !this.isChecked(i));
+  }
+
+  /** 曜日付きの持ち物があるか（チェック画面に対象日を出すか。design.md 5.9） */
+  hasWeekdayItems(): boolean {
+    return this.items.some((i) => i.weekdays !== null);
   }
 
   /**
@@ -347,6 +383,10 @@ export class Checklist {
   }
 
   // ---- private ----
+
+  private neededItems(day: LocalDate): Item[] {
+    return this.items.filter((i) => i.isNeededOn(day));
+  }
 
   private isChecked(item: Item): boolean {
     const checkedAt = item.checkedAt;

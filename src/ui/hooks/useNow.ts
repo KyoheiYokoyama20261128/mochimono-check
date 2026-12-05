@@ -1,22 +1,26 @@
 import { useEffect, useState } from 'react';
+import { ADVICE_SWITCH_HOUR } from '../../config/adviceDefaults';
 import { useServices } from '../ServiceContext';
-import { msUntilNextLocalMidnight } from './msUntilNextLocalMidnight';
+import { msUntilNextDayBoundary } from './msUntilNextLocalMidnight';
 
 /** 0時ちょうどだと端末の時計のずれで「まだ昨日」になることがあるので少し遅らせる */
 const MIDNIGHT_MARGIN_MS = 1000;
 
 /**
- * 「今日／昨日」の表示に使う現在時刻。
- * アプリが前面に戻ったとき（visibilitychange / pageshow）と、次の端末ローカルの0時に更新する。
- * 時計を刻み続けはしない（表示は日付の単位でしか変わらないため）。
+ * 「今日／昨日」の表示とチェックリストの対象日（design.md 5.9）に使う現在時刻。
+ * アプリが前面に戻ったとき（visibilitychange / pageshow）と、次の端末ローカルの0時・切り替え時刻（12時）に更新する。
+ * 時計を刻み続けはしない（表示はその単位でしか変わらないため）。
  */
 export function useNow(): Date {
   const { clock } = useServices();
   const [now, setNow] = useState(() => clock.now());
 
-  // 次の0時に更新（更新されるたびに次の0時を予約し直す）
+  // 次の0時・12時に更新（更新されるたびに次を予約し直す）
   useEffect(() => {
-    const timer = window.setTimeout(() => setNow(clock.now()), msUntilNextLocalMidnight(now) + MIDNIGHT_MARGIN_MS);
+    const timer = window.setTimeout(
+      () => setNow(clock.now()),
+      msUntilNextDayBoundary(now, ADVICE_SWITCH_HOUR) + MIDNIGHT_MARGIN_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [clock, now]);
 

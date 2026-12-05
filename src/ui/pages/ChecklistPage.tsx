@@ -12,9 +12,11 @@ import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
+import { targetDayText } from '../format/adviceFormat';
 import { checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
+import { checklistTargetDay, notNeededText, weekdaysMark } from '../format/weekdays';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
@@ -62,6 +64,13 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [adviceOpen, setAdviceOpen] = useState(false);
   const id = checklist.id;
+  // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
+  const target = checklistTargetDay(now);
+  const day = target.date;
+  const dayRef = useRef(day);
+  useEffect(() => {
+    dayRef.current = day;
+  }, [day]);
   // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない
   const adviceSettings = useAdviceSettings();
   const adviceEnabled = adviceSettings?.isAdviceEnabledFor(id) ?? false;
@@ -85,7 +94,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       checklistService
         .toggleItem(id, itemId, (after) => {
           setError(null);
-          const kind = checkFeedback(before, after, itemId);
+          const kind = checkFeedback(before, after, itemId, dayRef.current);
           if (kind !== null) sound.player.play(kind);
           // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
           if (kind === 'ready' && adviceEnabledRef.current) setAdviceOpen(true);
@@ -109,8 +118,14 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   };
 
   const total = checklist.items.length;
-  const checkedCount = checklist.checkedCount();
-  const ready = checklist.isReady();
+  const neededCount = checklist.neededCount(day);
+  const checkedCount = checklist.checkedCount(day);
+  // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）
+  const allCheckedCount = checklist.allCheckedCount();
+  const ready = checklist.isReady(day);
+  // 曜日付きの持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9）
+  const showDay = checklist.hasWeekdayItems();
+  const dayText = targetDayText(day, target.dayLabel);
   // 準備OKでなくなったら（1つ外した・相手がリセットした）シートを閉じる
   const sheetOpen = adviceOpen && ready && adviceEnabled;
   const lastChecked = checklist.lastChecked();
@@ -149,7 +164,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           }
         />
         <section className="check-summary" aria-label="チェックの状況">
-          <Progress checked={checkedCount} total={total} />
+          {showDay && <p className="check-summary__day">{dayText} の持ち物</p>}
+          {showDay && total > 0 && neededCount === 0 ? (
+            <p className="check-summary__none">{dayText} に使う持ち物はありません</p>
+          ) : (
+            <Progress checked={checkedCount} total={neededCount} />
+          )}
           <LastCheckedLabel
             at={lastChecked?.at ?? null}
             now={now}
@@ -180,6 +200,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
                 onToggle={toggle}
                 caption={captionOf(item.id)}
                 icon={item.icon}
+                weekdayMark={item.weekdays === null ? undefined : weekdaysMark(item.weekdays)}
+                notNeededNote={checklist.isItemNeededOn(item.id, day) ? undefined : notNeededText(target.dayLabel)}
               />
             ))}
           </ul>
@@ -191,7 +213,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           type="button"
           className="button button--secondary"
           onClick={() => setConfirmingReset(true)}
-          disabled={checkedCount === 0}
+          disabled={allCheckedCount === 0}
         >
           <ResetIcon />
           リセット
@@ -215,7 +237,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       <ConfirmDialog
         open={confirmingReset}
         title="チェックをすべて外しますか？"
-        message={`「${checklist.name}」の${checkedCount}個のチェックが外れます。`}
+        message={`「${checklist.name}」の${allCheckedCount}個のチェックが外れます。`}
         confirmLabel="リセット"
         danger
         onConfirm={reset}

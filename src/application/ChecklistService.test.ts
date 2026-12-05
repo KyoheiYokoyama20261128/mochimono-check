@@ -6,6 +6,10 @@ import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { ChecklistService } from './ChecklistService';
 import { FixedCurrentMemberProvider, NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
 import { SerialExecutor } from './SerialExecutor';
+import { LocalDate } from '../domain/shared/LocalDate';
+
+/** 数える日（曜日付きの持ち物が無いリストでは、どの日でも結果は同じ。design.md 5.9） */
+const DAY = LocalDate.of(2026, 11, 28);
 
 const T0 = new Date('2026-11-28T07:00:00.000Z');
 
@@ -53,16 +57,16 @@ describe('ChecklistService', () => {
     clock.advanceMinutes(60);
     c = await service.toggleItem(id, kigae);
     expect(c.isItemChecked(kigae)).toBe(true);
-    expect(c.isReady()).toBe(false);
+    expect(c.isReady(DAY)).toBe(false);
 
     clock.advanceMinutes(1);
     c = await service.toggleItem(id, renraku);
-    expect(c.isReady()).toBe(true);
+    expect(c.isReady(DAY)).toBe(true);
     expect(c.lastCheckedAt()).toEqual(clock.now());
 
     clock.advanceMinutes(1);
     c = await service.reset(id);
-    expect(c.checkedCount()).toBe(0);
+    expect(c.checkedCount(DAY)).toBe(0);
     expect(c.lastResetAt).toEqual(clock.now());
 
     // 保存されている
@@ -98,6 +102,23 @@ describe('ChecklistService', () => {
 
     const saveSpy = vi.spyOn(repo, 'save');
     await expect(service.updateItem(id, book!, { icon: 'Bad Icon' })).rejects.toBeInstanceOf(ValidationError);
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  it('addItem / updateItem で曜日を保存する（5.9）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    await service.addItem(id, 'シーツ', 1, null, [4, 1]);
+    const c = await service.addItem(id, '連絡帳', 1);
+    const [sheets, book] = c.items.map((i) => i.id);
+    expect(c.items.map((i) => i.weekdays)).toEqual([[1, 4], null]);
+
+    await service.updateItem(id, book!, { weekdays: [5] });
+    await service.updateItem(id, sheets!, { weekdays: null });
+    const stored = await service.get(id);
+    expect(stored?.items.map((i) => i.weekdays)).toEqual([null, [5]]);
+
+    const saveSpy = vi.spyOn(repo, 'save');
+    await expect(service.updateItem(id, book!, { weekdays: [7] })).rejects.toBeInstanceOf(ValidationError);
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
@@ -156,7 +177,7 @@ describe('ChecklistService', () => {
     const [a, b] = c.items.map((i) => i.id);
     clock.advanceMinutes(1);
     await Promise.all([service.toggleItem(id, a!), service.toggleItem(id, b!)]);
-    expect((await service.get(id))?.isReady()).toBe(true);
+    expect((await service.get(id))?.isReady(DAY)).toBe(true);
   });
 
   it('takeSkippedDataReport はリポジトリの報告を中継する', async () => {
@@ -205,7 +226,7 @@ describe('ChecklistService.duplicateChecklist（5.5）', () => {
     expect(copy.items.map((i) => i.id)).toEqual(['id-6', 'id-7', 'id-8']);
     expect(copy.name).toBe('旅行のコピー');
     expect(copy.items.map((i) => i.label)).toEqual(['着替え ×3', '水着', 'タオル ×2']);
-    expect(copy.checkedCount()).toBe(0);
+    expect(copy.checkedCount(DAY)).toBe(0);
     expect(copy.lastReset()).toBeNull();
     expect(copy.createdAt).toEqual(clock.now());
     expect((await service.get('id-5'))?.toSnapshot()).toEqual(copy.toSnapshot());

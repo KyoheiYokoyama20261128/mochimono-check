@@ -22,6 +22,7 @@
 - 更新: 2026-12-04 確認事項 Q18 の回答を反映。メンバーを外せるのを世帯の「代表」（世帯を作った人。その人が抜けたら、いちばん先に入った人）だけにした。`list_household_members` に `is_owner` を足し、`remove_household_member` は代表以外なら `not_household_owner`（マイグレーション `20261207001400_household_owner.sql`）（8.1・9.4・9.12）
 - 更新: 2026-12-05 共有モードで開くと画面が真っ暗になる不具合を修正。所属の確認（Q17）とメンバー一覧が同じ topic の Realtime チャンネルを使い、supabase-js が既存の購読済みチャンネルを返して登録の追加で例外になっていた。購読ごとに topic に番号を付ける（`subscribePostgresChanges`、9.9）。あわせて、表示中の想定外の例外で何も出ない画面にならないよう、知らせと「再読み込み」を出す `ErrorBoundary` を最上位に置いた
 - 更新: 2026-12-05 使い勝手の改善。一覧（S1）のカードに残りの持ち物の名前（3個以下のとき「あと：帽子、水筒」）、チェック画面（S2）の「準備OK」バナーを画面上部に固定（アドバイスを開き直すボタンが常に見えるように。`docs/design-advice.md` 5.2）、持ち物の追加・編集（D2）で同じ名前の持ち物があれば知らせる（追加は止めない）、リスト設定（S4）に「リストを文章で送る」（LINE などで送る・コピー。5.8）を追加。ドメインに `Checklist.uncheckedItems()` / `hasItemNamed()` を追加（2.2・4.1・5.8）
+- 更新: 2026-12-05 確認事項 Q19 の回答を反映し、曜日ごとの持ち物を追加（5.9）。持ち物ごとに「毎日」か「曜日（複数可）」を選ぶ。対象日（12時前は今日、12時以降は明日。アドバイスと同じ規則で、お休みの日は飛ばさない）に使わない持ち物は薄く表示して進捗・準備OKの数から外す。`Item.weekdays`、`Checklist` の数え方を対象日つきに（`checkedCount(day)` / `isReady(day)` / `uncheckedItems(day)` / `neededCount(day)`）、保存形式 v4、`items.weekdays` 列とマイグレーション `20261208001500_item_weekdays.sql`（2.2・4.1・5.2・5.8・5.9・8.2）
 - 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 更新: 2026-12-01 追加機能（園の資料の登録・明日のアドバイス・電車パレード）の設計を別の設計書 `docs/design-advice.md` に作成（本書の内容は変更なし）
 - 更新: 2026-12-01 追加機能の Q-A1 回答により、共有モードで登録情報・アドバイスの設定・アドバイスを Supabase に保存する。テーブル・RLS・RPC は `docs/design-advice.md` 2.6（マイグレーション `20261201000800_advice.sql` / `20261201000900_info_sources.sql` を追加予定）
@@ -181,6 +182,7 @@ mochimono-check/
         │   ├── formatRelativeDateTime.ts# 「今日 7:30」「昨日 21:10」「11/25 8:00」の整形（表示専用）
         │   ├── checkFeedback.ts         # タップの前後のリストから鳴らす効果音を決める（4.6。表示専用）
         │   ├── remainingItems.ts        # 一覧のカードの「あと：帽子、水筒」（4.1 S1。表示専用）
+        │   ├── weekdays.ts              # 曜日の印「月曜」「平日」「月・木」（5.9。表示専用）
         │   └── checklistShareText.ts    # 「リストを文章で送る」の文面（5.8。表示専用）
         ├── hooks/
         │   ├── useChecklists.ts         # 一覧の購読
@@ -229,24 +231,28 @@ mochimono-check/
 | `static create(params: { id, name, now }): Checklist` | 新規作成。名前をバリデーション |
 | `static restore(snapshot): Checklist` | 保存データからの復元（バリデーションのみ、時刻は更新しない） |
 | `rename(name, now): Checklist` | 名前変更 |
-| `addItem(params: { id, name, quantity, icon? }, now): Checklist` | 末尾に持ち物を追加（`icon` は省略時 `null`、5.7） |
-| `updateItem(itemId, changes: { name?, quantity?, icon? }, now): Checklist` | 持ち物の名前・数量・アイコンを変更（`icon: null` でアイコンなしに） |
+| `addItem(params: { id, name, quantity, icon?, weekdays? }, now): Checklist` | 末尾に持ち物を追加（`icon` は省略時 `null`、5.7。`weekdays` は省略時 `null`＝毎日、5.9） |
+| `updateItem(itemId, changes: { name?, quantity?, icon?, weekdays? }, now): Checklist` | 持ち物の名前・数量・アイコン・曜日を変更（`icon: null` でアイコンなしに、`weekdays: null` で毎日に） |
 | `removeItem(itemId, now): Checklist` | 持ち物を削除 |
 | `moveItem(itemId, toIndex, now): Checklist` | 並べ替え（指定位置へ移動） |
 | `toggleItem(itemId, now): Checklist` | 消し込み／解除の切り替え |
 | `isItemChecked(itemId): boolean` | 現在チェック済みか（6章のルール） |
-| `checkedCount(): number` | チェック済みの数 |
-| `isReady(): boolean` | 全部消し込み済みか（持ち物0件のときは `false`） |
-| `uncheckedItems(): Item[]` | まだチェックしていない持ち物（並び順どおり）。一覧のカードの「あと：帽子、水筒」に使う（4.1） |
+| `isItemNeededOn(itemId, day): boolean` | 対象日 `day`（`LocalDate`）に使う持ち物か（毎日の持ち物か、曜日がその日の曜日を含む。5.9） |
+| `neededCount(day): number` | 対象日に使う持ち物の数（進捗「3 / 7」の分母。5.9） |
+| `checkedCount(day): number` | 対象日に使う持ち物のうちチェック済みの数 |
+| `isReady(day): boolean` | 対象日に使う持ち物を全部消し込み済みか（対象日に使う持ち物が0件のときは `false`） |
+| `uncheckedItems(day): Item[]` | 対象日に使う持ち物のうち、まだチェックしていないもの（並び順どおり）。一覧のカードの「あと：帽子、水筒」に使う（4.1） |
+| `hasWeekdayItems(): boolean` | 曜日付きの持ち物があるか（チェック画面に対象日を出すか。5.9） |
+| `allCheckedCount(): number` | 対象日に関係なくチェック済みの持ち物の数（リセットで外れる数。リセットボタン・確認の文言に使う。5.9） |
 | `hasItemNamed(name, exceptItemId?): boolean` | 同じ名前の持ち物があるか。表記ゆれを吸収して比べる（`normalizeForMatching`：全角・半角、カタカナ・ひらがな、空白、英字の大小を区別しない）。`exceptItemId` の持ち物は比べない（編集中の自分）。空の名前は `false`。持ち物の追加・編集で知らせるだけで、追加は止めない（4.1 D2） |
 | `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
 | `reset(now): Checklist` | 全チェックを外す（`lastResetAt = max(now, 全持ち物の checkedAt)`、6.1） |
-| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・アイコン・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
+| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・アイコン・曜日・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
 
-> 自動リセットを廃止したため、判定系メソッド（`isItemChecked` / `isReady` 等）は `now` を必要としない。
+> 自動リセットを廃止したため、判定系メソッド（`isItemChecked` / `isReady` 等）は `now` を必要としない。ただし曜日ごとの持ち物（5.9）のため、数える系（`neededCount` / `checkedCount` / `isReady` / `uncheckedItems`）は対象日 `day` を必須の引数に取る（付け忘れて全部の持ち物で数えないように）。`isItemChecked` と `lastCheckedAt` は曜日に関係なく判定する。
 
 > 複製の既定の名前は `defaultDuplicateName(name)`（同じファイルの関数、5.5）。
 
@@ -262,6 +268,7 @@ mochimono-check/
 | `name` | `string` | 1〜30文字、前後空白除去 |
 | `quantity` | `number` | 1〜99 の整数。1のときは UI で「×1」を表示しない |
 | `icon` | `ItemIconId \| null`（string） | アイコンの ID（例 `tshirt`）。なしは `null`。形式（英小文字・数字・`-` の1〜40文字）だけを検証し、一覧にあるかは見ない（5.7） |
+| `weekdays` | `readonly Weekday[] \| null` | 使う曜日（0=日〜6=土、`LocalDate.dayOfWeek()` と同じ）。`null` は毎日。昇順・重複なし・1〜6個に正規化する（空・7曜日全部は `null`。5.9） |
 | `sortOrder` | `number` | 並び順（小さいほど上）。5.2参照 |
 | `checkedAt` | `Date \| null` | 最後にチェックした時刻。未チェックなら `null` |
 | `createdAt` | `Date` | |
@@ -270,7 +277,8 @@ mochimono-check/
 | メソッド | 説明 |
 |---|---|
 | `static create(params, now): Item` | |
-| `withName(name, now): Item` / `withQuantity(q, now): Item` / `withIcon(icon, now): Item` | 値を変えた新インスタンス（同じ値なら自身を返す） |
+| `withName(name, now): Item` / `withQuantity(q, now): Item` / `withIcon(icon, now): Item` / `withWeekdays(weekdays, now): Item` | 値を変えた新インスタンス（同じ値なら自身を返す） |
+| `isNeededOn(day): boolean` | 対象日に使うか（`weekdays` が `null` か、その日の曜日を含む。5.9） |
 | `check(now): Item` / `uncheck(now): Item` | `checkedAt` を設定／`null` に |
 | `get label(): string` | 「着替え ×3」のような表示文字列（数量1なら名前のみ） |
 
@@ -423,13 +431,13 @@ export class NewerDataVersionError extends Error {}
 
 | # | 画面 | URL（ハッシュ） | 主な内容 |
 |---|---|---|---|
-| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。1つ以上チェックしていて残りが3個以下なら、残りの持ち物の名前をカードに出す（「あと：帽子、水筒」。開かずに分かるように）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
-| S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域。チェック印の右に持ち物のアイコン、5.7）。全部済むと「準備OK」バナー（準備OKのあいだは画面上部に固定し、下までスクロールしても見える。アドバイスを開き直すボタンも一緒に固定される。design-advice.md 5.2）。下部に「リセット」「編集」 |
-| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量/アイコンの編集（行に小さなアイコン）（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
+| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。進捗・準備OK・残りは対象日（5.9）に使う持ち物で数える（対象日に使う持ち物が無ければ「今日は持ち物なし」「明日は持ち物なし」）。1つ以上チェックしていて残りが3個以下なら、残りの持ち物の名前をカードに出す（「あと：帽子、水筒」。開かずに分かるように）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
+| S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域。チェック印の右に持ち物のアイコン、5.7）。曜日付きの持ち物（5.9）があるリストは進捗の上に対象日「明日 12/8(火) の持ち物」を出し、曜日付きの持ち物の行に曜日の印、対象日に使わない行は薄く表示して進捗・準備OKの数から外す。対象日に使う持ち物が全部済むと「準備OK」バナー（準備OKのあいだは画面上部に固定し、下までスクロールしても見える。アドバイスを開き直すボタンも一緒に固定される。design-advice.md 5.2）。下部に「リセット」「編集」 |
+| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量/アイコン/曜日の編集（行に小さなアイコンと曜日の印）（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
 | S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストを文章で送る（5.8）、リストの複製（5.5）、リストの削除 |
 | S5 | アプリ設定 | `#/settings` | 効果音の ON/OFF（4.6）、バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
-| D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）、アイコン（選ぶとシートの中がアイコン選択に切り替わる、5.7）を入力。同じ名前の持ち物がすでにあれば、名前の下に「同じ名前の持ち物がすでにあります」と出す（`Checklist.hasItemNamed`。知らせるだけで追加・保存は止めない） |
+| D2 | 持ち物編集シート | （S3上のシート） | 名前、数量（ステッパー）、アイコン（選ぶとシートの中がアイコン選択に切り替わる、5.7）、曜日（月〜日のボタン。選ばなければ毎日、5.9）を入力。同じ名前の持ち物がすでにあれば、名前の下に「同じ名前の持ち物がすでにあります」と出す（`Checklist.hasItemNamed`。知らせるだけで追加・保存は止めない） |
 | D3 | 確認ダイアログ | （各画面上） | 削除・リセット・復元の確認 |
 | S6 | 招待コード（第2段階） | `#/settings/invite` | 招待コードの発行・表示・共有（9.12） |
 | A1, A2, H1〜H3, M1, E1 | ログイン・世帯の準備など（第2段階） | （ルーターの外のゲート） | 9.12 |
@@ -494,7 +502,7 @@ export class NewerDataVersionError extends Error {}
 | 操作 | 音 |
 |---|---|
 | 持ち物をタップしてチェックが付いた | 「ポン」（柔らかい短い音） |
-| そのチェックでリストが準備OKになった（`isReady()` が false → true） | 「ピロリン」（音声ファイル `junbi-ok.mp3`。ポンの**代わりに**鳴らす） |
+| そのチェックでリストが準備OKになった（`isReady(対象日)` が false → true。5.9） | 「ピロリン」（音声ファイル `junbi-ok.mp3`。ポンの**代わりに**鳴らす） |
 | チェックを外した | 鳴らさない |
 | リセット | 鳴らさない |
 | 相手（パートナー）の変更が届いた（Realtime・前面復帰の取り直し） | 鳴らさない（自分のタップだけ） |
@@ -502,9 +510,9 @@ export class NewerDataVersionError extends Error {}
 | 設定で「効果音」が OFF | 鳴らさない |
 
 - **表示がチェック済みに変わったときに鳴らす**（2026-12-04 変更。当初は保存の成功後）。共有モードはタップ直後に表示を変える（楽観的更新、8.2 Q16・9.13）ので、保存の応答を待たずに鳴る。`ChecklistService.toggleItem(id, itemId, onApplied)` の `onApplied(next)` が保存の前に呼ばれ、そこで音を選んで鳴らす（準備OKのシートを開くのも同じ時点）。ローカルモードは保存がすぐ終わるので体感は変わらない。
-- どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReady`）だけを使う。
+- どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId, day): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReady`）だけを使う。
   - `after.isItemChecked(itemId)` が false（外した）→ `null`
-  - `after.isReady()` かつ `!before.isReady()` → `'ready'`
+  - `after.isReady(day)` かつ `!before.isReady(day)` → `'ready'`（`day` はチェック画面の対象日。5.9）
   - それ以外 → `'check'`
   - `before` は**タップしたときに画面に出ていたリスト**、`after` は `toggleItem` が返した保存後のリスト。共有モードではサービスが保存の前に読み直すので、画面が古い（相手の変更がまだ届いていない）こともあるが、「付いたか外れたか」は保存後の `after` で判定するので、利用者が見ていた状態から「付けた／準備OKになった」ときに鳴る。数量付きの持ち物も1タップで全部チェックなので特別扱いしない。
   - 置き場所の理由: 鳴らすかどうかは「画面にどう反応を返すか」の判断で、業務ルール（チェック・準備OKの定義）はドメインのメソッドに任せている。アプリケーション層は「取得→操作→保存」の段取りだけにする方針（CLAUDE.md）なので、表示専用の判断をまとめている `ui/format` に置く（`formatCheckCaption` や `resendCooldown` と同じ扱い）。
@@ -618,7 +626,7 @@ export interface ItemDtoV1 {
 }
 ```
 
-- 上は第1段階（v1）の形。現在は v3: v2 でリストに `lastResetBy`、持ち物に `checkedBy`（9.7）、v3 で持ち物に `icon`（5.7）を足した。
+- 上は第1段階（v1）の形。現在は v4: v2 でリストに `lastResetBy`、持ち物に `checkedBy`（9.7）、v3 で持ち物に `icon`（5.7）、v4 で持ち物に `weekdays`（5.9）を足した。
 - localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避し、退避できたら本体を読めたリストだけで書き直す（退避できなければ本体は書き換えない）。
   - 読み飛ばしたことは利用者にも知らせる。リポジトリが `takeSkippedDataReport()` で1回だけ報告し、リスト一覧（S1）に「読み込めないデータがありました（バックアップ済み）」と表示する（退避できなかったときは「（バックアップ済み）」を付けない）。報告は1回の起動につき1回まで。
 - **`schemaVersion` がアプリの対応より新しい**（新しいバージョンのアプリで保存した後、古いキャッシュのアプリが起動した等）ときは、壊れたデータとは扱わない。退避も書き直しもせず、読み込み・保存・削除・全置き換えをすべて `NewerDataVersionError` で拒否する（古いアプリで新しいデータを上書きしないため）。画面には「新しいバージョンのデータです。アプリを再読み込みしてください」と「再読み込み」ボタンを出す。
@@ -760,11 +768,55 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 
 祖父母やシッターに子どもを預けるときなどに、リストの中身を LINE などで送れるようにする。リスト設定（S4）の「リストを文章で送る」から。
 
-- 文面（`ui/format/checklistShareText.ts` の `checklistShareText`）: 1行目に「{リスト名}の持ち物」、続けて持ち物を並び順どおり1行ずつ「・{名前}」（数量が2以上なら「・着替え ×3」。`Item.label` と同じ）。チェックの状態・誰がチェックしたか・アイコンは入れない（相手に渡すのは「何を持っていくか」だけ）。
+- 文面（`ui/format/checklistShareText.ts` の `checklistShareText`）: 1行目に「{リスト名}の持ち物」、続けて持ち物を並び順どおり1行ずつ「・{名前}」（数量が2以上なら「・着替え ×3」。`Item.label` と同じ）。曜日付きの持ち物（5.9）は「・シーツ（月曜）」のように曜日の印を付ける。チェックの状態・誰がチェックしたか・アイコンは入れない（相手に渡すのは「何を持っていくか」だけ）。
 - ボタン: 共有シートが使える端末（iPhone など）は「LINE などで送る」（`navigator.share`）と「コピー」、使えない端末は「コピー」だけ。招待コード（9.12 S6）と同じ `TextShareGateway` を使う。そのため `TextShareGateway` を共有モードだけでなくローカルモードの `Services.share` にも置く（共有モードの `SharedServices.share` と同じもの）。
 - 持ち物が0件のときはボタンを押せなくし、「持ち物がまだありません」と出す。
 - 共有シートを閉じた（キャンセル）ときは何も出さない。送れなかったときは「送れませんでした。コピーして送ってください」、コピーできなかったときは「コピーできませんでした」と出す。
 - 保存形式・ドメイン・Supabase の変更はない。テスト: 文面（数量・並び順・1件）。
+
+### 5.9 曜日ごとの持ち物（2026-12-05 追加、Q19）
+
+「月曜だけシーツ・布団カバー」「金曜は上履きを持ち帰る」のような曜日の決まりを持ち物に付けられるようにする。
+
+#### 決めごと（Q19 回答）
+- 持ち物ごとに「毎日」（既定）か「曜日（複数可）」を選ぶ。
+- **対象日**は、アドバイスの基準の対象日と同じ規則 `adviceTargetDate(now, ADVICE_SWITCH_HOUR)`（端末ローカルの時刻で0時〜11時59分は今日、12時以降は明日。切り替え時刻は `src/config/adviceDefaults.ts`）。**お休みの日を飛ばす判定（`skipDaysOff`）は使わない**（チェックリストの表示が登録情報やアドバイスの設定に左右されないように）。日曜の12時からは月曜の持ち物が出る。
+- 対象日に使わない持ち物（曜日付きで、対象日の曜日を含まない）は**隠さず薄く表示**し、曜日の印を付ける。進捗（「3 / 7」）・準備OK・一覧の「あと：…」の数から外す。行の位置は日によって変わらない。タップしてチェックすることはできる（持っていくこともあるので止めない。数えないだけ）。
+- リセットは曜日に関係なくすべてのチェックを外す（6.1 のまま）。最終チェック日時も曜日に関係なく全部の持ち物から決める。
+
+#### ドメイン
+- `Weekday`（`src/domain/checklist/Item.ts`）: 0=日〜6=土の整数（`LocalDate.dayOfWeek()` と同じ）。
+- `normalizeWeekdays(value)`（`validation.ts`）: `null`・空配列 → `null`（毎日）、7曜日全部 → `null`、重複は1つに、昇順に並べる。0〜6 の整数以外・配列でない値は `ValidationError`（field: `weekdays`）。`Item.create` / `withWeekdays` / `restore` で使う。
+- `Item.weekdays`・`Item.isNeededOn(day)`・`Item.withWeekdays(weekdays, now)`（同じ曜日なら自身を返す。`updatedAt` を更新）。
+- `Checklist`: `isItemNeededOn(itemId, day)`、`neededCount(day)`、`checkedCount(day)`、`isReady(day)`、`uncheckedItems(day)`、`hasWeekdayItems()`、`allCheckedCount()`（対象日に関係なくチェック済みの数。リセットボタンを押せるか・確認の「n個のチェックが外れます」に使う）（2.2）。`addItem` / `updateItem` に `weekdays`、`duplicate` は曜日もコピー。
+- 対象日 `day` は UI が `useNow` の `now` から求めて渡す（ドメインは現在時刻を知らない）。
+
+#### 画面
+- `useNow` は0時に加えて切り替え時刻（12時）にも `now` を更新する（開いたまま12時をまたいでも対象日が変わる）。
+- S2 チェック画面: 曜日付きの持ち物があるリストだけ、進捗の上に「明日 12/8(火) の持ち物」（`targetDayText`）を出す（曜日付きの持ち物が無いリストは今までどおり）。曜日付きの持ち物の行は名前の横に曜日の印（1曜日「月曜」、月〜金「平日」、土日「土日」、それ以外「月・木」。月曜始まりで並べる）。対象日に使わない行は薄く表示し（取り消し線は付けない）、読み上げは「（明日は使いません）」。対象日に使う持ち物が0件（全部が曜日付きで対象日に当たらない）なら、進捗の代わりに「明日 12/8(火) に使う持ち物はありません」。
+- 効果音・アドバイスのシート（4.6・design-advice.md 5.2）: 「タップで準備OKになった瞬間」は `isReady(対象日)` で判定する。対象日に使わない持ち物をチェックしても準備OKにはならない。
+- S1 リスト一覧: 進捗・準備OKのバッジ・「あと：…」は対象日の持ち物で数える。対象日に使う持ち物が0件なら「今日は持ち物なし」「明日は持ち物なし」。
+- S3 持ち物の編集: 行に曜日の印。
+- D2 持ち物の編集シート: 「曜日」欄。月〜日の7つのボタン（押すとオン・オフ。`aria-pressed`）と説明「選ばなければ毎日です」。7つ全部を選ぶと毎日として保存する。
+- 文章で送る（5.8）: 「・シーツ（月曜）」のように曜日の印を付ける。
+- 曜日の印の整形（`weekdaysMark`）・対象日（`checklistTargetDay(now)`）・読み上げの文言は `src/ui/format/weekdays.ts`、文章で送る1行分は `shareLabel`（`checklistShareText.ts`）（表示専用）。
+- リセットボタン（押せるか）と確認の「n個のチェックが外れます」は、対象日に関係なく全部のチェックを数える（`allCheckedCount()`。リセットは曜日に関係なく全部外すため）。
+
+#### 保存形式
+- localStorage・バックアップ: **v4**。持ち物に `weekdays: number[] | null`。v3 → v4 で `weekdays: null`（毎日）を足す。読み込みは `normalizeWeekdays` で検証し、不正なら壊れたデータとして読み飛ばす（5.2）。
+- Supabase: マイグレーション `supabase/migrations/20261208001500_item_weekdays.sql`。
+  - `items.weekdays smallint[] null`。CHECK: `null` か、1〜7個で全要素が 0〜6。
+  - 書き込み RPC（`save_checklist` / `replace_all_checklists` / `import_checklists`）を `weekdays` 付きにする（中身は `20261129000700_item_icons.sql` と同じで `weekdays` を足しただけ）。
+  - **古いアプリとの互換**: `weekdays` を知らない古いアプリ（相手の iPhone のキャッシュなど）は `save_checklist` の持ち物の JSON に `weekdays` キーを入れない。そのときは保存済みの曜日を残す（新しい行なら `null`）。キーがあれば（`null` でも）その値にする（`icon` と同じ）。古いアプリは曜日を知らないので、曜日付きの持ち物も毎日の持ち物として数える（表示が少し違うだけで壊れない）。
+  - 新しいアプリは `weekdays` 列を select するので、**このマイグレーションはアプリを公開する前に適用する**（`docs/supabase-setup.md`）。
+  - 行の変換（`SupabaseRowMapper`）は、列が無い行（マイグレーション前の形）を `null` として読む。差分（`checklistDiff`）は曜日の変化も1行の変更として送る。
+
+#### テスト
+- ドメイン: `normalizeWeekdays`（null・空・全部・重複・並び・範囲外・整数でない・配列でない）、`isNeededOn`、`withWeekdays`（同じ値は自身・`updatedAt`）、`neededCount` / `checkedCount` / `isReady` / `uncheckedItems` の対象日による違い（使わない持ち物はチェックしても数えない、対象日に使う持ち物が0件なら準備OKでない）、`duplicate` が曜日をコピー、`restore` の検証。
+- アプリケーション: `addItem` / `updateItem` で曜日が保存される。
+- 保存形式: v3 → v4、v1 → v4、v4 の往復、`weekdays` が不正な v4 は読み飛ばす、v5 は `NewerSchemaVersionError`。
+- Supabase: 行の往復（列が無い行は `null`）、差分（曜日だけの変更で1行）。pgTAP `supabase/tests/15_item_weekdays.test.sql`: 列と CHECK、曜日付きの保存、`null` への変更、`weekdays` キーの無い持ち物で保存済みの曜日が残る（新しい行は `null`）、復元・取り込みで曜日が入る、不正な値は拒否。
+- UI: 曜日の印・文面の整形、`useNow` の次の更新時刻（0時と12時の早い方）。
 
 ---
 
@@ -944,6 +996,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q16. チェックの反応の速さ** → 実機で**遅く感じる時がある**ため、**楽観的更新を入れる**（2026-12-04）。タップ直後に表示を変えて効果音を鳴らし、保存に失敗したら元に戻してエラーを出す。あわせて、Realtime がつながっていて変更の通知が来ていないリストは保存前の取得（往復1回）を省く（9.9・9.13）。
 - **Q17. 世帯からの退出・メンバーの削除** → **追加する**（2026-12-04）。アプリの設定（S5）の「世帯」に、ほかのメンバーの「外す」と「世帯から抜ける」（どちらも確認ダイアログ）。最後の1人は抜けられない。外された・抜けた人は世帯の準備（H1）に戻り、知らせを出す。その人の記録（チェックした人など）は名前が出なくなる（9.4・9.12）。
 - **Q18. メンバーを外せる人** → **世帯を作った人だけ**にする（2026-12-04）。作った人が抜けたら、残っている中でいちばん先に入った人が代わる（この人たちを「代表」と呼ぶ）。設定の「世帯」で代表に「代表」の印を付け、代表でない人には「外す」を出さず「メンバーを外せるのは、世帯の代表（世帯を作った人）の「○○」だけです。」と出す（9.4・9.12）。
+- **Q19. 曜日ごとの持ち物** → **追加する**（2026-12-05）。持ち物ごとに「毎日」か「曜日（複数可）」。対象日はアドバイスと同じく12時で今日／明日を切り替え、お休みの日は飛ばさない。対象日に使わない持ち物は隠さず薄く表示し、曜日の印を付けて、進捗・準備OKの数から外す（5.9）。
 
 #### 未回答
 - なし

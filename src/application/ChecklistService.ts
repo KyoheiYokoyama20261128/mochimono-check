@@ -56,16 +56,25 @@ export class ChecklistService {
     return this.serial.run(() => this.repo.delete(id));
   }
 
-  /** icon は持ち物のアイコン（design.md 5.7）。省略時はアイコンなし */
-  addItem(id: ChecklistId, name: string, quantity: number, icon: ItemIconId | null = null): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity, icon }, now));
+  /**
+   * icon は持ち物のアイコン（design.md 5.7）。省略時はアイコンなし。
+   * weekdays は使う曜日（0=日〜6=土、design.md 5.9）。省略時・null は毎日
+   */
+  addItem(
+    id: ChecklistId,
+    name: string,
+    quantity: number,
+    icon: ItemIconId | null = null,
+    weekdays: readonly number[] | null = null,
+  ): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity, icon, weekdays }, now));
   }
 
-  /** undefined の項目は変えない。icon: null はアイコンなしにする */
+  /** undefined の項目は変えない。icon: null はアイコンなし、weekdays: null は毎日にする */
   updateItem(
     id: ChecklistId,
     itemId: ItemId,
-    changes: { name?: string; quantity?: number; icon?: ItemIconId | null },
+    changes: { name?: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
   ): Promise<Checklist> {
     return this.modify(id, (c, now) => c.updateItem(itemId, changes, now));
   }

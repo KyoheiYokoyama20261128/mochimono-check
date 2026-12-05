@@ -1,7 +1,10 @@
 import type { MemberId } from '../household/Member';
+import type { LocalDate } from '../shared/LocalDate';
 import { ValidationError } from './errors';
 import {
   normalizeName,
+  normalizeWeekdays,
+  sameWeekdays,
   toTime,
   toTimeOrNull,
   validateIconIdOrNull,
@@ -9,7 +12,10 @@ import {
   validateMemberIdOrNull,
   validateQuantity,
   validateSortOrder,
+  type Weekday,
 } from './validation';
+
+export type { Weekday } from './validation';
 
 export type ItemId = string;
 
@@ -27,6 +33,8 @@ export interface ItemSnapshot {
   checkedBy: MemberId | null;
   /** アイコン（5.7）。なしは null */
   icon: ItemIconId | null;
+  /** 使う曜日（0=日〜6=土。5.9）。毎日は null。restore で normalizeWeekdays により検証する */
+  weekdays: readonly number[] | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +47,8 @@ export interface CreateItemParams {
   sortOrder: number;
   /** 省略時は null（アイコンなし） */
   icon?: ItemIconId | null;
+  /** 使う曜日（5.9）。省略時は null（毎日） */
+  weekdays?: readonly number[] | null;
 }
 
 const ITEM_NAME_LABEL = '持ち物の名前';
@@ -59,6 +69,8 @@ export class Item {
     readonly checkedBy: MemberId | null,
     /** アイコンの ID（5.7）。形式だけ検証し、一覧にあるかは見ない。なしは null */
     readonly icon: ItemIconId | null,
+    /** 使う曜日（0=日〜6=土。昇順・重複なし・1〜6個。5.9）。毎日は null */
+    readonly weekdays: readonly Weekday[] | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -75,6 +87,7 @@ export class Item {
       null,
       null,
       validateIconIdOrNull(params.icon ?? null),
+      normalizeWeekdays(params.weekdays ?? null),
       t,
       t,
     );
@@ -95,6 +108,7 @@ export class Item {
       checkedAtMs,
       checkedBy,
       validateIconIdOrNull(snapshot.icon),
+      normalizeWeekdays(snapshot.weekdays),
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -139,6 +153,18 @@ export class Item {
     return this.copy({ icon: next }, now);
   }
 
+  /** 使う曜日を変えた新インスタンス（null・空で毎日。5.9）。正規化した値が同じなら自身を返す */
+  withWeekdays(weekdays: readonly number[] | null, now: Date): Item {
+    const next = normalizeWeekdays(weekdays);
+    if (sameWeekdays(next, this.weekdays)) return this;
+    return this.copy({ weekdays: next }, now);
+  }
+
+  /** 対象日 day に使うか（毎日の持ち物か、曜日がその日の曜日を含む。5.9） */
+  isNeededOn(day: LocalDate): boolean {
+    return this.weekdays === null || this.weekdays.includes(day.dayOfWeek() as Weekday);
+  }
+
   /** 並び順を変えた新インスタンス（Checklist の並べ替えから使う）。値が同じなら自身を返す */
   withSortOrder(sortOrder: number, now: Date): Item {
     const s = validateSortOrder(sortOrder);
@@ -165,6 +191,7 @@ export class Item {
       checkedAt: this.checkedAt,
       checkedBy: this.checkedBy,
       icon: this.icon,
+      weekdays: this.weekdays,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
@@ -178,6 +205,7 @@ export class Item {
       checkedAtMs: number | null;
       checkedBy: MemberId | null;
       icon: ItemIconId | null;
+      weekdays: readonly Weekday[] | null;
     }>,
     now: Date,
   ): Item {
@@ -189,6 +217,7 @@ export class Item {
       changes.checkedAtMs !== undefined ? changes.checkedAtMs : this.checkedAtMs,
       changes.checkedBy !== undefined ? changes.checkedBy : this.checkedBy,
       changes.icon !== undefined ? changes.icon : this.icon,
+      changes.weekdays !== undefined ? changes.weekdays : this.weekdays,
       this.createdAtMs,
       toTime(now, 'now'),
     );

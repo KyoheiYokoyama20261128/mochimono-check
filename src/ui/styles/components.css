@@ -197,6 +197,21 @@
   gap: var(--space-2);
 }
 
+/* 曜日ごとの持ち物（design.md 5.9）: 対象日「明日 12/8(火) の持ち物」 */
+.check-summary__day {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-accent-strong);
+}
+
+.check-summary__none {
+  padding: var(--space-3) var(--space-4);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-small);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
 .progress {
   display: flex;
   flex-direction: column;
@@ -375,6 +390,76 @@
   color: var(--color-checked-text);
   text-decoration: line-through;
   text-decoration-thickness: 2px;
+}
+
+/* 曜日の印「月曜」「平日」（design.md 5.9）。inline-block なのでチェック済みの取り消し線は付かない */
+.weekday-mark {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+/* 対象日に使わない持ち物: 薄く表示（取り消し線は付けない。チェック済みと区別する）。印は灰色 */
+.check-row--not-needed {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.check-row--not-needed .check-row__label {
+  color: var(--color-text-muted);
+}
+
+.check-row--not-needed .check-row__icon,
+.check-row--not-needed .check-row__picture {
+  opacity: 0.45;
+}
+
+/* 使わない日でもチェックしたら、チェック済みの見た目を残す */
+.check-row--checked.check-row--not-needed {
+  background: var(--color-accent-soft);
+  border-color: transparent;
+}
+
+.check-row--not-needed .weekday-mark {
+  background: var(--color-surface-pressed);
+  color: var(--color-text-muted);
+}
+
+/* D2 の曜日のボタン（月〜日の7つ。押すとオン・オフ。design.md 5.9） */
+.weekday-picker {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.weekday-picker__day {
+  min-height: 48px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.weekday-picker__day:active {
+  background: var(--color-surface-pressed);
+}
+
+.weekday-picker__day[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
 /* ---- 空状態・メッセージ ---- */

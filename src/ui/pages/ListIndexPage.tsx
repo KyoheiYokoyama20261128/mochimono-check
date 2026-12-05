@@ -11,6 +11,7 @@ import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
 import { formatRemainingItems } from '../format/remainingItems';
+import { checklistTargetDay, noItemsOnDayText } from '../format/weekdays';
 import { useChecklists } from '../hooks/useChecklists';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
@@ -124,13 +125,19 @@ function ChecklistCard({
   names: ReadonlyMap<string, string> | null;
 }) {
   const total = checklist.items.length;
+  // 対象日（12時前は今日、12時以降は明日）に使う持ち物で数える（design.md 5.9）
+  const target = checklistTargetDay(now);
+  const neededCount = checklist.neededCount(target.date);
+  const checkedCount = checklist.checkedCount(target.date);
   const lastChecked = checklist.lastChecked();
-  const ready = checklist.isReady();
+  const ready = checklist.isReady(target.date);
   // 残りが少ないときは名前を出す（開かずに分かるように。design.md 4.1 S1）
   const remaining = formatRemainingItems(
-    checklist.uncheckedItems().map((i) => i.name),
-    checklist.checkedCount(),
+    checklist.uncheckedItems(target.date).map((i) => i.name),
+    checkedCount,
   );
+  const progress =
+    total === 0 ? '持ち物なし' : neededCount === 0 ? noItemsOnDayText(target.dayLabel) : `${checkedCount} / ${neededCount}`;
   return (
     <Link to={`/lists/${checklist.id}`} state={FORWARD} className={`list-card ${ready ? 'list-card--ready' : ''}`}>
       <div className="list-card__main">
@@ -144,9 +151,7 @@ function ChecklistCard({
           )}
         </div>
         <div className="list-card__meta">
-          <span className="list-card__progress">
-            {total === 0 ? '持ち物なし' : `${checklist.checkedCount()} / ${total}`}
-          </span>
+          <span className="list-card__progress">{progress}</span>
           {total > 0 && (
             <LastCheckedLabel
               at={lastChecked?.at ?? null}

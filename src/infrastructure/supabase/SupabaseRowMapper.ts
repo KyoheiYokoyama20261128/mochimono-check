@@ -6,6 +6,7 @@ import {
   parseDate,
   parseDateOrNull,
   requireNumber,
+  requireNumberArrayOrNull,
   requireString,
   requireStringOrNull,
 } from '../serialization/fieldReaders';
@@ -22,6 +23,8 @@ function itemFromRow(raw: unknown, path: string): ItemSnapshot {
     checkedBy: requireStringOrNull(raw, 'checked_by', path),
     // 列が無い（マイグレーション 20261129000700 の前の行の形）なら null として読む（5.7）
     icon: 'icon' in raw ? requireStringOrNull(raw, 'icon', path) : null,
+    // 列が無い（マイグレーション 20261208001500 の前の行の形）なら null（毎日）として読む（5.9）
+    weekdays: 'weekdays' in raw ? requireNumberArrayOrNull(raw, 'weekdays', path) : null,
     createdAt: parseDate(raw, 'created_at', path),
     updatedAt: parseDate(raw, 'updated_at', path),
   };
@@ -74,6 +77,7 @@ export const SupabaseRowMapper = {
       checked_at: s.checkedAt?.toISOString() ?? null,
       checked_by: s.checkedBy,
       icon: s.icon,
+      weekdays: s.weekdays === null ? null : [...s.weekdays],
       created_at: s.createdAt.toISOString(),
       updated_at: s.updatedAt.toISOString(),
     };

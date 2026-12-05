@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Checklist, defaultDuplicateName, type ChecklistSnapshot } from './Checklist';
 import { DomainError, ItemNotFoundError, ValidationError } from './errors';
+import { LocalDate } from '../shared/LocalDate';
+
+/** 数える日（曜日付きの持ち物が無いリストでは、どの日でも結果は同じ。design.md 5.9） */
+const DAY = LocalDate.of(2026, 11, 28);
 
 /** 2026-11-28 07:00 UTC から minutes 分後 */
 function at(minutes: number): Date {
@@ -162,8 +166,8 @@ describe('removeItem', () => {
 
   it('チェック済みを消すと isReady が変わりうる', () => {
     const c = withItems().toggleItem('a', at(5)).toggleItem('b', at(6));
-    expect(c.isReady()).toBe(false);
-    expect(c.removeItem('c', at(7)).isReady()).toBe(true);
+    expect(c.isReady(DAY)).toBe(false);
+    expect(c.removeItem('c', at(7)).isReady(DAY)).toBe(true);
   });
 });
 
@@ -263,7 +267,7 @@ describe('toggleItem / isItemChecked', () => {
     const c = withItems().toggleItem('a', at(10));
     expect(c.getItem('a').quantity).toBe(3);
     expect(c.isItemChecked('a')).toBe(true);
-    expect(c.checkedCount()).toBe(1);
+    expect(c.checkedCount(DAY)).toBe(1);
   });
 
   it('何日経ってもチェック済みのまま（自動では外れない）', () => {
@@ -297,7 +301,7 @@ describe('reset', () => {
     const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).reset(at(20));
     expect(c.lastResetAt).toEqual(at(20));
     expect(c.updatedAt).toEqual(at(20));
-    expect(c.checkedCount()).toBe(0);
+    expect(c.checkedCount(DAY)).toBe(0);
     expect(c.items.every((i) => !c.isItemChecked(i.id))).toBe(true);
     expect(c.lastCheckedAt()).toBeNull();
   });
@@ -343,7 +347,7 @@ describe('reset', () => {
     expect(c.getItem('a').checkedAt).toEqual(new Date(at(30).getTime() + 1));
     expect(c.getItem('a').updatedAt).toEqual(new Date(at(30).getTime() + 1));
     expect(c.lastCheckedAt()).toEqual(new Date(at(30).getTime() + 1));
-    expect(c.isReady()).toBe(false);
+    expect(c.isReady(DAY)).toBe(false);
     // もう一度 toggle で外れる
     expect(c.toggleItem('a', at(26)).isItemChecked('a')).toBe(false);
   });
@@ -351,7 +355,7 @@ describe('reset', () => {
   it('時計が遅れていても、全部チェックすれば準備OK', () => {
     const c = withItems().reset(at(30));
     const done = ['a', 'b', 'c'].reduce((acc, id) => acc.toggleItem(id, at(10)), c);
-    expect(done.isReady()).toBe(true);
+    expect(done.isReady(DAY)).toBe(true);
   });
 
   it('now がリセット時刻より後なら checkedAt = now のまま', () => {
@@ -370,7 +374,7 @@ describe('reset', () => {
     const c = Checklist.restore({ ...snapshot, items }).toggleItem('b', at(19), 'm1').reset(at(20), 'm1');
     expect(c.isItemChecked('a')).toBe(false);
     expect(c.isItemChecked('b')).toBe(false);
-    expect(c.checkedCount()).toBe(0);
+    expect(c.checkedCount(DAY)).toBe(0);
     expect(c.lastCheckedAt()).toBeNull();
     // リセット時刻は最大の checkedAt に繰り上がる。updatedAt は now のまま
     expect(c.lastResetAt).toEqual(at(30));
@@ -387,10 +391,10 @@ describe('reset', () => {
   it('時計を戻す前のチェック（繰り上げたチェックを含む）も reset で外れる', () => {
     // at(30) にリセット → 時計が at(10) に戻った端末でチェック（at(30)+1ms に繰り上げ）→ 同じ端末で at(11) にリセット
     const checked = withItems().reset(at(30)).toggleItem('a', at(10)).toggleItem('b', at(10));
-    expect(checked.checkedCount()).toBe(2);
+    expect(checked.checkedCount(DAY)).toBe(2);
     const c = checked.reset(at(11));
-    expect(c.checkedCount()).toBe(0);
-    expect(c.isReady()).toBe(false);
+    expect(c.checkedCount(DAY)).toBe(0);
+    expect(c.isReady(DAY)).toBe(false);
     expect(c.lastResetAt).toEqual(new Date(at(30).getTime() + 1));
     expect(c.updatedAt).toEqual(at(11));
   });
@@ -403,55 +407,55 @@ describe('reset', () => {
 
 describe('checkedCount / isReady', () => {
   it('0件なら isReady は false', () => {
-    expect(empty().isReady()).toBe(false);
-    expect(empty().checkedCount()).toBe(0);
+    expect(empty().isReady(DAY)).toBe(false);
+    expect(empty().checkedCount(DAY)).toBe(0);
   });
 
   it('全件チェックで true、1件でも未チェックなら false', () => {
     let c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11));
-    expect(c.checkedCount()).toBe(2);
-    expect(c.isReady()).toBe(false);
+    expect(c.checkedCount(DAY)).toBe(2);
+    expect(c.isReady(DAY)).toBe(false);
     c = c.toggleItem('c', at(12));
-    expect(c.checkedCount()).toBe(3);
-    expect(c.isReady()).toBe(true);
+    expect(c.checkedCount(DAY)).toBe(3);
+    expect(c.isReady(DAY)).toBe(true);
   });
 
   it('持ち物を追加すると false に戻る', () => {
     const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
-    expect(c.isReady()).toBe(true);
-    expect(c.addItem({ id: 'd', name: '帽子' }, at(13)).isReady()).toBe(false);
+    expect(c.isReady(DAY)).toBe(true);
+    expect(c.addItem({ id: 'd', name: '帽子' }, at(13)).isReady(DAY)).toBe(false);
   });
 
   it('reset すると false', () => {
     const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
-    expect(c.reset(at(13)).isReady()).toBe(false);
+    expect(c.reset(at(13)).isReady(DAY)).toBe(false);
   });
 });
 
 describe('uncheckedItems（design.md 4.1）', () => {
   it('0件なら空', () => {
-    expect(empty().uncheckedItems()).toEqual([]);
+    expect(empty().uncheckedItems(DAY)).toEqual([]);
   });
 
   it('まだチェックしていない持ち物を並び順どおりに返す', () => {
     const c = withItems().toggleItem('b', at(10));
-    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['a', 'c']);
+    expect(c.uncheckedItems(DAY).map((i) => i.id)).toEqual(['a', 'c']);
   });
 
   it('並べ替えた順に従う', () => {
     const c = withItems().moveItem('c', 0, at(10)).toggleItem('b', at(11));
-    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['c', 'a']);
+    expect(c.uncheckedItems(DAY).map((i) => i.id)).toEqual(['c', 'a']);
   });
 
   it('全部チェックすると空、リセットすると全部に戻る（リセット前の古いチェックは数えない）', () => {
     const ready = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
-    expect(ready.uncheckedItems()).toEqual([]);
-    expect(ready.reset(at(13)).uncheckedItems().map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    expect(ready.uncheckedItems(DAY)).toEqual([]);
+    expect(ready.reset(at(13)).uncheckedItems(DAY).map((i) => i.id)).toEqual(['a', 'b', 'c']);
   });
 
   it('チェックを外した持ち物は未チェックに戻る', () => {
     const c = withItems().toggleItem('a', at(10)).toggleItem('a', at(11));
-    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    expect(c.uncheckedItems(DAY).map((i) => i.id)).toEqual(['a', 'b', 'c']);
   });
 });
 
@@ -676,6 +680,96 @@ describe('アイコン（5.7）', () => {
   });
 });
 
+describe('曜日ごとの持ち物（5.9）', () => {
+  // 2026-12-07 は月曜、12-08 は火曜
+  const MON = LocalDate.of(2026, 12, 7);
+  const TUE = LocalDate.of(2026, 12, 8);
+
+  /** a 着替え（毎日）, b シーツ（月）, c タオル（毎日） */
+  function weekly(): Checklist {
+    return withItems().updateItem('b', { weekdays: [1] }, at(4));
+  }
+
+  it('addItem で weekdays を指定できる。省略時は null（毎日）', () => {
+    const c = empty()
+      .addItem({ id: 'a', name: 'シーツ', weekdays: [5, 1] }, at(1))
+      .addItem({ id: 'b', name: '連絡帳' }, at(2));
+    expect(c.getItem('a').weekdays).toEqual([1, 5]);
+    expect(c.getItem('b').weekdays).toBeNull();
+    expect(() => empty().addItem({ id: 'a', name: 'x', weekdays: [9] }, at(1))).toThrow(ValidationError);
+  });
+
+  it('updateItem で weekdays を変更・null にできる。undefined なら変えない、同じ値なら自身を返す', () => {
+    const c = weekly();
+    expect(c.getItem('b').weekdays).toEqual([1]);
+    expect(c.getItem('b').updatedAt).toEqual(at(4));
+    expect(c.updateItem('b', { name: 'お昼寝シーツ' }, at(5)).getItem('b').weekdays).toEqual([1]);
+    expect(c.updateItem('b', { weekdays: [1] }, at(5))).toBe(c);
+    expect(c.updateItem('b', { weekdays: null }, at(5)).getItem('b').weekdays).toBeNull();
+    expect(() => c.updateItem('b', { weekdays: [7] }, at(5))).toThrow(ValidationError);
+    expect(c.getItem('b').weekdays).toEqual([1]);
+  });
+
+  it('isItemNeededOn / neededCount: 対象日に使う持ち物だけ数える', () => {
+    const c = weekly();
+    expect(c.isItemNeededOn('b', MON)).toBe(true);
+    expect(c.isItemNeededOn('b', TUE)).toBe(false);
+    expect(c.isItemNeededOn('a', TUE)).toBe(true);
+    expect(c.neededCount(MON)).toBe(3);
+    expect(c.neededCount(TUE)).toBe(2);
+  });
+
+  it('checkedCount: 対象日に使わない持ち物はチェックしていても数えない', () => {
+    const c = weekly().toggleItem('b', at(10)).toggleItem('a', at(11));
+    expect(c.checkedCount(MON)).toBe(2);
+    expect(c.checkedCount(TUE)).toBe(1);
+  });
+
+  it('isReady: 対象日に使う持ち物が全部チェック済みなら準備OK（使わない持ち物は未チェックでもよい）', () => {
+    const c = weekly().toggleItem('a', at(10)).toggleItem('c', at(11));
+    expect(c.isReady(TUE)).toBe(true);
+    expect(c.isReady(MON)).toBe(false);
+    expect(c.toggleItem('b', at(12)).isReady(MON)).toBe(true);
+  });
+
+  it('isReady: 対象日に使う持ち物が0件なら準備OKにしない', () => {
+    const c = empty().addItem({ id: 'a', name: 'シーツ', weekdays: [1] }, at(1)).toggleItem('a', at(2));
+    expect(c.neededCount(TUE)).toBe(0);
+    expect(c.isReady(TUE)).toBe(false);
+    expect(c.isReady(MON)).toBe(true);
+  });
+
+  it('uncheckedItems: 対象日に使う未チェックの持ち物だけを並び順どおりに返す', () => {
+    const c = weekly().toggleItem('a', at(10));
+    expect(c.uncheckedItems(MON).map((i) => i.id)).toEqual(['b', 'c']);
+    expect(c.uncheckedItems(TUE).map((i) => i.id)).toEqual(['c']);
+  });
+
+  it('使わない持ち物もチェック・リセットできる（チェックは対象日に関係なく記録する）', () => {
+    const c = weekly().toggleItem('b', at(10));
+    expect(c.isItemChecked('b')).toBe(true);
+    expect(c.reset(at(11)).isItemChecked('b')).toBe(false);
+  });
+
+  it('allCheckedCount: 対象日に関係なくチェック済みの数（リセットで外れる数）', () => {
+    const c = weekly().toggleItem('b', at(10)).toggleItem('a', at(11));
+    expect(c.allCheckedCount()).toBe(2);
+    expect(c.checkedCount(TUE)).toBe(1);
+    expect(c.reset(at(12)).allCheckedCount()).toBe(0);
+    expect(empty().allCheckedCount()).toBe(0);
+  });
+
+  it('hasWeekdayItems: 曜日付きの持ち物が1件でもあれば true', () => {
+    expect(withItems().hasWeekdayItems()).toBe(false);
+    expect(weekly().hasWeekdayItems()).toBe(true);
+    expect(weekly().updateItem('b', { weekdays: null }, at(5)).hasWeekdayItems()).toBe(false);
+  });
+
+  it('toSnapshot → restore で曜日が残る', () => {
+    expect(Checklist.restore(weekly().toSnapshot()).getItem('b').weekdays).toEqual([1]);
+  });
+});
+
 describe('duplicate（5.5）', () => {
   function counter(prefix = 'n'): () => string {
     let n = 0;
@@ -709,6 +803,12 @@ describe('duplicate（5.5）', () => {
     expect(copy.items.map((i) => i.icon)).toEqual(['tshirt', null, 'loop-towel']);
   });
 
+  it('曜日もコピーする（5.9）', () => {
+    const source = withItems().updateItem('b', { weekdays: [1, 4] }, at(4));
+    const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
+    expect(copy.items.map((i) => i.weekdays)).toEqual([null, [1, 4], null]);
+  });
+
   it('ID はすべて元と異なり、重ならない', () => {
     const source = withItems();
     const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
@@ -719,10 +819,10 @@ describe('duplicate（5.5）', () => {
 
   it('元がチェック済み・リセット済みでも、すべて未チェック・リセットなし・誰がも null', () => {
     const source = used();
-    expect(source.checkedCount()).toBe(1);
+    expect(source.checkedCount(DAY)).toBe(1);
     const copy = source.duplicate({ newId: 'c2', newName: '保育園', newItemId: counter() }, at(20));
-    expect(copy.checkedCount()).toBe(0);
-    expect(copy.isReady()).toBe(false);
+    expect(copy.checkedCount(DAY)).toBe(0);
+    expect(copy.isReady(DAY)).toBe(false);
     expect(copy.lastResetAt).toBeNull();
     expect(copy.lastResetBy).toBeNull();
     expect(copy.lastReset()).toBeNull();
@@ -755,7 +855,7 @@ describe('duplicate（5.5）', () => {
     const copy = source.duplicate({ newId: 'c2', newName: '旅行', newItemId: counter() }, at(20));
     const checked = copy.toggleItem('n1', at(21));
     expect(checked.isItemChecked('n1')).toBe(true);
-    expect(source.checkedCount()).toBe(0);
+    expect(source.checkedCount(DAY)).toBe(0);
   });
 
   it('持ち物0件のリストも複製できる（採番は呼ばない）', () => {

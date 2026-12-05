@@ -7,6 +7,7 @@ import {
   parseDate,
   parseDateOrNull,
   requireNumber,
+  requireNumberArrayOrNull,
   requireString,
   requireStringOrNull,
 } from './fieldReaders';
@@ -22,6 +23,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     checkedAt: parseDateOrNull(raw, 'checkedAt', path),
     checkedBy: requireStringOrNull(raw, 'checkedBy', path),
     icon: requireStringOrNull(raw, 'icon', path),
+    weekdays: requireNumberArrayOrNull(raw, 'weekdays', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -47,6 +49,7 @@ export const ChecklistMapper = {
           checkedAt: i.checkedAt?.toISOString() ?? null,
           checkedBy: i.checkedBy,
           icon: i.icon,
+          weekdays: i.weekdays === null ? null : [...i.weekdays],
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),

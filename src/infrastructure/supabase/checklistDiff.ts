@@ -20,6 +20,11 @@ function sameChecklistRow(a: ChecklistRow, b: ChecklistRow): boolean {
   );
 }
 
+function sameNumbers(a: readonly number[] | null, b: readonly number[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 function sameItemRow(a: ItemRow, b: ItemRow): boolean {
   return (
     a.name === b.name &&
@@ -28,6 +33,7 @@ function sameItemRow(a: ItemRow, b: ItemRow): boolean {
     a.checked_at === b.checked_at &&
     a.checked_by === b.checked_by &&
     a.icon === b.icon &&
+    sameNumbers(a.weekdays, b.weekdays) &&
     a.created_at === b.created_at &&
     a.updated_at === b.updated_at
   );

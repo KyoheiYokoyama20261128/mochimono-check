@@ -74,20 +74,21 @@ describe('LocalStorageChecklistRepository', () => {
     expect(loaded?.toSnapshot()).toEqual(c.toSnapshot());
   });
 
-  it('キー mochimono-check:v1 に schemaVersion 3 の JSON で保存する（キー名の v1 は保存場所の世代、9.7）', async () => {
+  it('キー mochimono-check:v1 に schemaVersion 4 の JSON で保存する（キー名の v1 は保存場所の世代、9.7）', async () => {
     await repo.save(list('c1', '保育園', 0));
     expect(STORAGE_KEY).toBe('mochimono-check:v1');
     expect(storage.keys()).toEqual([STORAGE_KEY]);
     const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
-    expect(root.schemaVersion).toBe(3);
+    expect(root.schemaVersion).toBe(4);
     expect(root.exportedAt).toBeUndefined();
     expect(root.checklists[0].lastResetBy).toBeNull();
     expect(root.checklists[0].items[0].checkedAt).toBe('2026-11-28T07:02:00.000Z');
     expect(root.checklists[0].items[0].checkedBy).toBeNull();
     expect(root.checklists[0].items[0].icon).toBeNull();
+    expect(root.checklists[0].items[0].weekdays).toBeNull();
   });
 
-  it('第1段階（schemaVersion 1）のデータを読み込め、次に保存すると v3 で書く', async () => {
+  it('第1段階（schemaVersion 1）のデータを読み込め、次に保存すると v4 で書く', async () => {
     const v1 = {
       schemaVersion: 1,
       checklists: [
@@ -122,10 +123,11 @@ describe('LocalStorageChecklistRepository', () => {
     expect(logger.warn).not.toHaveBeenCalled();
     await r.save(c!.rename('保育園（月）', at(30)));
     const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
-    expect(root.schemaVersion).toBe(3);
+    expect(root.schemaVersion).toBe(4);
     expect(root.checklists[0].lastResetBy).toBeNull();
     expect(root.checklists[0].items[0].checkedBy).toBeNull();
     expect(root.checklists[0].items[0].icon).toBeNull();
+    expect(root.checklists[0].items[0].weekdays).toBeNull();
   });
 
   it('アイコンも保存して読み込める（5.7）', async () => {
@@ -336,14 +338,14 @@ describe('LocalStorageChecklistRepository', () => {
   });
 
   describe('アプリより新しい schemaVersion のデータ', () => {
-    const newer = '{"schemaVersion":4,"checklists":[]}';
+    const newer = '{"schemaVersion":5,"checklists":[]}';
 
     it('読み込みは NewerDataVersionError になり、退避も書き直しもしない', async () => {
       storage.setItem(STORAGE_KEY, newer);
       const r = newRepo();
       const error = await r.findAll().catch((e: unknown) => e);
       expect(error).toBeInstanceOf(NewerDataVersionError);
-      expect((error as NewerDataVersionError).schemaVersion).toBe(4);
+      expect((error as NewerDataVersionError).schemaVersion).toBe(5);
       expect((error as Error).message).toBe('新しいバージョンのデータです。アプリを再読み込みしてください');
       await expect(r.findById('x')).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(storage.keys()).toEqual([STORAGE_KEY]);

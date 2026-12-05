@@ -1,5 +1,22 @@
-// 保存形式の型（design.md 5.2・9.7・5.7）。localStorage とバックアップファイルで共用する。
-// 現在はスキーマ v3。v1・v2 の型は移行（migrations.ts）のテスト用に残す。
+// 保存形式の型（design.md 5.2・9.7・5.7・5.9）。localStorage とバックアップファイルで共用する。
+// 現在はスキーマ v4。v1〜v3 の型は移行（migrations.ts）のテスト用に残す。
+
+// ---- v4（曜日ごとの持ち物。5.9） ----
+
+export interface StorageRootV4 {
+  schemaVersion: 4;
+  exportedAt?: string; // バックアップファイルのみ
+  checklists: ChecklistDtoV4[];
+}
+
+export interface ChecklistDtoV4 extends Omit<ChecklistDtoV3, 'items'> {
+  items: ItemDtoV4[];
+}
+
+export interface ItemDtoV4 extends ItemDtoV3 {
+  /** 使う曜日（0=日〜6=土、昇順・重複なし・1〜6個）。毎日は null */
+  weekdays: number[] | null;
+}
 
 // ---- v3（持ち物のアイコン。5.7） ----
 
@@ -77,6 +94,6 @@ export interface ItemDtoV1 {
 }
 
 /** 現在の保存形式 */
-export type StorageRoot = StorageRootV3;
-export type ChecklistDto = ChecklistDtoV3;
-export type ItemDto = ItemDtoV3;
+export type StorageRoot = StorageRootV4;
+export type ChecklistDto = ChecklistDtoV4;
+export type ItemDto = ItemDtoV4;
