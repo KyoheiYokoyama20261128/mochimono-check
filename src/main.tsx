@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createAppRuntime } from './composition';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import { readSupabaseConfig } from './infrastructure/supabase/config';
 import { requestPersistentStorage } from './infrastructure/persistentStorage';
 import './ui/styles/index.css';
@@ -21,7 +22,9 @@ void runtimePromise.then((runtime) => {
   if (runtime.mode === 'shared') void runtime.shared.session.start();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App runtime={runtime} />
+      <ErrorBoundary>
+        <App runtime={runtime} />
+      </ErrorBoundary>
     </StrictMode>,
   );
 });

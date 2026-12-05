@@ -50,7 +50,7 @@ describe('SupabaseChecklistRemoteApi', () => {
       onStatus: (s) => seen.push(`status:${s}`),
     });
     const channel = client.channels[0]!;
-    expect(channel.topic).toBe('household:h1');
+    expect(channel.topic).toMatch(/^household:h1:\d+$/);
     expect(channel.bindings.map((b) => b.filter)).toEqual([
       { event: 'INSERT', schema: 'public', table: 'checklists', filter: 'household_id=eq.h1' },
       { event: 'UPDATE', schema: 'public', table: 'checklists', filter: 'household_id=eq.h1' },
