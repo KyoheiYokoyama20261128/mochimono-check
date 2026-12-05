@@ -12,7 +12,7 @@ import { QuantityStepper } from './QuantityStepper';
 import { TextField } from './TextField';
 
 /**
- * 追加シートに入れておく値（design.md 5.10。アドバイスのシートの「持ち物に追加」から開いたとき）。
+ * 追加シートに入れておく値（design.md 5.10。アドバイスのシート・資料の中身の「持ち物に追加」から開いたとき）。
  * 名前の下書きと日付を入れ、元の情報を名前の上に出す
  */
 export interface ItemEditorPreset {
@@ -47,6 +47,13 @@ export interface ItemEditorValues {
   onlyOn: LocalDate | null;
 }
 
+/** 追加するリストの選択（design.md 5.10・Q21。資料の中身から開いたとき。リストが2つ以上のときだけ出す） */
+export interface ItemEditorListChoice {
+  lists: ReadonlyArray<{ id: string; name: string }>;
+  selectedId: string;
+  onChange: (id: string) => void;
+}
+
 /** 使う日の種類（design.md 5.10） */
 type ScheduleMode = 'daily' | 'weekdays' | 'date';
 
@@ -72,10 +79,15 @@ interface Props {
    * あれば名前の下に知らせる（保存は止めない。design.md 4.1 D2）
    */
   hasSameName?: (name: string, exceptItemId?: string) => boolean;
+  /** 追加するリストの選択（追加のときだけ。リストが2つ以上なら名前の上に出す） */
+  listChoice?: ItemEditorListChoice | undefined;
 }
 
-/** D2 持ち物の追加・編集シート。追加のときは続けて入力できるよう、保存後も開いたままにする */
-export function ItemEditorSheet({ target, targetDay, onClose, onSubmit, hasSameName }: Props) {
+/**
+ * D2 持ち物の追加・編集シート。S3 から開いた追加は続けて入力できるよう、保存後も開いたままにする
+ * （情報から開いた追加・編集は保存したら閉じる）
+ */
+export function ItemEditorSheet({ target, targetDay, onClose, onSubmit, hasSameName, listChoice }: Props) {
   const titleId = useId();
   return (
     <Modal open={target !== null} onClose={onClose} variant="sheet" labelledBy={titleId}>
@@ -88,6 +100,7 @@ export function ItemEditorSheet({ target, targetDay, onClose, onSubmit, hasSameN
           onClose={onClose}
           onSubmit={onSubmit}
           hasSameName={hasSameName}
+          listChoice={listChoice}
         />
       )}
     </Modal>
@@ -117,6 +130,7 @@ function ItemForm({
   onClose,
   onSubmit,
   hasSameName,
+  listChoice,
 }: Omit<Props, 'target'> & { titleId: string; target: ItemEditorTarget }) {
   const isEdit = target.kind === 'edit';
   const preset = target.kind === 'add' ? target.preset : undefined;
@@ -148,6 +162,7 @@ function ItemForm({
   const scheduleLabelId = useId();
   const weekdaysLabelId = useId();
   const dateHintId = useId();
+  const listSelectId = useId();
 
   const toggleWeekday = (day: Weekday) => {
     setWeekdays((current) =>
@@ -258,6 +273,26 @@ function ItemForm({
           <span className="item-editor__reference-label">元の情報：</span>
           {preset.reference}
         </p>
+      )}
+      {!isEdit && listChoice !== undefined && listChoice.lists.length >= 2 && (
+        <div className="field">
+          <label htmlFor={listSelectId} className="field__label">
+            追加するリスト
+          </label>
+          <select
+            id={listSelectId}
+            className="field__input"
+            value={listChoice.selectedId}
+            onChange={(e) => listChoice.onChange(e.target.value)}
+            disabled={busy}
+          >
+            {listChoice.lists.map((list) => (
+              <option key={list.id} value={list.id}>
+                {list.name}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
       <TextField
         label="名前"

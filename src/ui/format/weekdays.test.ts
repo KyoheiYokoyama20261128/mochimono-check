@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { Item } from '../../domain/checklist/Item';
 import {
+  addedOnlyOnNotice,
   checklistTargetDay,
+  isShownLater,
   noItemsOnDayText,
   notNeededText,
   onlyOnHint,
   scheduleMark,
+  shownFromText,
   WEEKDAY_CHOICES,
   weekdaysMark,
 } from './weekdays';
@@ -67,7 +70,48 @@ describe('scheduleMark / onlyOnHint（design.md 5.10）', () => {
     expect(scheduleMark(item({ onlyOn: LocalDate.of(2026, 12, 9) }), day)).toBe('12/9(水)・終了');
   });
 
-  it('D2 の日付の説明', () => {
-    expect(onlyOnHint(LocalDate.of(2026, 12, 10))).toBe('12/10(木) だけ使います。過ぎたら次のリセットで消えます');
+  it('D2 の日付の説明（前の日の12時から出る。Q21）', () => {
+    expect(onlyOnHint(LocalDate.of(2026, 12, 10))).toBe(
+      '12/10(木) に使う持ち物です。前の日の12時からチェック画面に出て、過ぎたら次のリセットで消えます',
+    );
+  });
+});
+
+describe('shownFromText / isShownLater / addedOnlyOnNotice（design.md 5.10・Q21）', () => {
+  // TZ=Asia/Tokyo 固定。12/6(日) 6:50（チェック画面の対象日は 12/6）
+  const sundayMorning = new Date('2026-12-06T06:50:00+09:00');
+  const fridayNight = new Date('2026-12-04T20:00:00+09:00');
+
+  it('出はじめる時刻: 前の日が今日・明日なら「今日」「明日」、それ以外は日付', () => {
+    expect(shownFromText(LocalDate.of(2026, 12, 7), sundayMorning)).toBe('今日 12時');
+    expect(shownFromText(LocalDate.of(2026, 12, 8), sundayMorning)).toBe('明日 12時');
+    expect(shownFromText(LocalDate.of(2026, 12, 15), sundayMorning)).toBe('12/14(月) 12時');
+    expect(shownFromText(LocalDate.of(2026, 12, 7), fridayNight)).toBe('12/6(日) 12時');
+  });
+
+  it('まだ出ていないのは日付が対象日より後のときだけ', () => {
+    expect(isShownLater(LocalDate.of(2026, 12, 6), sundayMorning)).toBe(false);
+    expect(isShownLater(LocalDate.of(2026, 12, 7), sundayMorning)).toBe(true);
+    // 12時を過ぎると対象日は明日（12/7）なので出ている
+    expect(isShownLater(LocalDate.of(2026, 12, 7), new Date('2026-12-06T12:00:00+09:00'))).toBe(false);
+  });
+
+  it('チェック画面の知らせ（まだ出ないときだけ「いつから」を付ける）', () => {
+    const date = LocalDate.of(2026, 12, 7);
+    expect(addedOnlyOnNotice({ name: 'お弁当', date }, sundayMorning)).toBe(
+      '「お弁当」を 12/7(月) の持ち物に追加しました。今日 12時からこの画面に出ます',
+    );
+    expect(addedOnlyOnNotice({ name: 'お弁当', date }, new Date('2026-12-06T20:00:00+09:00'))).toBe(
+      '「お弁当」を 12/7(月) の持ち物に追加しました',
+    );
+  });
+
+  it('資料の中身の知らせ（リスト名と「チェック画面に出ます」）', () => {
+    expect(
+      addedOnlyOnNotice({ name: 'お弁当', date: LocalDate.of(2026, 12, 15), listName: '保育園' }, sundayMorning),
+    ).toBe('「お弁当」を「保育園」の 12/15(火) の持ち物に追加しました。12/14(月) 12時からチェック画面に出ます');
+    expect(
+      addedOnlyOnNotice({ name: '上履き', date: LocalDate.of(2026, 12, 6), listName: '保育園' }, sundayMorning),
+    ).toBe('「上履き」を「保育園」の 12/6(日) の持ち物に追加しました');
   });
 });

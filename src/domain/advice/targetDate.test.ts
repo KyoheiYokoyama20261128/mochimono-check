@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../shared/LocalDate';
-import { adviceTargetDate, dayLabelText, isDayOff, isYearEndHolidays, MAX_DAYS_OFF_TO_SKIP, skipDaysOff, weekdayText } from './targetDate';
+import {
+  adviceTargetDate,
+  dayLabelText,
+  isDayOff,
+  isYearEndHolidays,
+  MAX_DAYS_OFF_TO_SKIP,
+  skipDaysOff,
+  targetDateStartsAt,
+  weekdayText,
+} from './targetDate';
 
 // TZ=Asia/Tokyo 固定
 const at = (s: string) => new Date(`${s}+09:00`);
@@ -17,6 +26,38 @@ describe('adviceTargetDate', () => {
     const t = adviceTargetDate(at(now), 12);
     expect(t.date.toString()).toBe(date);
     expect(t.dayLabel).toBe(label);
+  });
+});
+
+describe('targetDateStartsAt', () => {
+  it('前の日の切り替え時刻から対象日になる（月初・年初は前の月・年へ）', () => {
+    const cases: [string, string][] = [
+      ['2026-12-07', '2026-12-06'],
+      ['2026-12-01', '2026-11-30'],
+      ['2027-01-01', '2026-12-31'],
+    ];
+    for (const [date, start] of cases) {
+      const s = targetDateStartsAt(LocalDate.parse(date), 12);
+      expect(s.date.toString()).toBe(start);
+      expect(s.hour).toBe(12);
+    }
+  });
+
+  it('adviceTargetDate と食い違わない（出はじめる時刻の1秒前は前の日、その時刻からその日が対象日）', () => {
+    const date = LocalDate.parse('2026-12-07');
+    for (const hour of [0, 6, 12, 23]) {
+      const s = targetDateStartsAt(date, hour);
+      const start = new Date(s.date.year, s.date.month - 1, s.date.day, s.hour);
+      expect(adviceTargetDate(start, hour).date.equals(date)).toBe(true);
+      expect(adviceTargetDate(new Date(start.getTime() - 1000), hour).date.equals(date)).toBe(false);
+    }
+  });
+
+  it('切り替え時刻が 24 以上（いつも今日）ならその日の 0 時', () => {
+    const s = targetDateStartsAt(LocalDate.parse('2026-12-07'), 24);
+    expect(s.date.toString()).toBe('2026-12-07');
+    expect(s.hour).toBe(0);
+    expect(adviceTargetDate(new Date(2026, 11, 7, 0), 24).date.toString()).toBe('2026-12-07');
   });
 });
 

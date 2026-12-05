@@ -3,19 +3,25 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { AudienceKeywords } from '../../domain/info/AudienceKeywords';
 import type { InfoEntry } from '../../domain/info/InfoEntry';
 import type { InfoLibrary } from '../../domain/info/InfoLibrary';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PencilIcon, TrashIcon } from '../components/icons';
+import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
+import { infoLine } from '../format/adviceFormat';
 import { errorMessage } from '../format/errorMessage';
 import { entryCountText, METHOD_LABELS, periodText, shortDateText, sourceByText, undatedLabel } from '../format/infoFormat';
+import { itemNameFromInfo } from '../format/itemFromInfo';
+import { addedOnlyOnNotice, checklistTargetDay } from '../format/weekdays';
 import { ListToggles } from '../components/ListToggles';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklists } from '../hooks/useChecklists';
 import { useInfoLibrary } from '../hooks/useInfoLibrary';
 import { useLeaveWhenSourceGone } from '../hooks/useLeaveWhenSourceGone';
 import { useMemberNames } from '../hooks/useMemberNames';
+import { useNow } from '../hooks/useNow';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
 
@@ -58,22 +64,55 @@ function groupByDate(entries: readonly InfoEntry[]): { key: string; label: strin
 }
 
 function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: string }) {
-  const { advice, shared } = useServices();
+  const { advice, shared, checklistService } = useServices();
   const navigate = useNavigate();
   const names = useMemberNames();
   const settings = useAdviceSettings();
   const lists = useChecklists();
+  const now = useNow();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 前もって今回だけの持ち物に足す（design.md 5.10・Q21）。追加シートと追加先のリスト、足したあとの知らせ
+  const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
+  const [addListId, setAddListId] = useState<string | null>(null);
+  const [added, setAdded] = useState<{ name: string; date: LocalDate; listName: string } | null>(null);
   const source = library.source(sourceId);
   if (source === null) return null;
   const entries = library.entriesOf(sourceId);
   const by = sourceByText(source, names);
+  // 対象日（12時前は今日、12時以降は明日）より前の日付の項目には「持ち物に追加」を付けない
+  const day = checklistTargetDay(now).date;
+  const allLists = lists.status === 'ready' ? lists.data : [];
+  // 追加先が相手に消されていたら1つ目のリストにする
+  const addList = allLists.find((l) => l.id === addListId) ?? allLists[0] ?? null;
+
+  const openAdd = (entry: InfoEntry, date: LocalDate) => {
+    // 最初に選ぶのは、この資料を使うリストの1つ目（無ければ1つ目のリスト）
+    const first = allLists.find((l) => settings?.usesSource(sourceId, l.id) ?? true) ?? allLists[0];
+    if (first === undefined) return;
+    setAddListId(first.id);
+    setAdded(null);
+    setEditor({ kind: 'add', preset: { name: itemNameFromInfo(entry.content), onlyOn: date, reference: infoLine(entry) } });
+  };
+
+  const submitItem = async (target: ItemEditorTarget, values: ItemEditorValues) => {
+    if (target.kind !== 'add') return;
+    const list = addList;
+    // リストが1つも無くなっていたら、見つからないエラーをシートに出す
+    const listId = list?.id ?? addListId ?? '';
+    await checklistService.addItem(listId, values.name, values.quantity, values.icon, values.weekdays, values.onlyOn);
+    if (list !== null && values.onlyOn !== null) setAdded({ name: values.name.trim(), date: values.onlyOn, listName: list.name });
+  };
 
   return (
     <div className="page page--with-bar">
       <PageHeader title={source.title} back={{ parent: '/info', label: '一覧' }} />
       <main className="page__content">
+        {added !== null && (
+          <p className="notice" role="status">
+            {addedOnlyOnNotice(added, now)}
+          </p>
+        )}
         <section className="card info-summary" aria-label="資料の情報">
           <p className="card__text">
             {periodText(source.period)}・{entryCountText(entries)}
@@ -114,7 +153,12 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
             <h2 className="section-title">{g.label}</h2>
             <ul className="info-entries">
               {g.entries.map((e) => (
-                <EntryRow key={e.id} entry={e} audience={settings?.audience ?? null} />
+                <EntryRow
+                  key={e.id}
+                  entry={e}
+                  audience={settings?.audience ?? null}
+                  onAdd={allLists.length > 0 && e.date !== null && e.date.compareTo(day) >= 0 ? openAdd : undefined}
+                />
               ))}
             </ul>
           </section>
@@ -150,22 +194,58 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
         }}
         onCancel={() => setConfirming(false)}
       />
+
+      <ItemEditorSheet
+        target={editor}
+        targetDay={day}
+        onClose={() => setEditor(null)}
+        onSubmit={submitItem}
+        hasSameName={(name) => addList?.hasItemNamed(name) ?? false}
+        listChoice={
+          addList === null
+            ? undefined
+            : { lists: allLists.map((l) => ({ id: l.id, name: l.name })), selectedId: addList.id, onChange: setAddListId }
+        }
+      />
     </div>
   );
 }
 
-function EntryRow({ entry, audience }: { entry: InfoEntry; audience: AudienceKeywords | null }) {
+function EntryRow({
+  entry,
+  audience,
+  onAdd,
+}: {
+  entry: InfoEntry;
+  audience: AudienceKeywords | null;
+  /** 「持ち物に追加」（日付が対象日以降の項目だけ。design.md 5.10・Q21） */
+  onAdd?: ((entry: InfoEntry, date: LocalDate) => void) | undefined;
+}) {
   // 自分向けの語での絞り込みで表示されない項目は薄く出す
   const excluded = audience !== null && !audience.isTargetOf(entry.targets);
+  const date = entry.date;
+  const addable = onAdd !== undefined && date !== null;
   return (
-    <li className={`info-entry${excluded ? ' info-entry--excluded' : ''}`}>
-      <div className="info-entry__head">
-        {entry.date === null && <span className="badge">{undatedLabel(entry)}</span>}
-        {entry.heading !== '' && <span className="info-entry__heading">{entry.heading}</span>}
-        {entry.targets.length > 0 && <span className="info-entry__targets">対象：{entry.targets.join('、')}</span>}
-        {excluded && <span className="badge badge--muted">対象外</span>}
+    <li className={`info-entry${excluded ? ' info-entry--excluded' : ''}${addable ? ' info-entry--addable' : ''}`}>
+      <div className="info-entry__body">
+        <div className="info-entry__head">
+          {entry.date === null && <span className="badge">{undatedLabel(entry)}</span>}
+          {entry.heading !== '' && <span className="info-entry__heading">{entry.heading}</span>}
+          {entry.targets.length > 0 && <span className="info-entry__targets">対象：{entry.targets.join('、')}</span>}
+          {excluded && <span className="badge badge--muted">対象外</span>}
+        </div>
+        <p className="info-entry__content">{entry.content}</p>
       </div>
-      <p className="info-entry__content">{entry.content}</p>
+      {addable && (
+        <button
+          type="button"
+          className="button button--secondary info-entry__add"
+          onClick={() => onAdd(entry, date)}
+          aria-label={`「${infoLine(entry)}」を持ち物に追加`}
+        >
+          持ち物に追加
+        </button>
+      )}
     </li>
   );
 }

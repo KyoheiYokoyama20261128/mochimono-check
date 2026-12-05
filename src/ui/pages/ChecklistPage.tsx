@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
 import { AdviceSheet } from '../components/AdviceSheet';
 import { TrainParade } from '../components/TrainParade';
@@ -20,7 +21,14 @@ import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
 import { itemNameFromInfo } from '../format/itemFromInfo';
 import { resetConfirmText } from '../format/resetConfirm';
-import { checklistTargetDay, notNeededText, ONLY_ON_MARK, weekdaysMark } from '../format/weekdays';
+import {
+  addedOnlyOnNotice,
+  checklistTargetDay,
+  isShownLater,
+  notNeededText,
+  ONLY_ON_MARK,
+  weekdaysMark,
+} from '../format/weekdays';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
@@ -69,6 +77,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [adviceOpen, setAdviceOpen] = useState(false);
   // アドバイスのシートの「持ち物に追加」から開く追加シート（design.md 5.10）
   const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
+  // 情報から足した今回だけの持ち物で、まだこの画面に出ないもの（いつから出るかを知らせる。design.md 5.10・Q21）
+  const [addedLater, setAddedLater] = useState<{ name: string; date: LocalDate } | null>(null);
   const id = checklist.id;
   // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
   const target = checklistTargetDay(now);
@@ -138,6 +148,9 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       if (leaveIfGone(e)) return;
       throw e;
     }
+    // お休み明けの日付（チェック画面の対象日より後）はすぐには出ないので知らせる
+    const onlyOn = values.onlyOn;
+    setAddedLater(onlyOn !== null && onlyOn.compareTo(dayRef.current) > 0 ? { name: values.name.trim(), date: onlyOn } : null);
   };
 
   const total = checklist.items.length;
@@ -178,6 +191,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         {duplicatedFrom !== undefined && (
           <p className="notice" role="status">
             「{duplicatedFrom}」を複製しました
+          </p>
+        )}
+        {/* 出る日（対象日）になったら消す */}
+        {addedLater !== null && isShownLater(addedLater.date, now) && (
+          <p className="notice" role="status">
+            {addedOnlyOnNotice(addedLater, now)}
           </p>
         )}
         <ReadyBanner

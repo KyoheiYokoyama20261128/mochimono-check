@@ -1,6 +1,12 @@
-import { adviceTargetDate, dayLabelText, type AdviceTarget, type DayLabel } from '../../domain/advice/targetDate';
+import {
+  adviceTargetDate,
+  dayLabelText,
+  targetDateStartsAt,
+  type AdviceTarget,
+  type DayLabel,
+} from '../../domain/advice/targetDate';
 import type { Item, Weekday } from '../../domain/checklist/Item';
-import type { LocalDate } from '../../domain/shared/LocalDate';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { ADVICE_SWITCH_HOUR } from '../../config/adviceDefaults';
 import { shortDateText } from './infoFormat';
 
@@ -65,7 +71,40 @@ export function scheduleMark(item: Pick<Item, 'weekdays' | 'onlyOn' | 'isExpired
   return item.weekdays === null ? null : weekdaysMark(item.weekdays);
 }
 
-/** D2 の日付の説明「12/10(木) だけ使います。過ぎたら次のリセットで消えます」 */
+/**
+ * D2 の日付の説明「12/10(木) に使う持ち物です。前の日の12時からチェック画面に出て、過ぎたら次のリセットで消えます」
+ * （design.md 5.10・Q21。日付は持って行く日で、チェック画面には対象日になる前の日の切り替え時刻から出る）
+ */
 export function onlyOnHint(date: LocalDate): string {
-  return `${shortDateText(date)} だけ使います。過ぎたら次のリセットで消えます`;
+  return `${shortDateText(date)} に使う持ち物です。前の日の${ADVICE_SWITCH_HOUR}時からチェック画面に出て、過ぎたら次のリセットで消えます`;
+}
+
+/** 日付の持ち物がチェック画面に出はじめる時刻「今日 12時」「明日 12時」「12/14(月) 12時」（design.md 5.10・Q21） */
+export function shownFromText(date: LocalDate, now: Date): string {
+  const start = targetDateStartsAt(date, ADVICE_SWITCH_HOUR);
+  const today = LocalDate.fromDate(now);
+  const day = start.date.equals(today) ? '今日' : start.date.equals(today.plusDays(1)) ? '明日' : shortDateText(start.date);
+  return `${day} ${start.hour}時`;
+}
+
+/**
+ * 今回だけの持ち物を足したあとの知らせ（design.md 5.10・Q21）。
+ * チェック画面（listName なし）「「お弁当」を 12/7(月) の持ち物に追加しました。今日 12時からこの画面に出ます」、
+ * 資料の中身（listName あり）「「お弁当」を「保育園」の 12/15(火) の持ち物に追加しました。12/14(月) 12時からチェック画面に出ます」。
+ * 日付がもうチェック画面に出ている（対象日より後でない）なら後半は付けない
+ */
+export function addedOnlyOnNotice(added: { name: string; date: LocalDate; listName?: string }, now: Date): string {
+  const date = shortDateText(added.date);
+  const head =
+    added.listName === undefined
+      ? `「${added.name}」を ${date} の持ち物に追加しました`
+      : `「${added.name}」を「${added.listName}」の ${date} の持ち物に追加しました`;
+  if (!isShownLater(added.date, now)) return head;
+  const screen = added.listName === undefined ? 'この画面' : 'チェック画面';
+  return `${head}。${shownFromText(added.date, now)}から${screen}に出ます`;
+}
+
+/** 日付の持ち物がまだチェック画面に出ていない（日付が対象日より後）か */
+export function isShownLater(date: LocalDate, now: Date): boolean {
+  return date.compareTo(checklistTargetDay(now).date) > 0;
 }
