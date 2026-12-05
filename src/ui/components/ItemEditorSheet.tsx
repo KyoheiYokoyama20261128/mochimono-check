@@ -254,7 +254,8 @@ function ItemForm({
   }
 
   const current = itemIconOf(icon);
-  const sameName = hasSameName?.(name, isEdit ? target.itemId : undefined) ?? false;
+  // 保存中は出さない（保存するとリストが先に更新され、足したばかりの持ち物と比べて一瞬出てしまう。design.md 4.1 D2）
+  const sameName = !busy && (hasSameName?.(name, isEdit ? target.itemId : undefined) ?? false);
   const weekdaysHint =
     weekdays.length === 0
       ? '選ばなければ毎日です'
