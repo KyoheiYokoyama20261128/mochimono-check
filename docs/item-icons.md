@@ -78,7 +78,7 @@
 3. 加工する（Python + Pillow の例）
    - 透明部分（透過でない画像は白に近い部分）を除いて余白を詰める
    - 縦横比を保って 256×256 の約 84%（215px 四方）に収まるよう縮小し、透明な 256×256 の中央に置く。背景が白い画像は無理に透過にせず白のままにする
-   - `optimize=True` で保存し、40 KB を超えるときは 256 色に減色（`quantize(256, method=FASTOCTREE)`）して見た目を確認する
+   - `optimize=True` で保存し、最後に `pngquant --quality=88-100 --speed 1 --strip` で減色して見た目を確認する（pngquant が無いときは 40 KB を超えるものだけ `quantize(256, method=FASTOCTREE)` で 256 色に減色。2026-12-05 に全部のアイコンへ pngquant を適用し、合計約 550 KB → 約 350 KB）
 4. `public/item-icons/<id>.png` に置く。`id` は英小文字の kebab-case
 5. `src/ui/item-icons/catalog.json` に `{ id, label, file, source, title }` を追加する（表示したい位置に入れる）
 6. この文書の一覧表に 1 行追加する

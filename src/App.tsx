@@ -2,15 +2,8 @@ import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'rea
 import type { AppRuntime, Services } from './composition';
 import { ConnectionBanner } from './ui/components/ConnectionBanner';
 import { PageHeaderBannerContext } from './ui/components/PageHeader';
-import { AdviceSettingsPage } from './ui/pages/AdviceSettingsPage';
-import { InfoImportPage } from './ui/pages/InfoImportPage';
-import { InfoSourcePage } from './ui/pages/InfoSourcePage';
-import { InfoSourcesPage } from './ui/pages/InfoSourcesPage';
-import { AppSettingsPage } from './ui/pages/AppSettingsPage';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
 import { ChecklistPage } from './ui/pages/ChecklistPage';
-import { ChecklistSettingsPage } from './ui/pages/ChecklistSettingsPage';
-import { InvitePage } from './ui/pages/InvitePage';
 import { ListIndexPage } from './ui/pages/ListIndexPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
 import { ServiceProvider, useServices } from './ui/ServiceContext';
@@ -37,24 +30,31 @@ function RootLayout() {
   );
 }
 
+// 毎日使う画面（一覧・チェック・持ち物の編集）は最初に読み込み、設定・登録情報の画面は開いたときに読み込む
+// （起動を軽くする。読み込み中は前の画面のまま。PWA のプリキャッシュに入るのでオフラインでも開ける）
+const settingsPages = () => import('./ui/pages/settingsPages');
+const infoPages = () => import('./ui/pages/infoPages');
+
 // GitHub Pages のサブパスで 404 にならないよう HashRouter（#/lists/:id など）
 const router = createHashRouter([
   {
     element: <RootLayout />,
     errorElement: <NotFoundPage />,
+    // 設定などの画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示
+    hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <ListIndexPage /> },
       { path: '/lists/:id', element: <ChecklistPage /> },
       { path: '/lists/:id/edit', element: <ChecklistEditPage /> },
-      { path: '/lists/:id/settings', element: <ChecklistSettingsPage /> },
-      { path: '/settings', element: <AppSettingsPage /> },
-      { path: '/settings/invite', element: <InvitePage /> },
-      { path: '/settings/advice', element: <AdviceSettingsPage /> },
-      { path: '/info', element: <InfoSourcesPage /> },
-      { path: '/info/new', element: <InfoImportPage /> },
-      { path: '/info/:id', element: <InfoSourcePage /> },
-      { path: '/info/:id/edit', element: <InfoImportPage /> },
-      { path: '/info/:id/replace', element: <InfoImportPage replace /> },
+      { path: '/lists/:id/settings', lazy: async () => ({ Component: (await settingsPages()).ChecklistSettingsPage }) },
+      { path: '/settings', lazy: async () => ({ Component: (await settingsPages()).AppSettingsPage }) },
+      { path: '/settings/invite', lazy: async () => ({ Component: (await settingsPages()).InvitePage }) },
+      { path: '/settings/advice', lazy: async () => ({ Component: (await settingsPages()).AdviceSettingsPage }) },
+      { path: '/info', lazy: async () => ({ Component: (await infoPages()).InfoSourcesPage }) },
+      { path: '/info/new', lazy: async () => ({ Component: (await infoPages()).InfoImportPage }) },
+      { path: '/info/:id', lazy: async () => ({ Component: (await infoPages()).InfoSourcePage }) },
+      { path: '/info/:id/edit', lazy: async () => ({ Component: (await infoPages()).InfoImportPage }) },
+      { path: '/info/:id/replace', lazy: async () => ({ Component: (await infoPages()).InfoReplacePage }) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
