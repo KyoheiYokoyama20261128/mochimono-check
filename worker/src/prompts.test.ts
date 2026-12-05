@@ -5,6 +5,7 @@ describe('prompts', () => {
   it('アドバイスの指示は今日／明日とリスト名を入れる', () => {
     expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow' })).toContain('明日の準備');
     expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'today' })).toContain('今日の準備');
+    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'afterDayOff' })).toContain('お休み明けの日の準備');
     expect(adviceSystemInstruction({ listName: 'スイミング', dayLabel: 'today' })).toContain('「スイミング」');
   });
 

@@ -149,6 +149,142 @@ describe('SupabaseChecklistRepository', () => {
     });
   });
 
+  describe('画面を速く変える（Q16）', () => {
+    /** saveChecklist を release() まで止める */
+    function holdSaves(api: FakeChecklistRemoteApi) {
+      const original = api.saveChecklist.bind(api);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      vi.spyOn(api, 'saveChecklist').mockImplementation(async (p) => {
+        await gate;
+        return original(p);
+      });
+      return () => release();
+    }
+
+    it('保存の完了を待たずに saved を通知し、保存中の findById は保存する内容を返す（取り直さない）', async () => {
+      const { api, repo, events, listen } = setup();
+      await repo.save(sample());
+      listen();
+      const release = holdSaves(api);
+      const next = (await repo.findById('c1'))!.toggleItem('c1-i1', at(5), 'm1');
+      const fetchesBefore = api.calls.fetchOne;
+      const saving = repo.save(next);
+      expect(events).toEqual([{ type: 'saved', id: 'c1' }]);
+      expect((await repo.findById('c1'))?.isItemChecked('c1-i1')).toBe(true);
+      expect(api.calls.fetchOne).toBe(fetchesBefore);
+      release();
+      await saving;
+      expect(events).toEqual([{ type: 'saved', id: 'c1' }]);
+      expect(api.items.get('c1-i1')?.checked_at).not.toBeNull();
+    });
+
+    it('保存に失敗したら元に戻して saved を通知し直し、エラーを投げる', async () => {
+      const { api, repo, events, listen } = setup();
+      await repo.save(sample());
+      listen();
+      api.failNext('saveChecklist', new RemoteCallError('network', null, 'Load failed'));
+      const next = sample().toggleItem('c1-i1', at(5), 'm1');
+      await expect(repo.save(next)).rejects.toBeInstanceOf(OfflineError);
+      expect(events).toEqual([
+        { type: 'saved', id: 'c1' },
+        { type: 'saved', id: 'c1' },
+      ]);
+      api.offline = true;
+      expect((await repo.findById('c1'))?.isItemChecked('c1-i1')).toBe(false);
+    });
+
+    it('新しいリストの保存に失敗したら、キャッシュから消す', async () => {
+      const { api, repo } = setup();
+      api.failNext('saveChecklist', new RemoteCallError('server', 'XX000', 'boom'));
+      await expect(repo.save(sample())).rejects.toBeInstanceOf(RemoteServiceError);
+      api.offline = true;
+      await expect(repo.findById('c1')).rejects.toBeInstanceOf(OfflineError);
+    });
+
+    describe('Realtime がつながっている間', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('読んでから相手の変更の通知が無いリストは取り直さない。通知が来たら取り直す', async () => {
+        const { api, repo, listen } = setup();
+        api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample(), 'h1'));
+        listen();
+        api.emitStatus('subscribed');
+        await repo.findById('c1');
+        const fetches = api.calls.fetchOne;
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(fetches);
+        api.emitItemChanged('c1');
+        vi.advanceTimersByTime(100);
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(fetches + 1);
+      });
+
+      it('つながる前・切れたあと・前面に戻ったときは取り直す', async () => {
+        const { api, repo, lifecycle, listen } = setup();
+        api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample(), 'h1'));
+        listen();
+        await repo.findById('c1');
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(2); // まだつながっていない
+        api.emitStatus('subscribed');
+        await repo.findById('c1'); // つながる前に読んだ内容は信じない
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(3);
+        lifecycle.resume();
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(4);
+        api.emitStatus('disconnected');
+        await repo.findById('c1');
+        expect(api.calls.fetchOne).toBe(5);
+      });
+
+      it('保存中に相手の変更の通知が来たら、保存が終わってから saved を通知し直す', async () => {
+        const { api, repo, events, listen } = setup();
+        listen();
+        api.emitStatus('subscribed');
+        await repo.save(sample());
+        const original = api.saveChecklist.bind(api);
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        vi.spyOn(api, 'saveChecklist').mockImplementation(async (p) => {
+          await gate;
+          return original(p);
+        });
+        events.length = 0;
+        const saving = repo.save(sample().toggleItem('c1-i1', at(5), 'm1'));
+        api.emitItemChanged('c1');
+        vi.advanceTimersByTime(100);
+        expect(events).toEqual([
+          { type: 'saved', id: 'c1' },
+          { type: 'saved', id: 'c1' },
+        ]);
+        release();
+        await saving;
+        expect(events).toHaveLength(3);
+      });
+    });
+
+    it('ChecklistService.toggleItem の onApplied は保存の前に呼ばれる', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample());
+      const release = holdSaves(api);
+      const service = new ChecklistService(repo, new FixedClock(at(9)), new SequentialIdGenerator(), new SerialExecutor());
+      let applied: Checklist | null = null;
+      const done = service.toggleItem('c1', 'c1-i1', (next) => (applied = next));
+      await vi.waitFor(() => expect(applied).not.toBeNull());
+      expect(api.items.get('c1-i1')?.checked_at).toBeNull();
+      release();
+      await done;
+      expect(api.items.get('c1-i1')?.checked_at).not.toBeNull();
+    });
+  });
+
   describe('相手が削除したリスト', () => {
     it('保存すると ChecklistNotFoundError、deleted を通知し、復活させない', async () => {
       const { api, repo, events, listen } = setup();

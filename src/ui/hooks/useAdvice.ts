@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { AdviceChecklistRef, AdviceResult } from '../../application/advice/AdviceService';
+import type { AdviceChecklistRef, AdviceProgress, AdviceResult } from '../../application/advice/AdviceService';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { useServices } from '../ServiceContext';
 
-export type AdviceState = { status: 'loading' } | { status: 'done'; result: AdviceResult } | { status: 'error'; error: unknown };
+export type AdviceState =
+  /** progress: 作っている途中の段階（まだ届いていなければ null）。since: その段階になった時刻（ミリ秒） */
+  | { status: 'loading'; progress: AdviceProgress | null; since: number }
+  | { status: 'done'; result: AdviceResult }
+  | { status: 'error'; error: unknown };
 
 /**
  * active のあいだ（シートが開いている間）、そのリストの対象日のアドバイスを取る（無ければ作る）。
@@ -11,7 +15,7 @@ export type AdviceState = { status: 'loading' } | { status: 'done'; result: Advi
  */
 export function useAdvice(checklist: AdviceChecklistRef, active: boolean): AdviceState {
   const { advice } = useServices();
-  const [state, setState] = useState<AdviceState>({ status: 'loading' });
+  const [state, setState] = useState<AdviceState>(() => ({ status: 'loading', progress: null, since: Date.now() }));
   const { id, name } = checklist;
 
   useEffect(() => {
@@ -20,7 +24,11 @@ export function useAdvice(checklist: AdviceChecklistRef, active: boolean): Advic
     let generation = 0;
     const load = () => {
       const current = ++generation;
-      advice.advice.getOrCreate({ id, name }).then(
+      // 進み具合は読み込み中のときだけ出す（開き直して取り直すときは前の結果を出したまま）
+      const onProgress = (progress: AdviceProgress) => {
+        if (alive && current === generation) setState((s) => (s.status === 'loading' ? { status: 'loading', progress, since: Date.now() } : s));
+      };
+      advice.advice.getOrCreate({ id, name }, onProgress).then(
         (result) => {
           if (alive && current === generation) setState({ status: 'done', result });
         },

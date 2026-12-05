@@ -6,7 +6,7 @@ import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 type Changes = Partial<
   Pick<
     AdviceSettingsSnapshot,
-    'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'useAi' | 'showParade' | 'showSky'
+    'audienceKeywords' | 'adviceTarget' | 'adviceChecklistIds' | 'noDayOffChecklistIds' | 'useAi' | 'showParade' | 'showSky' | 'yearEndIsDayOff'
   >
 >;
 

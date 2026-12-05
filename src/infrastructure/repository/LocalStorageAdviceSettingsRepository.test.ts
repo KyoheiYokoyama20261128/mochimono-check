@@ -31,6 +31,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
           useAi: false,
           showParade: false,
           showSky: true,
+          yearEndIsDayOff: false,
         },
         null,
         now,
@@ -40,7 +41,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     await new LocalStorageAdviceSettingsRepository(storage).save(s);
     expect(await new LocalStorageAdviceSettingsRepository(storage).load()).toEqual(s);
     expect(JSON.parse(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)!)).toEqual({
-      schemaVersion: 3,
+      schemaVersion: 4,
       audienceKeywords: ['さくら', '全体'],
       adviceTarget: 'selected',
       adviceChecklistIds: ['a'],
@@ -50,6 +51,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
       useAi: false,
       showParade: false,
       showSky: true,
+      yearEndIsDayOff: false,
       updatedAt: '2026-12-01T10:00:00.000Z',
     });
   });
@@ -97,6 +99,30 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     const s = await new LocalStorageAdviceSettingsRepository(storage).load();
     expect(s.showParade).toBe(true);
     expect(s.showSky).toBe(true);
+    expect(s.yearEndIsDayOff).toBe(true);
+  });
+
+  it('v3 は v4 に移行して読む（年末年始はお休み。Q-A39）', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      ADVICE_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 3,
+        audienceKeywords: [],
+        adviceTarget: 'all',
+        adviceChecklistIds: [],
+        noDayOffChecklistIds: [],
+        keywordExclusions: [],
+        sourceExclusions: [],
+        useAi: true,
+        showParade: false,
+        showSky: true,
+        updatedAt: null,
+      }),
+    );
+    const s = await new LocalStorageAdviceSettingsRepository(storage).load();
+    expect(s.yearEndIsDayOff).toBe(true);
+    expect(s.showParade).toBe(false);
   });
 
   it('壊れていれば既定の設定', async () => {
@@ -108,10 +134,10 @@ describe('LocalStorageAdviceSettingsRepository', () => {
 
   it('新しい schemaVersion は読まず・上書きしない', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 4 }));
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 5 }));
     const repo = new LocalStorageAdviceSettingsRepository(storage);
     await expect(repo.load()).rejects.toBeInstanceOf(NewerDataVersionError);
     await expect(repo.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(NewerDataVersionError);
-    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":4}');
+    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":5}');
   });
 });

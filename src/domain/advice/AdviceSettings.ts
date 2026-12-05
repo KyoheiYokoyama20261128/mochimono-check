@@ -1,6 +1,7 @@
 import { ValidationError } from '../checklist/errors';
 import type { MemberId } from '../household/Member';
 import { AudienceKeywords } from '../info/AudienceKeywords';
+import type { DayOffRule } from './targetDate';
 
 export type AdviceTarget = 'all' | 'selected';
 
@@ -33,6 +34,8 @@ export interface AdviceSettingsSnapshot {
   showParade: boolean;
   /** 準備OKのシートに空模様を出すか（世帯で共有。既定はオン。Q-A37） */
   showSky: boolean;
+  /** 年末年始（12/29〜1/3）もお休みの日とみなすか（世帯で共有。既定はオン。Q-A39） */
+  yearEndIsDayOff: boolean;
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -100,15 +103,16 @@ export class AdviceSettings {
     readonly useAi: boolean,
     readonly showParade: boolean,
     readonly showSky: boolean,
+    readonly yearEndIsDayOff: boolean,
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
     Object.freeze(this);
   }
 
-  /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す） */
+  /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・年末年始はお休み） */
   static defaults(): AdviceSettings {
-    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, null, null);
+    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, null, null);
   }
 
   static restore(s: AdviceSettingsSnapshot): AdviceSettings {
@@ -130,6 +134,7 @@ export class AdviceSettings {
       // 足す前に保存した設定（値が無い）は出す
       s.showParade !== false,
       s.showSky !== false,
+      s.yearEndIsDayOff !== false,
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -144,9 +149,14 @@ export class AdviceSettings {
     return this.adviceTarget === 'all' || this.adviceChecklistIds.includes(checklistId);
   }
 
-  /** このリストで「土日で情報なし」をお休みの日とみなすか（既定はオン） */
+  /** このリストで「土日祝日で情報なし」をお休みの日とみなすか（既定はオン） */
   treatsWeekendAsDayOff(checklistId: string): boolean {
     return !this.noDayOffChecklistIds.includes(checklistId);
+  }
+
+  /** このリストのお休みの日の決め方（土日祝日はリストごと、年末年始は世帯で共通） */
+  dayOffRuleFor(checklistId: string): DayOffRule {
+    return { weekendAndHolidays: this.treatsWeekendAsDayOff(checklistId), yearEnd: this.yearEndIsDayOff };
   }
 
   /** このリストで使う自分向けの語（語ごとの「使わないリスト」を除く。1つも無ければ絞り込まない） */
@@ -179,6 +189,7 @@ export class AdviceSettings {
         | 'useAi'
         | 'showParade'
         | 'showSky'
+        | 'yearEndIsDayOff'
       >
     >,
     actor: MemberId | null,
@@ -194,7 +205,7 @@ export class AdviceSettings {
     return this.update({ adviceChecklistIds: enabled ? [...rest, checklistId] : rest }, actor, now);
   }
 
-  /** リストの「土日はお休みの日とみなす」を切り替える */
+  /** リストの「土日祝日はお休みの日とみなす」を切り替える */
   withWeekendDayOff(checklistId: string, dayOff: boolean, actor: MemberId | null, now: Date): AdviceSettings {
     const rest = this.noDayOffChecklistIds.filter((x) => x !== checklistId);
     return this.update({ noDayOffChecklistIds: dayOff ? rest : [...rest, checklistId] }, actor, now);
@@ -233,6 +244,7 @@ export class AdviceSettings {
       useAi: this.useAi,
       showParade: this.showParade,
       showSky: this.showSky,
+      yearEndIsDayOff: this.yearEndIsDayOff,
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

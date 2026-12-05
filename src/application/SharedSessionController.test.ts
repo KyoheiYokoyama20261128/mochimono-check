@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Checklist } from '../domain/checklist/Checklist';
 import { Member } from '../domain/household/Member';
 import { InMemoryChecklistRepository } from '../infrastructure/repository/InMemoryChecklistRepository';
@@ -9,7 +9,7 @@ import { AuthService } from './auth/AuthService';
 import { ChecklistService } from './ChecklistService';
 import { FixedCurrentMemberProvider } from './CurrentMemberProvider';
 import { OfflineError } from './errors';
-import { InvalidInviteCodeError } from './household/errors';
+import { InvalidInviteCodeError, LastMemberError } from './household/errors';
 import { HouseholdService } from './household/HouseholdService';
 import { SerialExecutor } from './SerialExecutor';
 import { SharedSessionController, type SharedSessionState } from './SharedSessionController';
@@ -277,5 +277,57 @@ describe('SharedSessionController', () => {
     // 招待コードを発行してパートナーに渡せる
     const invite = await household.issueInvite();
     expect(invite.code).toHaveLength(6);
+  });
+
+  describe('世帯から抜ける・外される（Q17）', () => {
+    const readyWithPartner = async () => {
+      authGateway.seedSession('papa@example.com');
+      const membership = householdGateway.seedMembership('パパ');
+      const partner = householdGateway.seedMember(membership.householdId, 'ママ');
+      await controller.start();
+      expect(status()).toBe('ready');
+      return { membership, partner };
+    };
+
+    it('抜けると needsHousehold（notice: left）。世帯にはパートナーだけが残る', async () => {
+      const { membership, partner } = await readyWithPartner();
+      await controller.leaveHousehold();
+      expect(controller.getState()).toEqual({ status: 'needsHousehold', email: 'papa@example.com', notice: 'left' });
+      expect(householdGateway.membersOf(membership.householdId).map((m) => m.id)).toEqual([partner.id]);
+    });
+
+    it('最後の1人は抜けられない（状態は変わらない）', async () => {
+      authGateway.seedSession('papa@example.com');
+      householdGateway.seedMembership('パパ');
+      await controller.start();
+      await expect(controller.leaveHousehold()).rejects.toBeInstanceOf(LastMemberError);
+      expect(status()).toBe('ready');
+    });
+
+    it('パートナーに外されたら、通知で needsHousehold（notice: removed）', async () => {
+      await readyWithPartner();
+      householdGateway.removeMeByPartner();
+      await vi.waitFor(() => expect(status()).toBe('needsHousehold'));
+      expect(controller.getState()).toEqual({ status: 'needsHousehold', email: 'papa@example.com', notice: 'removed' });
+    });
+
+    it('ほかのメンバーの変更の通知では ready のまま。所属を読めなくても変えない', async () => {
+      const { membership, partner } = await readyWithPartner();
+      await household.removeMember(partner.id);
+      await vi.waitFor(() => expect(householdGateway.calls.getMyMembership).toBeGreaterThan(1));
+      expect(status()).toBe('ready');
+      householdGateway.failNext('getMyMembership', new OfflineError('read'));
+      householdGateway.emitMembersChanged(membership.householdId);
+      await controller.recheckMembership();
+      expect(status()).toBe('ready');
+    });
+
+    it('世帯を抜けたら、その世帯の通知は見ない', async () => {
+      const { membership } = await readyWithPartner();
+      await controller.leaveHousehold();
+      const calls = householdGateway.calls.getMyMembership;
+      householdGateway.emitMembersChanged(membership.householdId);
+      expect(householdGateway.calls.getMyMembership).toBe(calls);
+    });
   });
 });

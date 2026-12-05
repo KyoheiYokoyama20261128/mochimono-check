@@ -12,7 +12,11 @@ export interface ChecklistRepository {
   /** 1件取得。存在しなければ null */
   findById(id: ChecklistId): Promise<Checklist | null>;
 
-  /** 新規・更新どちらもこれで保存（upsert）。持ち物も含めて集約単位で保存する */
+  /**
+   * 新規・更新どちらもこれで保存（upsert）。持ち物も含めて集約単位で保存する。
+   * 第2段階の実装は、保存の完了を待たずに saved を通知して画面を先に変える（保存中の findById は保存する内容を返す）。
+   * 保存に失敗したら元の内容に戻して saved を通知し直し、エラーを投げる（design.md 9.13・Q16）
+   */
   save(checklist: Checklist): Promise<void>;
 
   /** 削除。存在しなくてもエラーにしない */

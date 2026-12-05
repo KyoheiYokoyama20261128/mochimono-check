@@ -543,6 +543,20 @@
   font-size: 17px;
 }
 
+/* iPhone の Safari は日付の入力欄に固有の最小幅を持たせ、親の幅を超えてはみ出すので、幅に収める */
+.field__input[type='date'] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field__input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .field__input:focus {
   outline: none;
   border-color: var(--color-accent);
@@ -952,6 +966,24 @@
 .member-list__name {
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.member-list__remove {
+  flex: none;
+  margin-left: auto;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  font-size: 15px;
+}
+
+.member-list__owner {
+  flex: none;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .member-list__you {

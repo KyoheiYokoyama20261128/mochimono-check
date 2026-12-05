@@ -34,3 +34,17 @@ export class BackupIdConflictError extends UserFacingError {
     super('このバックアップは別の世帯で使われているため復元できませんでした', options);
   }
 }
+
+/** メンバーを外せるのは世帯の代表だけ（remove_household_member の not_household_owner。Q18） */
+export class NotHouseholdOwnerError extends UserFacingError {
+  constructor(options?: { cause?: unknown }) {
+    super('メンバーを外せるのは、世帯の代表（世帯を作った人）だけです', options);
+  }
+}
+
+/** 世帯の最後の1人は抜けられない（leave_household の last_member。Q17） */
+export class LastMemberError extends UserFacingError {
+  constructor(options?: { cause?: unknown }) {
+    super('あなたが世帯の最後の1人のため、抜けられません', options);
+  }
+}

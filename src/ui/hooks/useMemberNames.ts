@@ -6,11 +6,13 @@ import type { SharedServices } from '../../composition';
 export interface MembersState {
   /** 読み込み前・ローカルモードは null */
   members: readonly Member[] | null;
+  /** 世帯の代表（ほかのメンバーを外せる人。Q18）。読み込み前・分からなければ null */
+  ownerId: MemberId | null;
   /** 読み直す（表示名を変えたあとなど） */
   reload: () => void;
 }
 
-const NO_MEMBERS: MembersState = { members: null, reload: () => {} };
+const NO_MEMBERS: MembersState = { members: null, ownerId: null, reload: () => {} };
 
 export const MembersContext = createContext<MembersState>(NO_MEMBERS);
 
@@ -33,7 +35,7 @@ export function useMemberNames(): ReadonlyMap<MemberId, string> | null {
  * 読めなかったとき（オフラインなど）は前の一覧のまま
  */
 export function useMembersLoader(shared: SharedServices): MembersState {
-  const [members, setMembers] = useState<readonly Member[] | null>(null);
+  const [list, setList] = useState<{ members: readonly Member[]; ownerId: MemberId | null } | null>(null);
   const [version, setVersion] = useState(0);
   const { household, membership } = shared;
 
@@ -44,7 +46,7 @@ export function useMembersLoader(shared: SharedServices): MembersState {
       const current = ++generation;
       household.listMembers().then(
         (list) => {
-          if (active && current === generation) setMembers(list);
+          if (active && current === generation) setList(list);
         },
         () => {
           // 前の一覧のまま（名前が出ないだけで操作はできる）
@@ -64,5 +66,8 @@ export function useMembersLoader(shared: SharedServices): MembersState {
     };
   }, [household, membership.householdId, version]);
 
-  return useMemo(() => ({ members, reload: () => setVersion((v) => v + 1) }), [members]);
+  return useMemo(
+    () => ({ members: list?.members ?? null, ownerId: list?.ownerId ?? null, reload: () => setVersion((v) => v + 1) }),
+    [list],
+  );
 }

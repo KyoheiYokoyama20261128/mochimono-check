@@ -1,8 +1,8 @@
 import type { ChecklistRepository } from '../../domain/checklist/ChecklistRepository';
 import { parseInviteCode } from '../../domain/household/InviteCode';
-import { normalizeDisplayName, type HouseholdId, type Member } from '../../domain/household/Member';
+import { normalizeDisplayName, type HouseholdId, type Member, type MemberId } from '../../domain/household/Member';
 import type { Clock } from '../../domain/shared/Clock';
-import type { HouseholdGateway, Invite, Membership } from './HouseholdGateway';
+import type { HouseholdGateway, Invite, MemberList, Membership } from './HouseholdGateway';
 import type { LocalUploadStateStore } from './LocalUploadStateStore';
 
 /**
@@ -41,13 +41,24 @@ export class HouseholdService {
     return this.gateway.createInvite();
   }
 
-  listMembers(): Promise<Member[]> {
+  /** メンバー一覧と代表（Q18） */
+  listMembers(): Promise<MemberList> {
     return this.gateway.listMembers();
   }
 
   /** normalizeDisplayName してから自分の表示名を変える */
   async renameMe(displayName: string): Promise<Member> {
     return this.gateway.updateMyDisplayName(normalizeDisplayName(displayName));
+  }
+
+  /** 自分が世帯から抜ける（Q17）。最後の1人なら LastMemberError */
+  leaveHousehold(): Promise<void> {
+    return this.gateway.leaveHousehold();
+  }
+
+  /** 同じ世帯の別のメンバーを外す（Q17）。代表でなければ NotHouseholdOwnerError（Q18） */
+  removeMember(memberId: MemberId): Promise<void> {
+    return this.gateway.removeMember(memberId);
   }
 
   subscribeMembers(householdId: HouseholdId, listener: () => void): () => void {

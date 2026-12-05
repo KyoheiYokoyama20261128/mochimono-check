@@ -6,7 +6,7 @@
  * - ログイン: どのメールアドレスでも、コード 123456 でログインできる
  * - 招待コード K7Q-4MZ: 「パパ」が作った別の世帯（リスト「保育園」入り）に参加できる
  * - オフライン: ブラウザの offline（DevTools・Playwright の setOffline）で全部の通信が失敗する
- * - window.__fakeShared: パートナーの操作をまねる（addPartner / partnerToggle / partnerReset / partnerDeleteList）
+ * - window.__fakeShared: パートナーの操作をまねる（addPartner / partnerToggle / partnerReset / partnerDeleteList / partnerRemoveMe）
  */
 import { LocalParadeMotionPreferenceStore } from '../infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from '../infrastructure/motion/LocalSkyPreferenceStore';
@@ -52,9 +52,9 @@ function withNetwork<T extends object>(target: T, reads: readonly string[]): T {
   return new Proxy(target, {
     get(obj, key, receiver) {
       const value: unknown = Reflect.get(obj, key, receiver);
-      if (typeof value !== 'function' || typeof key !== 'string' || key.startsWith('subscribe') || key === 'onStateChange') {
-        return value;
-      }
+      if (typeof value !== 'function' || typeof key !== 'string') return value;
+      // 購読は包まない。中で private のメソッドを呼んでも包まれないように、本体に結び付ける
+      if (key.startsWith('subscribe') || key === 'onStateChange') return (value as (...a: unknown[]) => unknown).bind(obj);
       if (key === 'signOut') return value;
       return async (...args: unknown[]) => {
         await wait();
@@ -102,6 +102,8 @@ export interface FakeSharedHooks {
   partnerReset(listName: string): void;
   /** パートナーがリストを削除した。notify: false なら Realtime の通知を届けない（取りこぼした状態で操作すると checklist_not_found） */
   partnerDeleteList(listName: string, options?: { notify?: boolean }): void;
+  /** パートナーが自分を世帯から外した（Q17） */
+  partnerRemoveMe(): void;
 }
 
 declare global {
@@ -238,6 +240,9 @@ export function createFakeAppRuntime(): AppRuntime {
       const list = findList(listName);
       api.remove(list.id);
       if (options?.notify !== false) api.emitChecklistDeleted(list.id);
+    },
+    partnerRemoveMe() {
+      householdGateway.removeMeByPartner();
     },
   };
 

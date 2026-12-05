@@ -18,6 +18,8 @@
 - 更新: 2026-11-29 効果音を追加。持ち物をチェックしたら「ポン」、そのチェックで準備OKになったら代わりに「ピロリン」。外したとき・リセット・相手の変更では鳴らさない。保存に成功してから鳴らす。アプリの設定（S5）に端末ごとの「効果音」ON/OFF（既定 ON、localStorage）。音声ファイルは使わず Web Audio API で合成（4.6・1章・4.1・8.1・9.12）
 - 更新: 2026-11-29 準備OKの「ピロリン」を合成音から利用者が用意した音声ファイル `public/sounds/junbi-ok.mp3` に変更（「ポン」は合成のまま）。最初の `prime()` で読み込んで decode し、読み込み前・失敗時は従来の合成音で代用。固定の音量 `READY_SAMPLE_GAIN = 0.18`。オフラインでも鳴るよう Service Worker のキャッシュに mp3 を追加（4.6・2章・8.1）
 - 更新: 2026-12-04 画面ロックから戻ると再起動するまで効果音が鳴らなくなる不具合を修正。裏に回ったら AudioContext を閉じ、次のタップで作り直す。`running` でなければ `resume()` せず作り直す（4.6「iPhone の注意」）
+- 更新: 2026-12-04 確認事項 Q16・Q17 の回答を反映。共有モードのチェックを楽観的更新に変更（タップ直後に表示を変え、保存に失敗したら元に戻してエラー表示。Realtime がつながっていて変更の通知が無いリストは保存前の取得を省く）。効果音は表示が変わったときに鳴らす。世帯から抜ける・メンバーを外すを追加（RPC `leave_household` / `remove_household_member`、マイグレーション `20261206001300_leave_household.sql`）（4.6・8.1・9.4・9.9・9.12・9.13・9.17）
+- 更新: 2026-12-04 確認事項 Q18 の回答を反映。メンバーを外せるのを世帯の「代表」（世帯を作った人。その人が抜けたら、いちばん先に入った人）だけにした。`list_household_members` に `is_owner` を足し、`remove_household_member` は代表以外なら `not_household_owner`（マイグレーション `20261207001400_household_owner.sql`）（8.1・9.4・9.12）
 - 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 更新: 2026-12-01 追加機能（園の資料の登録・明日のアドバイス・電車パレード）の設計を別の設計書 `docs/design-advice.md` に作成（本書の内容は変更なし）
 - 更新: 2026-12-01 追加機能の Q-A1 回答により、共有モードで登録情報・アドバイスの設定・アドバイスを Supabase に保存する。テーブル・RLS・RPC は `docs/design-advice.md` 2.6（マイグレーション `20261201000800_advice.sql` / `20261201000900_info_sources.sql` を追加予定）
@@ -490,10 +492,10 @@ export class NewerDataVersionError extends Error {}
 | チェックを外した | 鳴らさない |
 | リセット | 鳴らさない |
 | 相手（パートナー）の変更が届いた（Realtime・前面復帰の取り直し） | 鳴らさない（自分のタップだけ） |
-| 保存に失敗した（オフラインなど） | 鳴らさない |
+| 保存に失敗した（オフラインなど） | 鳴らす（表示を変えたときに鳴るため。失敗したら表示が元に戻り、エラーが出る） |
 | 設定で「効果音」が OFF | 鳴らさない |
 
-- **保存に成功してから鳴らす**。楽観的更新はしない（8.1）ので、表示がチェック済みに変わるのとほぼ同時に鳴る。
+- **表示がチェック済みに変わったときに鳴らす**（2026-12-04 変更。当初は保存の成功後）。共有モードはタップ直後に表示を変える（楽観的更新、8.2 Q16・9.13）ので、保存の応答を待たずに鳴る。`ChecklistService.toggleItem(id, itemId, onApplied)` の `onApplied(next)` が保存の前に呼ばれ、そこで音を選んで鳴らす（準備OKのシートを開くのも同じ時点）。ローカルモードは保存がすぐ終わるので体感は変わらない。
 - どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReady`）だけを使う。
   - `after.isItemChecked(itemId)` が false（外した）→ `null`
   - `after.isReady()` かつ `!before.isReady()` → `'ready'`
@@ -872,7 +874,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | 複製は ID 採番を外から渡す `Checklist.duplicate` で、チェックはすべて外した新しいリストを作る（2026-11-29 実装） | Q11。データ形式・DB の変更なしで追加できる。共有モードは新しいリストとして既存の upsert で保存できる（5.5） | テンプレートを別エンティティとして持つ、チェック状態もコピーする |
 | 複製の既定の名前は「〇〇のコピー」で、30文字を超えるなら元の名前を切り詰める | そのまま「複製する」を押しても検証で失敗しないようにする。文字数はリスト名の検証と同じくコードポイントで数える（5.5） | 末尾に「(2)」などの番号、空欄にして入力させる |
 | 複製後は新しいリストの S2 へ進み、確認ダイアログは出さない | すぐ使えるのはチェック画面。元のリストは変わらず、不要なら新しいリストを消せばよい（5.5） | S1 に戻る、S3 へ進む、確認ダイアログ |
-| 効果音（チェックで「ポン」、準備OKで「ピロリン」）を保存の成功後に鳴らす。外す・リセット・相手の変更では鳴らさない（2026-11-29） | 目を離していてもチェックが付いたと分かる。失敗したのに鳴ると「付いた」と誤解する。相手の変更で鳴ると、いつ鳴るか分からず驚かせる（4.6） | タップ直後に鳴らす、外したときも別の音、相手の変更でも鳴らす |
+| 効果音（チェックで「ポン」、準備OKで「ピロリン」）を表示が変わったときに鳴らす。外す・リセット・相手の変更では鳴らさない（2026-11-29。2026-12-04 に「保存の成功後」から変更） | 目を離していてもチェックが付いたと分かる。楽観的更新（Q16）で表示はすぐ変わるので、音も表示に合わせる。保存に失敗したら表示が戻りエラーが出るので誤解は残らない。相手の変更で鳴ると、いつ鳴るか分からず驚かせる（4.6） | 保存の成功後に鳴らす（応答を待つぶん遅れる）、外したときも別の音、相手の変更でも鳴らす |
 | 効果音は Web Audio API で鳴らす。ポンは合成、ピロリンは利用者の用意した mp3（2026-11-29 変更。当初はどちらも合成） | ポンはファイルの読み込みが要らず音量・長さをコードで調整できる。ピロリンは利用者が気に入った音を使いたいという要望。ファイルも同じ AudioContext で鳴らせば iOS の prime・ambient の扱いが変わらない（4.6） | mp3 を `<audio>` で鳴らす（iOS で同時再生・音量の扱いが別になり、ambient に従わないことがある）、両方とも合成のまま |
 | ピロリンの mp3 は最初の `prime()` で fetch・decode して覚え、間に合わない・失敗したときは合成音で代用。音量は固定の `READY_SAMPLE_GAIN = 0.18` | 起動時に読むと効果音 OFF の人にも通信が発生する。読み込みを待つと鳴るのが遅れるので、待たずに合成音で鳴らす。0.18 はピークをポン（約0.16）にそろえ、平均の大きさも合成のピロリンとほぼ同じになる値（4.6） | 起動時に読み込む、読み込み完了まで待って鳴らす、ファイルを正規化し直す |
 | mp3 を Service Worker のプリキャッシュに含める（`globPatterns` に `mp3`） | 約22KB と小さく、オフラインでも同じ音で鳴らせる（4.6・4.5） | キャッシュしない（オフラインでは合成音） |
@@ -887,11 +889,13 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 | `checked_by` / `last_reset_by` は `household_members.id` への複合外部キー（消えたら null） | 他の世帯のメンバーを指せない。メンバーを消しても記録は「不明」として残る | `auth.users.id` を直接持つ |
 | Realtime は「どのリストが変わったか」だけ使って取り直す | payload の形式差や RLS 下の DELETE の制約に左右されない。UI の作り（通知→再取得）を変えない | payload を直接キャッシュに反映 |
 | 復帰・再接続・オンライン復帰で全部取り直す | iPhone はバックグラウンドで WebSocket が止まり、その間の通知が失われる | 取り直さない（相手の変更が見えないまま） |
-| 楽観的更新はしない | オンライン前提。失敗時に表示と保存内容がずれない。体感は実機で確認（Q16） | タップ直後に表示を変え、失敗したら戻す |
+| 楽観的更新をする（2026-12-04 変更。当初はしない） | 実機で遅く感じることがあった（Q16）。タップ直後に表示を変え、失敗したら元に戻してエラーを出せば、表示と保存内容のずれは一瞬で済む | サーバーの応答を待ってから表示を変える |
 | オフライン時は直前に読み込んだ内容を表示し、変更はエラー | 5.3 の「読み取りのみ続けてよい」を、リポジトリのキャッシュで UI を変えずに実現 | エラー画面にする |
 | 招待コードは31種の英数字6文字・最新1つだけ有効・失敗は1時間10回まで | 口頭や LINE で伝えやすく、読み間違えやすい文字（0/O, 1/I/L）がない。総当たりを防ぐ | 長いランダム文字列、リンク |
 | 「共有に移す」は追加（同じ ID は飛ばす）で、ローカルは消さない | 何度押しても安全。Safari 本体とホーム画面版の両方から移せる。失敗しても元データが残る | 全置き換え、移したらローカルを消す |
 | 自分ひとり・リスト0件の世帯からは招待で移れる | 間違えて「新しく世帯を作る」を押した人を救う。データを失う心配がない場合に限る | 退出機能を作る、移れない |
+| 世帯から抜ける・ほかのメンバーを外すを設定画面に置く（2026-12-04、Q17）。最後の1人は抜けられない | 夫婦2人でも、間違えて参加した・端末を替えたなどで困る場面がある。最後の1人が抜けると世帯とデータが宙に浮くので、残す | 画面を作らず Supabase で行を消す、最後の1人が抜けたら世帯ごと消す |
+| ほかのメンバーを外せるのは世帯の代表だけ。代表は世帯を作った人で、その人が抜けたら、いちばん先に入った人（2026-12-04、Q18） | 招待した側（作った人）が世帯を管理するほうが分かりやすく、参加した人に作った人を外されない。代表を列に持たずその時のメンバーから決めるので、代表が抜けても外せる人がいなくならない | だれでも外せる（当初の案）、作った人だけで代わりを決めない、代表を選び直す画面を作る |
 | ログアウトはこの端末だけ | 1台でログアウトしても他の端末（相手ではなく自分の別端末）は使い続けられる | 全端末からログアウト |
 | 持ち物のアイコンは ID の文字列（`Item.icon`）で持ち、画像と一覧は UI 層（`src/ui/item-icons/`）に置く。ドメインは形式だけ検証する（2026-11-29） | 画像・名前は表示の都合で、業務ルールではない。一覧にあるかまで検証すると、新しい版で足したアイコンが古い版で「壊れたデータ」になり読み飛ばされる（5.7） | 画像そのもの（data URL）を保存する、ドメインで一覧を持つ |
 | アイコンはいらすとやの固定の画像から選ぶ。写真の撮影・自由な画像は使わない | 子どもに分かりやすい絵柄がそろう。データが小さく、Supabase に画像を置かずに済む（Storage・容量・RLS が不要）（5.7） | カメラで撮った写真、絵文字 |
@@ -921,9 +925,12 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q12. タイムゾーン** → **端末のタイムゾーン**で「今日／昨日」を判定。
 - **Q15. ログイン方法（第2段階）** → **メールに届く6桁のコードを入力する方式**（Supabase のメール OTP）。iPhone のホーム画面版でもアプリ内で完結し、次回以降の起動ではログイン不要。世帯への招待も同じ理由で招待コード入力にする（5.6）。
 
-#### 未回答（第2段階の実機確認のあとで決める）
-- **Q16. チェックの反応の速さ** → 第2段階はサーバーの応答を待ってから表示を変える（9.13）。1タップあたり往復2回（最新の取得＋保存）で、0.2〜0.5秒程度を見込む。実機で遅く感じたら、楽観的更新（タップ直後に表示を変え、失敗したら戻してエラー表示）を入れるか決めたい。
-- **Q17. 世帯からの退出・メンバーの削除** → 第2段階では画面を作らない予定（9.17。必要なら Supabase の管理画面で行を消す）。夫婦2人の利用で困る場面がありそうなら、退出ボタンを追加するか決めたい。
+- **Q16. チェックの反応の速さ** → 実機で**遅く感じる時がある**ため、**楽観的更新を入れる**（2026-12-04）。タップ直後に表示を変えて効果音を鳴らし、保存に失敗したら元に戻してエラーを出す。あわせて、Realtime がつながっていて変更の通知が来ていないリストは保存前の取得（往復1回）を省く（9.9・9.13）。
+- **Q17. 世帯からの退出・メンバーの削除** → **追加する**（2026-12-04）。アプリの設定（S5）の「世帯」に、ほかのメンバーの「外す」と「世帯から抜ける」（どちらも確認ダイアログ）。最後の1人は抜けられない。外された・抜けた人は世帯の準備（H1）に戻り、知らせを出す。その人の記録（チェックした人など）は名前が出なくなる（9.4・9.12）。
+- **Q18. メンバーを外せる人** → **世帯を作った人だけ**にする（2026-12-04）。作った人が抜けたら、残っている中でいちばん先に入った人が代わる（この人たちを「代表」と呼ぶ）。設定の「世帯」で代表に「代表」の印を付け、代表でない人には「外す」を出さず「メンバーを外せるのは、世帯の代表（世帯を作った人）の「○○」だけです。」と出す（9.4・9.12）。
+
+#### 未回答
+- なし
 
 ---
 
@@ -1225,7 +1232,7 @@ grant select, insert, update, delete on table public.checklists, public.items to
 
 #### エラーの約束
 - 業務上のエラーは `raise exception using errcode = 'P0001', message = '<コード>'` で返す。クライアント（`infrastructure/supabase/errors.ts`）は `message` を見て型付きのエラーに変える。
-  - `not_authenticated` / `not_in_household` / `already_in_household` / `invalid_display_name` / `household_full` / `checklist_not_found` / `invalid_payload`
+  - `not_authenticated` / `not_in_household` / `already_in_household` / `invalid_display_name` / `household_full` / `checklist_not_found` / `invalid_payload` / `last_member`・`cannot_remove_self`（Q17、下の「世帯から抜ける・外す」）
 - 例外を出すとトランザクションごと巻き戻るため、**記録を残したい失敗（招待コード違い）は例外にせず結果の JSON で返す**（`join_household`）。
 - 引数・戻り値の JSON のキーは列名と同じスネークケース。日時は ISO 8601 文字列。
 
@@ -1235,6 +1242,14 @@ grant select, insert, update, delete on table public.checklists, public.items to
 - 全置き換え（バックアップ復元）は `replace_all_checklists` 1回で「世帯の全リスト削除→全部挿入」。失敗したら元のまま（3章 `replaceAll` の約束どおり）。
 - リストの削除は Data API の `delete` 1文（持ち物は外部キーの `on delete cascade`）で原子的。
 - 世帯の作成・参加は「世帯行＋メンバー行」「メンバー行＋招待の使用済み化」を1関数で行う。同時に2回押されても `household_members.user_id` の unique 制約で2つ目は失敗する。
+
+#### 世帯から抜ける・外す（2026-12-04 追加、Q17。`supabase/migrations/20261206001300_leave_household.sql`）
+- `leave_household()`: 自分のメンバー行を消す。世帯のメンバーが自分だけなら `last_member`（世帯とデータを宙に浮かせない）。世帯に入っていなければ `not_in_household`。
+- `remove_household_member(p_member_id uuid)`: 同じ世帯の別のメンバーの行を消す。自分の ID なら `cannot_remove_self`（抜けるときは `leave_household`）、`null` なら `invalid_payload`。別の世帯の ID・無い ID は何もしない（ほかの世帯の有無を漏らさない）。
+- どちらも `security definer`。2人が同時に互いを外す・抜けると0人になり得るので、世帯ごとの `pg_advisory_xact_lock` で1つずつ実行する。`authenticated` だけが実行できる。
+- 消したメンバーの記録（`checked_by` / `last_reset_by` / `created_by` / `updated_by` など）は外部キーの `on delete set null` で空になり、画面では名前が出なくなる。その人が発行した招待コードは `on delete cascade` で消える（使えなくなる）。リスト・登録情報は世帯に残る。
+- テストは `supabase/tests/13_leave_household.test.sql`。
+- **外せるのは代表だけ（2026-12-04、Q18。`20261207001400_household_owner.sql`）**: 代表 = 世帯を作った人（`households.created_by` のユーザーのメンバー行）。その人がもう世帯にいなければ、`created_at`・`id` の順でいちばん先のメンバー。列には持たず `private.household_owner_id(household_id)` で毎回決める。`remove_household_member` はロックを取ったあと、自分が代表でなければ `not_household_owner`（`NotHouseholdOwnerError`）。`list_household_members` の戻り値に `is_owner boolean` を足した（戻り値の列が変わるので作り直し）。アプリは `is_owner` の無い古いサーバーでは代表を `null` とし、「外す」を出さない。テストは `supabase/tests/14_household_owner.test.sql`。
 
 #### `supabase/migrations/20261128000300_functions.sql`
 
@@ -1778,10 +1793,12 @@ export interface HouseholdGateway {
   createHousehold(displayName: string): Promise<Membership>;         // RPC create_household
   createInvite(): Promise<Invite>;                                   // RPC create_invite
   joinHousehold(code: string, displayName: string): Promise<Membership>; // RPC join_household。status を各エラーに変える
-  listMembers(): Promise<Member[]>;                                  // RPC list_household_members
+  listMembers(): Promise<MemberList>;                                // RPC list_household_members。{ members, ownerId }（ownerId は代表。Q18）
   updateMyDisplayName(displayName: string): Promise<Member>;         // RPC update_my_display_name
+  leaveHousehold(): Promise<void>;                                   // RPC leave_household。last_member は LastMemberError（Q17）
+  removeMember(memberId: MemberId): Promise<void>;                   // RPC remove_household_member（Q17）。代表でなければ NotHouseholdOwnerError（Q18）
   importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }>; // RPC import_checklists
-  subscribeMembers(householdId: HouseholdId, listener: () => void): () => void; // Realtime household_members
+  subscribeMembers(householdId: HouseholdId, listener: () => void): () => void; // Realtime household_members（DELETE は絞り込めないので世帯を問わず受けて通知する）
 }
 
 // src/application/household/LocalUploadStateStore.ts
@@ -1800,7 +1817,7 @@ export class HouseholdService {
   createHousehold(displayName: string): Promise<Membership>;          // normalizeDisplayName してから
   joinHousehold(code: string, displayName: string): Promise<Membership>; // parseInviteCode・normalizeDisplayName してから
   issueInvite(): Promise<Invite>;
-  listMembers(): Promise<Member[]>;
+  listMembers(): Promise<MemberList>;
   renameMe(displayName: string): Promise<Member>;
   subscribeMembers(householdId: HouseholdId, listener: () => void): () => void;
 
@@ -1959,14 +1976,15 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
 | メソッド | 動き |
 |---|---|
 | `findAll()` | `api.fetchAll` → `fromRow`（読めない行は飛ばす）→ 作成日時順。結果でキャッシュを丸ごと入れ替え、「一覧を読めた」印を付ける |
-| `findById(id)` | `api.fetchOne` → キャッシュを更新（無ければキャッシュから消す） |
-| `save(c)` | `diffChecklist(cache.get(id) ?? null, c)` → `null` なら何もしない。`api.saveChecklist` 成功でキャッシュを `c` にし、`saved` を通知。`checklist_not_found` ならキャッシュから消して `deleted` を通知し、`ChecklistNotFoundError` を投げる |
+| `findById(id)` | 保存中のリスト、または「新しい」リスト（Realtime がつながっていて、読んだ・書いたあとに変更の通知が来ていない）ならキャッシュを返す（通信しない。Q16）。それ以外は `api.fetchOne` → キャッシュを更新（無ければキャッシュから消す） |
+| `save(c)` | `diffChecklist(cache.get(id) ?? null, c)` → `null` なら何もしない。**先に**キャッシュを `c` にして `saved` を通知し（楽観的更新、Q16）、`api.saveChecklist` を待つ。失敗したらキャッシュを元に戻して `saved` を通知してから投げる。`checklist_not_found` ならキャッシュから消して `deleted` を通知し、`ChecklistNotFoundError` を投げる。保存中に Realtime の通知が来ていたら、保存の完了後にもう一度 `saved` を通知する（画面に読み直してもらう） |
 | `delete(id)` | `api.deleteChecklist` → キャッシュから消して `deleted` を通知 |
 | `replaceAll(cs)` | `api.replaceAll` → キャッシュを入れ替えて `replacedAll` を通知。`23505` は `BackupIdConflictError` |
 | `subscribe(l)` | 9.5。最初のリスナーでチャンネルと `lifecycle` を購読、最後で解除 |
 | `takeSkippedDataReport()` | 常に `null` |
 
 - **キャッシュ**（`Map<ChecklistId, Checklist>`）は「このリポジトリが最後に読んだ・書いた内容」。差分の基準（base）と、オフライン時の表示（9.13）と、DELETE 通知の絞り込みに使う。`ChecklistService.modify` は保存の直前に必ず `findById` で最新を読むので、差分は「この操作で変えた行」だけになる。
+- **取得を省く（2026-12-04、Q16）**: Realtime の購読がつながっている間は、相手の変更は必ず通知で届く。そこで読んだ・書いたリストに「新しい」印を付け、そのリストの通知（`saved` / `deleted`。`replacedAll` は全部）が来た・切れた・前面に戻った・購読を閉じたら印を外す。印のあるリストの `findById` は通信しないので、1タップの往復は保存の1回だけになる。保存中のリストの `findById` / `findAll` は保存中の内容を返す（続けてタップしたとき、前のタップの結果に重ねる）。
 - **オフラインの読み込み**: `fetchAll` が `network` で失敗したとき、一覧を読めたことがあればキャッシュを返す（なければ `OfflineError('read')`）。`findById` も同様に、キャッシュにあれば返す。書き込みは常に `OfflineError('write')`。
 - テスト（`FakeChecklistRemoteApi`: メモリ上の行・呼ばれた payload の記録・通信失敗の切り替え・Realtime 通知を手で起こせる）:
   - 往復: `save` → `findById` で同じ内容（`checkedBy` / `lastResetBy` を含む）
@@ -2112,7 +2130,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - リストの画面（S2〜S4）の操作が `ChecklistNotFoundError` で失敗したら、`useLeaveOnListNotFound()` で一覧へ置き換える（エラーは出さない）。`ChecklistService` は保存の前に `findById` で読み直すので、相手が消したリストは保存の前に「無い」と分かり、その場合リポジトリの `deleted` 通知（9.9）は出ないため。
 
 #### 実装で決めた細部（9.16 ステップ9: 設定）
-- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。並びは「世帯」→「この端末のリストを共有に移す」→「効果音」（4.6、2026-11-29 追加）→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階の並びの先頭に「効果音」が加わるだけ。
+- S5 の共有モードの項目は `SharedSettingsSections.tsx`（`HouseholdSection` / `LocalUploadSection` / `AccountSection`）。「世帯」のカードは、メンバー一覧（代表の行に「代表」の印。自分が代表なら自分以外の行に「外す」、Q18）→代表についての一文→「表示名を変える」→「招待コードを発行」→「世帯から抜ける」（赤枠。2026-12-04 追加、Q17）。外す・抜けるは確認ダイアログ（抜けるとき最後の1人なら、ダイアログ内に「あなたが世帯の最後の1人のため、抜けられません」）。抜けた・外された（`SharedSessionController` が ready の間メンバーの変更を購読し、通知で所属を確かめ直す）ら H1 に戻り、上に「世帯から抜けました。」／「世帯から外されました。」を出す。並びは「世帯」→「この端末のリストを共有に移す」→「効果音」（4.6、2026-11-29 追加）→バックアップ2つ→「データの保存について」→「アカウント」（ログアウトは一番下）。ローカルモードは第1段階の並びの先頭に「効果音」が加わるだけ。
 - 「世帯」のメンバー一覧は `useMembers()`。自分には「あなた」のバッジを付け、自分の表示名は `session` の状態（`updateMembership` 後の最新）から出す。一覧を読めていない間は自分だけを出す。
 - D4 で保存したら `household.renameMe` → `session.updateMembership(member)` → `useMembers().reload()`、「表示名を「◯◯」に変えました」。
 - 「この端末のリストを共有に移す」の結果の文言は `uploadResultMessage`: 「3件のリストを共有に移しました」「1件のリストを共有に移しました（2件はすでに共有済みでした）」、全部飛ばしたら「3件のリストはすべて共有済みでした」。ローカルは消さないので、移したあとも項目は残る（2回押しても重複しない）。
@@ -2135,7 +2153,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 | ログインの期限切れ・更新失敗 | `signedOut` | A1 |
 | サーバーの想定外のエラー | `RemoteServiceError` | 「通信でエラーが起きました。時間をおいてもう一度お試しください」 |
 
-- チェックの保存はサーバーの応答を待ってから画面に反映する（楽観的更新はしない。オンライン前提で、失敗したときに表示と保存内容がずれないため）。体感が遅ければ 8.2 Q16 で再検討する。
+- チェック・編集は**タップ直後に画面に反映する（楽観的更新、2026-12-04 変更。8.2 Q16）**。リポジトリがキャッシュを先に変えて `saved` を通知し、保存に失敗したら元に戻して通知し直す。エラーの表示は上の表のとおり（オフラインなら「オフラインのため保存できませんでした」）で、表示はタップ前に戻る。
 
 ### 9.14 テスト方針
 
@@ -2230,7 +2248,6 @@ Supabase の無料プランは、1週間ほど通信がないとプロジェク�
 ### 9.17 第2段階でやらないこと
 - オフライン時の送信待ち・あとから同期（Q8）
 - リストごとの共有範囲の設定、複数の世帯への所属
-- 世帯からの退出・メンバーの削除の画面（必要になったら Supabase の Table Editor で `household_members` の行を消す。その人の記録は「不明」になる。8.2 Q17）
 - メールアドレスの変更、アカウントの削除の画面
 - リストの複製（5.5）
 - プッシュ通知

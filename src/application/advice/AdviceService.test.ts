@@ -75,6 +75,40 @@ describe('AdviceService.getOrCreate', () => {
     expect(fetchDaily).toHaveBeenCalledTimes(1);
   });
 
+  it('作っている途中の段階を順に知らせる（ルールで作るときは ai: false）', async () => {
+    const { service } = setup();
+    const phases: string[] = [];
+    await service.getOrCreate(list, (p) => phases.push(`${p.phase}:${p.ai}`));
+    expect(phases).toEqual(['collecting:false', 'weather:false', 'writing:false', 'saving:false']);
+  });
+
+  it('保存済みがあれば確認の段階だけ', async () => {
+    const { service } = setup();
+    await service.getOrCreate(list);
+    const phases: string[] = [];
+    await service.getOrCreate(list, (p) => phases.push(p.phase));
+    expect(phases).toEqual(['collecting']);
+  });
+
+  it('生成中に2回目に呼ぶと、いまの段階からすぐ知らせ、その後も知らせる', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { service } = setup({
+      weather: async (_, date) => {
+        await gate;
+        return forecast({ date });
+      },
+    });
+    const first = service.getOrCreate(list);
+    await new Promise((r) => setTimeout(r, 0));
+    const phases: string[] = [];
+    const second = service.getOrCreate(list, (p) => phases.push(p.phase));
+    expect(phases).toEqual(['weather']);
+    release();
+    expect(await second).toBe(await first);
+    expect(phases).toEqual(['weather', 'writing', 'saving']);
+  });
+
   it('リストごとに別のアドバイス', async () => {
     const { service, repository } = setup();
     await service.getOrCreate(list);
@@ -120,14 +154,79 @@ describe('AdviceService.getOrCreate', () => {
     expect(r.status === 'ready' && r.advice).toBe(other.advice);
   });
 
-  it('土日はお休み（情報なし）。リストの設定でオフなら普通の日', async () => {
-    const saturday = new Date('2026-12-04T20:00:00+09:00'); // 明日 12/5(土)
-    const noInfo: AdviceInfoQuery = { infoFor: async () => ({ entries: [], notices: [] }) };
-    const on = await setup({ clock: saturday, info: noInfo }).service.getOrCreate(list);
-    expect(on.status === 'ready' && on.advice.basis.isDayOff).toBe(true);
-    const settings = AdviceSettings.defaults().withWeekendDayOff(list.id, false, null, now);
-    const off = await setup({ clock: saturday, info: noInfo, settings }).service.getOrCreate(list);
-    expect(off.status === 'ready' && off.advice.basis.isDayOff).toBe(false);
+  describe('お休みの日を飛ばす（Q-A38）', () => {
+    const friday = new Date('2026-12-04T20:00:00+09:00'); // 基準は明日 12/5(土)
+    /** 指定した日だけ情報がある */
+    const infoOn = (...dates: string[]): AdviceInfoQuery => ({
+      infoFor: async (date) => ({ entries: dates.includes(date.toString()) ? [entry(`${date.toString()}の情報`)] : [], notices: [] }),
+    });
+
+    it('土日（情報なし）を飛ばして、お休み明けの月曜のアドバイスを作る', async () => {
+      const { service, fetchDaily } = setup({ clock: friday, info: infoOn('2026-12-07') });
+      const r = await service.getOrCreate(list);
+      if (r.status !== 'ready') throw new Error(r.status);
+      expect(r.date.toString()).toBe('2026-12-07');
+      expect(r.dayLabel).toBe('afterDayOff');
+      expect(r.advice.date.toString()).toBe('2026-12-07');
+      expect(r.advice.basis.dayLabel).toBe('afterDayOff');
+      expect(r.advice.basis.isDayOff).toBe(false);
+      expect(r.advice.basis.entries.map((e) => e.content)).toEqual(['2026-12-07の情報']);
+      expect(fetchDaily.mock.calls[0]?.[1].toString()).toBe('2026-12-07');
+      expect(r.advice.sections[0]?.text).toContain('お休み明けの情報');
+    });
+
+    it('祝日も飛ばす（2026-11-21(土)〜23(月・祝) → 24(火)）', async () => {
+      const r = await setup({ clock: new Date('2026-11-20T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && r.date.toString()).toBe('2026-11-24');
+    });
+
+    it('年末年始も飛ばす（12/28(月)夜 → 12/29〜1/3(日) を飛ばして 1/4(月)。12/28 は普通の日。Q-A39）', async () => {
+      const r = await setup({ clock: new Date('2026-12-28T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2027-01-04', 'afterDayOff']);
+      const fri = await setup({ clock: new Date('2026-12-25T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(fri.status === 'ready' && fri.date.toString()).toBe('2026-12-28');
+    });
+
+    it('いちばん長い年末年始（2025年: 12/27(土)〜1/4(日) の9日）も上限内で飛ばす', async () => {
+      const r = await setup({ clock: new Date('2025-12-26T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && r.date.toString()).toBe('2026-01-05');
+    });
+
+    it('年末年始の設定がオフなら、年末の平日（12/28(月)）で止まる', async () => {
+      const settings = AdviceSettings.defaults().update({ yearEndIsDayOff: false }, null, now);
+      const r = await setup({ clock: new Date('2026-12-28T20:00:00+09:00'), info: infoOn(), settings }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2026-12-29', 'tomorrow']);
+    });
+
+    it('12時前に土曜を開くと、今日（土）を飛ばして月曜', async () => {
+      const r = await setup({ clock: new Date('2026-12-05T09:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2026-12-07', 'afterDayOff']);
+    });
+
+    it('土日でも情報があれば（土曜保育など）その日のまま', async () => {
+      const r = await setup({ clock: friday, info: infoOn('2026-12-05') }).service.getOrCreate(list);
+      expect(r.status === 'ready' && [r.date.toString(), r.dayLabel]).toEqual(['2026-12-05', 'tomorrow']);
+    });
+
+    it('リストの設定でオフなら飛ばさず、土日も普通の日', async () => {
+      const settings = AdviceSettings.defaults().withWeekendDayOff(list.id, false, null, now);
+      const r = await setup({ clock: friday, info: infoOn(), settings }).service.getOrCreate(list);
+      if (r.status !== 'ready') throw new Error(r.status);
+      expect([r.date.toString(), r.dayLabel, r.advice.basis.isDayOff]).toEqual(['2026-12-05', 'tomorrow', false]);
+    });
+
+    it('作り直し・管理画面の一覧も、飛ばした先の日', async () => {
+      const { service, repository } = setup({ clock: friday, info: infoOn() });
+      await service.getOrCreate(list);
+      const again = await service.regenerate(list);
+      expect(again.date.toString()).toBe('2026-12-07');
+      expect(repository.advices).toHaveLength(1);
+      const rows = await service.listForTargets([list, { id: 'list-2', name: 'スイミング' }]);
+      expect(rows.map((r) => [r.checklistId, r.date.toString(), r.dayLabel, r.advice?.regenerationCount ?? null])).toEqual([
+        ['list-1', '2026-12-07', 'afterDayOff', 1],
+        ['list-2', '2026-12-07', 'afterDayOff', null],
+      ]);
+    });
   });
 
   it('自分向けの語を情報の絞り込みに渡す', async () => {
@@ -176,11 +275,13 @@ describe('AdviceService.regenerate', () => {
     expect(repository.advices[0]?.regenerationCount).toBe(0);
   });
 
-  it('listForTargetDate は対象日の保存済み', async () => {
-    const { service } = setup();
+  it('listForTargets はリストごとの対象日と保存済み（対象外のリストは出さない）', async () => {
+    const settings = AdviceSettings.defaults().update({ adviceTarget: 'selected', adviceChecklistIds: [list.id] }, null, now);
+    const { service } = setup({ settings });
     await service.getOrCreate(list);
-    const r = await service.listForTargetDate();
-    expect(r.dayLabel).toBe('tomorrow');
-    expect(r.advices.map((a) => a.checklistId)).toEqual(['list-1']);
+    const rows = await service.listForTargets([list, { id: 'list-2', name: 'スイミング' }]);
+    expect(rows.map((r) => [r.checklistId, r.date.toString(), r.dayLabel, r.advice?.checklistId])).toEqual([
+      ['list-1', '2026-12-02', 'tomorrow', 'list-1'],
+    ]);
   });
 });

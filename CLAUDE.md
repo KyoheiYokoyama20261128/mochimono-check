@@ -54,6 +54,8 @@
 - 第2段階のログインはメールの6桁コード（Supabase メール OTP）、世帯への招待は招待コード入力。iPhone のホーム画面版では Safari とストレージが別なので、メール内リンクでログインさせる方式は使わない（design.md 5.6）
 - 第2段階で「誰がチェック／リセットしたか」（`checkedBy` / `lastResetBy`）を記録・表示する。操作者は `now` と同様に引数で注入する（design.md 5.4）。第1段階では記録しない
 - リポジトリのメソッドは非同期（Promise）。UI は保存後に自分で再取得せず、`subscribe` の通知で更新する
+- 共有モードのリストの保存は楽観的更新（キャッシュを先に変えて通知し、失敗したら戻して通知し直す）。Realtime がつながっていて通知の無いリストは保存前の取得を省く（design.md 9.9・Q16）
+- 世帯から抜ける（最後の1人は不可）・ほかのメンバーを外すは RPC `leave_household` / `remove_household_member`（design.md 9.4・Q17）。外せるのは代表（世帯を作った人。抜けたらいちばん先に入った人）だけ（Q18）
 - ビルド時に `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` が無ければローカルモード（第1段階と同じ動き）を保つ。テストは実際の Supabase に接続しない（偽物のゲートウェイを使う）
 - `supabase/migrations/` の適用済みファイルは書き換えず、変更は新しいファイルで足す。テーブルには必ず RLS を付け、pgTAP（`supabase/tests/`）でテストする
 
@@ -72,7 +74,7 @@
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する
-- お休みの日（`isDayOff`）は「対象日が土日で、その日の情報が1件も無い」日。祝日の一覧は持たない。この判定はリストごとに切り替えられる（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン、土日に使うリストはオフ＝`noDayOffChecklistIds` に入れる）
+- お休みの日（`isDayOff`）は「対象日が土日か祝日（設定がオンなら年末年始 12/29〜1/3 も）で、その日の情報が1件も無い」日。祝日は一覧を持たず `isJapaneseHoliday` で計算する。年末年始は `AdviceSettings.yearEndIsDayOff`（世帯で共通、既定オン。Q-A39）。お休みの日は飛ばして、その先の最初の普通の日（「お休み明け」、`dayLabel: 'afterDayOff'`）のアドバイスを作る（`skipDaysOff`、最大14日。design-advice.md Q-A38）。この判定はリストごとに切り替えられる（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン、土日に使うリストはオフ＝`noDayOffChecklistIds` に入れる）
 - ルール判定で、登録情報に無い一般的な持ち物（水筒・帽子など）は出さない
 - 登録した情報はすべて Gemini に渡してよい（名前の置き換えはしない）。ただし外部に送る形は `AdviceContext.toExternalPayload()` の1か所で作る（ID・作成者・日時は送らない）。送る項目を変えたらテストと設計書を同時に直す
 - 地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値

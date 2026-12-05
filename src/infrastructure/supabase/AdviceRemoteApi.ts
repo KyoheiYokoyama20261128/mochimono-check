@@ -29,6 +29,7 @@ export interface AdviceSettingsPayload {
   use_ai: boolean;
   show_parade: boolean;
   show_sky: boolean;
+  year_end_day_off: boolean;
 }
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */

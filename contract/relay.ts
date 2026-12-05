@@ -21,7 +21,8 @@ export interface PeriodWeatherPayload {
 export interface AdviceRequestPayload {
   date: string;
   weekday: string;
-  dayLabel: 'today' | 'tomorrow';
+  /** afterDayOff は土日祝日を飛ばした先の日（お休み明け。Q-A38） */
+  dayLabel: 'today' | 'tomorrow' | 'afterDayOff';
   listName: string;
   isDayOff: boolean;
   template: AdviceSectionSpecPayload[];
@@ -197,7 +198,7 @@ export function validateAdviceRequest(value: unknown): AdviceRequestPayload | nu
   if (!isRecord(value)) return null;
   const v = value;
   if (!isStr(v.date, 10) || !DATE.test(v.date) || !isStr(v.weekday, 1, 1)) return null;
-  if (v.dayLabel !== 'today' && v.dayLabel !== 'tomorrow') return null;
+  if (v.dayLabel !== 'today' && v.dayLabel !== 'tomorrow' && v.dayLabel !== 'afterDayOff') return null;
   if (!isStr(v.listName, 30, 1) || typeof v.isDayOff !== 'boolean') return null;
   if (!Array.isArray(v.template) || v.template.length < 1 || v.template.length > L.templateSectionsMax) return null;
   const ids = new Set<string>();

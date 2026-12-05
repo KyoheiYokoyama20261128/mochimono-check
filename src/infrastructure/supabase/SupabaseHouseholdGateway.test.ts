@@ -4,6 +4,8 @@ import {
   AlreadyInHouseholdError,
   HouseholdFullError,
   InvalidInviteCodeError,
+  LastMemberError,
+  NotHouseholdOwnerError,
   TooManyJoinAttemptsError,
 } from '../../application/household/errors';
 import { Checklist } from '../../domain/checklist/Checklist';
@@ -85,17 +87,25 @@ describe('SupabaseHouseholdGateway', () => {
     await expect(gateway.joinHousehold('K7Q4MZ', 'ママ')).rejects.toBeInstanceOf(AlreadyInHouseholdError);
   });
 
-  it('listMembers: 行を Member に。読めない行は飛ばす', async () => {
+  it('listMembers: 行を Member に。読めない行は飛ばす。is_owner の行が代表', async () => {
     const { client, gateway } = setup();
     client.respond(
       'list_household_members',
       ok([
-        { member_id: 'm1', display_name: 'パパ', joined_at: '2026-11-28T00:00:00+00:00' },
-        { member_id: 'm2', display_name: '', joined_at: '2026-11-28T00:00:00+00:00' },
-        { member_id: 'm3', display_name: 'ママ', joined_at: '2026-11-28T00:00:00+00:00' },
+        { member_id: 'm1', display_name: 'パパ', joined_at: '2026-11-28T00:00:00+00:00', is_owner: false },
+        { member_id: 'm2', display_name: '', joined_at: '2026-11-28T00:00:00+00:00', is_owner: false },
+        { member_id: 'm3', display_name: 'ママ', joined_at: '2026-11-28T00:00:00+00:00', is_owner: true },
       ]),
     );
-    expect((await gateway.listMembers()).map((m) => m.displayName)).toEqual(['パパ', 'ママ']);
+    const list = await gateway.listMembers();
+    expect(list.members.map((m) => m.displayName)).toEqual(['パパ', 'ママ']);
+    expect(list.ownerId).toBe('m3');
+  });
+
+  it('listMembers: is_owner の無い古いサーバーなら代表は null', async () => {
+    const { client, gateway } = setup();
+    client.respond('list_household_members', ok([{ member_id: 'm1', display_name: 'パパ', joined_at: '2026-11-28T00:00:00+00:00' }]));
+    expect((await gateway.listMembers()).ownerId).toBeNull();
   });
 
   it('updateMyDisplayName', async () => {
@@ -152,5 +162,28 @@ describe('SupabaseHouseholdGateway', () => {
     expect(client.removed).toEqual([channel]);
     channel.bindings[0]?.callback({ eventType: 'UPDATE', new: { id: 'm1' }, old: {} });
     expect(calls).toBe(2);
+  });
+  it('leaveHousehold・removeMember: RPC を呼ぶ。last_member を LastMemberError に', async () => {
+    const { client, gateway } = setup();
+    client.respond('leave_household', ok(null), p0001('last_member'));
+    await gateway.leaveHousehold();
+    await expect(gateway.leaveHousehold()).rejects.toBeInstanceOf(LastMemberError);
+    client.respond('remove_household_member', ok(null), p0001('cannot_remove_self'));
+    await gateway.removeMember('m2');
+    expect(client.calls.find((c) => c.fn === 'remove_household_member')?.args).toEqual({ p_member_id: 'm2' });
+    await expect(gateway.removeMember('m1')).rejects.toBeInstanceOf(RemoteServiceError);
+    client.respond('remove_household_member', p0001('not_household_owner'));
+    await expect(gateway.removeMember('m2')).rejects.toBeInstanceOf(NotHouseholdOwnerError);
+  });
+
+  it('subscribeMembers: 削除（絞り込めない）も通知する', () => {
+    const { client, gateway } = setup();
+    let calls = 0;
+    gateway.subscribeMembers('h1', () => (calls += 1));
+    const channel = client.channels[0]!;
+    const del = channel.bindings.find((b) => (b.filter as { event: string }).event === 'DELETE');
+    expect(del?.filter).toEqual({ event: 'DELETE', schema: 'public', table: 'household_members' });
+    del?.callback({ eventType: 'DELETE', new: {}, old: { id: 'm2' } });
+    expect(calls).toBe(1);
   });
 });

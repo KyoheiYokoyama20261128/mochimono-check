@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../shared/LocalDate';
-import { adviceTargetDate, isDayOff, weekdayText } from './targetDate';
+import { adviceTargetDate, dayLabelText, isDayOff, isYearEndHolidays, MAX_DAYS_OFF_TO_SKIP, skipDaysOff, weekdayText } from './targetDate';
 
 // TZ=Asia/Tokyo 固定
 const at = (s: string) => new Date(`${s}+09:00`);
@@ -23,18 +23,73 @@ describe('adviceTargetDate', () => {
 describe('isDayOff', () => {
   const sat = LocalDate.of(2026, 12, 5);
   const wed = LocalDate.of(2026, 12, 2);
+  const on = { weekendAndHolidays: true, yearEnd: true };
+  const noYearEnd = { weekendAndHolidays: true, yearEnd: false };
+  const off = { weekendAndHolidays: false, yearEnd: true };
   it('土日で情報なし・設定オンならお休み', () => {
-    expect(isDayOff(sat, 0, true)).toBe(true);
+    expect(isDayOff(sat, 0, on)).toBe(true);
   });
   it('土日でも情報があれば普通の日', () => {
-    expect(isDayOff(sat, 1, true)).toBe(false);
+    expect(isDayOff(sat, 1, on)).toBe(false);
   });
   it('設定オフのリストは土日でも普通の日', () => {
-    expect(isDayOff(sat, 0, false)).toBe(false);
+    expect(isDayOff(sat, 0, off)).toBe(false);
   });
-  it('平日（祝日を含む）は普通の日', () => {
-    expect(isDayOff(wed, 0, true)).toBe(false);
+  it('平日は普通の日', () => {
+    expect(isDayOff(wed, 0, on)).toBe(false);
   });
+  it('平日の祝日（情報なし）もお休み。情報があれば普通の日', () => {
+    const holiday = LocalDate.of(2026, 11, 23); // 勤労感謝の日（月）
+    expect(isDayOff(holiday, 0, on)).toBe(true);
+    expect(isDayOff(holiday, 1, on)).toBe(false);
+    expect(isDayOff(holiday, 0, off)).toBe(false);
+  });
+  it('年末年始の平日（Q-A39）: 年末年始の設定がオンならお休み、オフなら普通の日', () => {
+    const dec29 = LocalDate.of(2026, 12, 29); // 火
+    expect(isDayOff(dec29, 0, on)).toBe(true);
+    expect(isDayOff(dec29, 0, noYearEnd)).toBe(false);
+    expect(isDayOff(dec29, 1, on)).toBe(false);
+    // 土日祝日がオフのリストには効かない
+    expect(isDayOff(dec29, 0, off)).toBe(false);
+  });
+});
+
+describe('isYearEndHolidays', () => {
+  it.each([
+    ['2026-12-28', false],
+    ['2026-12-29', true],
+    ['2026-12-31', true],
+    ['2027-01-01', true],
+    ['2027-01-03', true],
+    ['2027-01-04', false],
+  ])('%s → %s', (d, expected) => {
+    expect(isYearEndHolidays(LocalDate.parse(d))).toBe(expected);
+  });
+});
+
+describe('skipDaysOff', () => {
+  const base = { date: LocalDate.of(2026, 12, 5), dayLabel: 'tomorrow' as const };
+  const offUntil = (last: string) => async (d: LocalDate) => ({ off: d.toString() <= last, value: d.toString() });
+
+  it('基準の日がお休みでなければそのまま', async () => {
+    expect(await skipDaysOff(base, offUntil('2026-12-04'))).toEqual({ ...base, isDayOff: false, value: '2026-12-05' });
+  });
+  it('お休みの日を飛ばして、最初の普通の日を「お休み明け」にする', async () => {
+    const r = await skipDaysOff(base, offUntil('2026-12-06'));
+    expect([r.date.toString(), r.dayLabel, r.isDayOff, r.value]).toEqual(['2026-12-07', 'afterDayOff', false, '2026-12-07']);
+  });
+  it('上限まで飛ばせる', async () => {
+    const r = await skipDaysOff(base, offUntil(base.date.plusDays(MAX_DAYS_OFF_TO_SKIP - 1).toString()));
+    expect(r.date.toString()).toBe(base.date.plusDays(MAX_DAYS_OFF_TO_SKIP).toString());
+  });
+  it('上限を超えてお休みが続くなら基準の日のまま、お休みの日として返す', async () => {
+    const r = await skipDaysOff(base, async (d) => ({ off: true, value: d.toString() }));
+    expect([r.date.toString(), r.dayLabel, r.isDayOff, r.value]).toEqual(['2026-12-05', 'tomorrow', true, '2026-12-05']);
+  });
+});
+
+it('dayLabelText', () => {
+  expect(['today', 'tomorrow', 'afterDayOff'].map((l) => dayLabelText(l as 'today'))).toEqual(['今日', '明日', 'お休み明け']);
 });
 
 it('weekdayText', () => {

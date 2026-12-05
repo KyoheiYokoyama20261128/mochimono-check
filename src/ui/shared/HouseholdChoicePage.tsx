@@ -4,13 +4,15 @@ import { GateLead, GatePage } from './GatePage';
 
 interface Props {
   email: string;
+  /** 世帯から抜けた・外された直後なら、その知らせを出す（Q17） */
+  notice?: 'left' | 'removed';
   onCreate: () => void;
   onJoin: () => void;
   onSignOut: () => Promise<void>;
 }
 
 /** H1 世帯の準備。新しく作るか、招待コードで参加するか */
-export function HouseholdChoicePage({ email, onCreate, onJoin, onSignOut }: Props) {
+export function HouseholdChoicePage({ email, notice, onCreate, onJoin, onSignOut }: Props) {
   const [busy, setBusy] = useState(false);
   const signOut = async () => {
     setBusy(true);
@@ -18,6 +20,12 @@ export function HouseholdChoicePage({ email, onCreate, onJoin, onSignOut }: Prop
   };
   return (
     <GatePage title="世帯の準備">
+      {notice !== undefined && (
+        <p className="notice" role="status">
+          {notice === 'left' ? '世帯から抜けました。' : '世帯から外されました。'}
+          家族と共有するときは、招待コードで参加し直してください。
+        </p>
+      )}
       <GateLead>家族とリストを共有するための「世帯」を用意します。</GateLead>
       <div className="choice-list">
         <button type="button" className="choice-card" onClick={onCreate} disabled={busy}>

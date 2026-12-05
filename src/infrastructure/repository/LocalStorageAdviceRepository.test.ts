@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ADVICE_TEMPLATE } from '../../config/adviceTemplate';
 import { Advice, basisOf, RegenerationLimitError } from '../../domain/advice/Advice';
 import { AdviceTemplate } from '../../domain/advice/AdviceTemplate';
+import type { DayLabel } from '../../domain/advice/targetDate';
 import { context, entry } from '../../domain/advice/testHelpers';
 import { NewerDataVersionError } from '../../domain/checklist/ChecklistRepository';
 import { LocalDate } from '../../domain/shared/LocalDate';
@@ -20,7 +21,7 @@ class MemoryStorage {
 const template = AdviceTemplate.of(ADVICE_TEMPLATE);
 const quiet = { warn: vi.fn() };
 
-function advice(checklistId: string, date: LocalDate, text = '雨の予報です。'): Advice {
+function advice(checklistId: string, date: LocalDate, text = '雨の予報です。', dayLabel: DayLabel = 'tomorrow'): Advice {
   return Advice.create({
     checklistId,
     date,
@@ -28,7 +29,7 @@ function advice(checklistId: string, date: LocalDate, text = '雨の予報です
     texts: { note: text },
     source: 'rule',
     fallbackReason: null,
-    basis: basisOf(context({ date, entries: [entry('上履きを持ち帰ります', { heading: '持ち物' })], notices: [entry('n')] }), [0]),
+    basis: basisOf(context({ date, dayLabel, entries: [entry('上履きを持ち帰ります', { heading: '持ち物' })], notices: [entry('n')] }), [0]),
     generatedAt: new Date('2026-12-01T03:04:05.678Z'),
   });
 }
@@ -43,6 +44,15 @@ describe('LocalStorageAdviceRepository', () => {
     const read = await new LocalStorageAdviceRepository(storage).find('list-1', d);
     expect(read).toEqual(a);
     expect(JSON.parse(storage.getItem(ADVICE_STORAGE_KEY)!).advices[0].date).toBe('2026-12-02');
+  });
+
+  it('「お休み明け」のアドバイスも往復で同じになる', async () => {
+    const storage = new MemoryStorage();
+    const a = advice('list-1', LocalDate.of(2026, 12, 7), '雨の予報です。', 'afterDayOff');
+    await new LocalStorageAdviceRepository(storage).saveIfAbsent(a);
+    const read = await new LocalStorageAdviceRepository(storage).find('list-1', a.date);
+    expect(read?.basis.dayLabel).toBe('afterDayOff');
+    expect(read).toEqual(a);
   });
 
   it('saveIfAbsent は保存済みを返し、上書きしない', async () => {

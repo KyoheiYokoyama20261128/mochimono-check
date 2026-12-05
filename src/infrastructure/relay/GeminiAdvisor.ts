@@ -1,11 +1,12 @@
 import { parseAdviceResponse } from '../../../contract/relay';
+import { ADVICE_AI_TIMEOUT_SECONDS } from '../../config/adviceDefaults';
 import type { AdviceContext } from '../../domain/advice/AdviceContext';
 import type { AdviceTemplate } from '../../domain/advice/AdviceTemplate';
 import { AdvisorError, type AdvisorOutput, type WeatherAdvisor } from '../../domain/advice/WeatherAdvisor';
 import { RelayCallError, type RelayClient } from './RelayClient';
 
 /** アドバイスの時間切れ（design-advice.md 1.3） */
-export const ADVICE_TIMEOUT_MS = 25_000;
+export const ADVICE_TIMEOUT_MS = ADVICE_AI_TIMEOUT_SECONDS * 1000;
 
 /**
  * 中継サーバーの /v1/advice でアドバイスを作る。送る内容は AdviceContext.toExternalPayload だけが作る。

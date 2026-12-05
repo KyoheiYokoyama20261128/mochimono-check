@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RemoteServiceError } from '../../application/errors';
-import type { HouseholdGateway, Invite, Membership } from '../../application/household/HouseholdGateway';
+import type { HouseholdGateway, Invite, MemberList, Membership } from '../../application/household/HouseholdGateway';
 import { InvalidInviteCodeError, TooManyJoinAttemptsError } from '../../application/household/errors';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { parseInviteCode } from '../../domain/household/InviteCode';
-import { Member, type HouseholdId } from '../../domain/household/Member';
+import { Member, type HouseholdId, type MemberId } from '../../domain/household/Member';
 import { toAppError } from './errors';
 import { subscribePostgresChanges } from './realtime';
 import { request } from './request';
@@ -101,18 +101,23 @@ export class SupabaseHouseholdGateway implements HouseholdGateway {
     });
   }
 
-  listMembers(): Promise<Member[]> {
+  listMembers(): Promise<MemberList> {
     return this.rpc('list_household_members', {}, 'read', (data) => {
       if (!Array.isArray(data)) throw new UnexpectedResponseError('list_household_members');
       const members: Member[] = [];
+      let ownerId: MemberId | null = null;
       for (const row of data) {
         try {
-          members.push(memberOf(record(row, 'list_household_members'), 'list_household_members'));
+          const obj = record(row, 'list_household_members');
+          const member = memberOf(obj, 'list_household_members');
+          members.push(member);
+          // is_owner の無い古いサーバー（20261207001400 の適用前）なら代表は分からない（null）
+          if (obj.is_owner === true) ownerId = member.id;
         } catch (e) {
           this.logger.warn('[mochimono-check] 読めないメンバーを読み飛ばしました', e);
         }
       }
-      return members;
+      return { members, ownerId };
     });
   }
 
@@ -120,6 +125,14 @@ export class SupabaseHouseholdGateway implements HouseholdGateway {
     return this.rpc('update_my_display_name', { p_display_name: displayName }, 'write', (data) =>
       memberOf(record(data, 'update_my_display_name'), 'update_my_display_name'),
     );
+  }
+
+  leaveHousehold(): Promise<void> {
+    return this.rpc('leave_household', {}, 'write', () => undefined);
+  }
+
+  removeMember(memberId: MemberId): Promise<void> {
+    return this.rpc('remove_household_member', { p_member_id: memberId }, 'write', () => undefined);
   }
 
   async importChecklists(checklists: readonly Checklist[]): Promise<{ imported: number; skipped: number }> {
@@ -142,7 +155,11 @@ export class SupabaseHouseholdGateway implements HouseholdGateway {
     return subscribePostgresChanges(
       this.client,
       `household-members:${householdId}`,
-      [{ event: '*', table: 'household_members', filter: `household_id=eq.${householdId}`, onChange: () => listener() }],
+      [
+        { event: '*', table: 'household_members', filter: `household_id=eq.${householdId}`, onChange: () => listener() },
+        // DELETE（抜けた・外された）はフィルタできず、フィルタ付きの登録には届かない。どの世帯の削除でも読み直してもらう（Q17）
+        { event: 'DELETE', table: 'household_members', onChange: () => listener() },
+      ],
       (status) => {
         if (status === 'disconnected') disconnected = true;
         else if (disconnected) {
