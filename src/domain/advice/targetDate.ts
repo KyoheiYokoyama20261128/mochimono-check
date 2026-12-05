@@ -18,6 +18,14 @@ export function adviceTargetDate(now: Date, switchHour: number): AdviceTarget {
   return now.getHours() < switchHour ? { date: today, dayLabel: 'today' } : { date: today.plusDays(1), dayLabel: 'tomorrow' };
 }
 
+/**
+ * その日が対象日になる時刻（adviceTargetDate の逆。design.md 5.10・Q21）。前の日の switchHour 時から対象日になる。
+ * switchHour が 24 以上（いつも今日が対象日）なら、その日の 0 時。今回だけの持ち物がチェック画面に出はじめる時刻の表示に使う
+ */
+export function targetDateStartsAt(date: LocalDate, switchHour: number): { date: LocalDate; hour: number } {
+  return switchHour >= 24 ? { date, hour: 0 } : { date: date.plusDays(-1), hour: Math.max(0, switchHour) };
+}
+
 /** どの日をお休みの日とみなすか（リストごと。AdviceSettings.dayOffRuleFor） */
 export interface DayOffRule {
   /** 土日・祝日（「土日祝日はお休み」。リストごと。オフならどの日もお休みにしない） */
