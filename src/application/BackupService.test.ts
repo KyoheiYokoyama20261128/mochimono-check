@@ -44,7 +44,7 @@ describe('BackupService', () => {
   it('書き出しは保存形式（schemaVersion・exportedAt 付き）の JSON', async () => {
     const { json } = await backup.exportAll();
     const parsed = JSON.parse(json);
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     expect(parsed.exportedAt).toBe('2026-11-28T12:06:00.000Z');
     expect(parsed.checklists.map((c: { name: string }) => c.name)).toEqual(['保育園', '旅行']);
   });
@@ -55,6 +55,15 @@ describe('BackupService', () => {
     await repo.replaceAll([]);
     expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 2 });
     expect(await snapshots()).toEqual(before);
+  });
+
+  it('並べ替えた順も書き出して、読み込むとその順に戻る（5.11）', async () => {
+    const travel = (await repo.findAll()).find((c) => c.name === '旅行')!;
+    await checklists.moveChecklist(travel.id, 0);
+    const { json } = await backup.exportAll();
+    await repo.replaceAll([]);
+    await backup.importReplacingAll(json);
+    expect((await repo.findAll()).map((c) => c.name)).toEqual(['旅行', '保育園']);
   });
 
   it('読み込みは全置き換え（今のデータは消える）', async () => {

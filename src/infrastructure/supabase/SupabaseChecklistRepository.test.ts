@@ -106,7 +106,27 @@ describe('SupabaseChecklistRepository', () => {
       expect((await repo.findById('c1'))?.items.map((i) => i.id)).toEqual(['c1-i1']);
     });
 
-    it('findAll は作成日時順。読めない行は読み飛ばして警告する', async () => {
+    it('並び順を保存して読み込め、findAll は並び順の順。sort_order を送らない古いアプリの保存でも消えない（5.11）', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample('c1', 0));
+      await repo.save(sample('c2', 10).withSortOrder(2000, at(11)));
+      await repo.save((await repo.findById('c1'))!.withSortOrder(3000, at(20)));
+      expect(api.savedPayloads.at(-1)).toMatchObject({ mode: 'update', checklist: { id: 'c1', sort_order: 3000 } });
+      expect((await setup({}, api).repo.findAll()).map((c) => [c.id, c.sortOrder])).toEqual([
+        ['c2', 2000],
+        ['c1', 3000],
+      ]);
+      // 古いアプリ: sort_order キーの無いリストの行を送る。既存のリストは保存済みの値、新しいリストは世帯の末尾
+      const payload = api.savedPayloads.at(-1)!;
+      const oldList: Record<string, unknown> = { ...payload.checklist, name: '保育園' };
+      delete oldList.sort_order;
+      await api.saveChecklist({ ...payload, checklist: oldList as never });
+      expect(api.checklists.get('c1')).toMatchObject({ name: '保育園', sort_order: 3000 });
+      await api.saveChecklist({ ...payload, mode: 'upsert', checklist: { ...oldList, id: 'c3' } as never, upsertItems: [] });
+      expect(api.checklists.get('c3')?.sort_order).toBe(4000);
+    });
+
+    it('findAll は（並び順が同じなら）作成日時順。読めない行は読み飛ばして警告する', async () => {
       const { api, repo } = setup();
       api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c2', 10), 'h1'));
       api.seed(SupabaseRowMapper.toChecklistWithItemsRow(sample('c1', 0), 'h1'));

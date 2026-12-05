@@ -1082,3 +1082,53 @@ describe('restore / toSnapshot', () => {
     expect(() => Checklist.restore({ ...base, items: [base.items[0]!, base.items[0]!] })).toThrow(ValidationError);
   });
 });
+
+describe('一覧の並び順 sortOrder（5.11）', () => {
+  it('作成時の既定は 1000、指定した値を持つ。有限でない値は ValidationError', () => {
+    expect(empty().sortOrder).toBe(1000);
+    expect(Checklist.create({ id: 'c1', name: '保育園', now: at(0), sortOrder: 3500 }).sortOrder).toBe(3500);
+    expect(Checklist.create({ id: 'c1', name: '保育園', now: at(0), sortOrder: -500.5 }).sortOrder).toBe(-500.5);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => Checklist.create({ id: 'c1', name: '保育園', now: at(0), sortOrder: bad })).toThrow(
+        expect.objectContaining({ field: 'sortOrder' }),
+      );
+    }
+  });
+
+  it('スナップショットで往復し、不正な値の復元は ValidationError', () => {
+    const c = withItems().withSortOrder(2500, at(9));
+    const snapshot = c.toSnapshot();
+    expect(snapshot.sortOrder).toBe(2500);
+    expect(Checklist.restore(snapshot).sortOrder).toBe(2500);
+    expect(() => Checklist.restore({ ...snapshot, sortOrder: Number.NaN })).toThrow(ValidationError);
+    expect(() => Checklist.restore({ ...snapshot, sortOrder: '1000' as unknown as number })).toThrow(ValidationError);
+  });
+
+  it('withSortOrder: 変えたら updatedAt が進み、同じ値なら自身。持ち物とチェックはそのまま', () => {
+    const c = withItems().toggleItem('a', at(5), null);
+    const moved = c.withSortOrder(500, at(30));
+    expect(moved.sortOrder).toBe(500);
+    expect(moved.updatedAt).toEqual(at(30));
+    expect(moved.createdAt).toEqual(c.createdAt);
+    expect(ids(moved)).toEqual(ids(c));
+    expect(moved.isItemChecked('a')).toBe(true);
+    expect(c.withSortOrder(1000, at(30))).toBe(c);
+    expect(() => c.withSortOrder(Number.NaN, at(30))).toThrow(ValidationError);
+  });
+
+  it('ほかの変更では並び順を保つ', () => {
+    const c = withItems().withSortOrder(7000, at(9));
+    expect(c.rename('園', at(10)).sortOrder).toBe(7000);
+    expect(c.toggleItem('a', at(10), null).sortOrder).toBe(7000);
+    expect(c.reset(at(11)).sortOrder).toBe(7000);
+    expect(c.moveItem('c', 0, at(12)).sortOrder).toBe(7000);
+  });
+
+  it('duplicate: 指定した並び順で作る。省略時は元と同じ値', () => {
+    let n = 0;
+    const newItemId = () => `n${++n}`;
+    const source = withItems().withSortOrder(2000, at(9));
+    expect(source.duplicate({ newId: 'c2', newName: 'コピー', newItemId, sortOrder: 9000 }, at(20)).sortOrder).toBe(9000);
+    expect(source.duplicate({ newId: 'c3', newName: 'コピー', newItemId }, at(20)).sortOrder).toBe(2000);
+  });
+});

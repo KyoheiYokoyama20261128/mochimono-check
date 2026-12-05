@@ -5,6 +5,7 @@ import {
   type ChecklistRepository,
   type SkippedDataReport,
 } from '../../domain/checklist/ChecklistRepository';
+import { compareChecklists } from '../../domain/checklist/checklistOrder';
 import type { Clock } from '../../domain/shared/Clock';
 import { ChecklistMapper } from '../serialization/ChecklistMapper';
 import { NewerSchemaVersionError } from '../serialization/errors';
@@ -34,10 +35,6 @@ export interface LocalStorageRepositoryOptions {
   /** 退避キーのタイムスタンプ用 */
   clock?: Clock;
   logger?: Pick<Console, 'warn'>;
-}
-
-function byCreatedAt(a: Checklist, b: Checklist): number {
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /**
@@ -158,7 +155,7 @@ export class LocalStorageChecklistRepository implements ChecklistRepository {
       }
     });
     if (errors.length > 0) this.handleCorruption(raw, lists, errors);
-    return lists.sort(byCreatedAt);
+    return lists.sort(compareChecklists);
   }
 
   /** 生データを退避し、退避できたら本体を読めたリストだけで書き直す */

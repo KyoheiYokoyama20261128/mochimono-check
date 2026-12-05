@@ -38,11 +38,14 @@ describe('ChecklistService', () => {
     expect(await service.listAll()).toEqual([]);
   });
 
-  it('listAll は作成日時の昇順', async () => {
+  it('listAll は一覧の並び（新しいリストは末尾。5.11）', async () => {
     await service.createChecklist('保育園');
     clock.advanceMinutes(1);
     await service.createChecklist('旅行');
-    expect((await service.listAll()).map((c) => c.name)).toEqual(['保育園', '旅行']);
+    expect((await service.listAll()).map((c) => [c.name, c.sortOrder])).toEqual([
+      ['保育園', 1000],
+      ['旅行', 2000],
+    ]);
   });
 
   it('一連の操作: 追加 → チェック → 準備OK → リセット', async () => {
@@ -354,5 +357,52 @@ describe('ChecklistService: 誰がチェック／リセットしたか（9.8）'
     const c = await service.toggleItem(id, itemId);
     expect(c.isItemChecked(itemId)).toBe(false);
     expect(c.getItem(itemId).checkedBy).toBeNull();
+  });
+});
+
+describe('ChecklistService: リストの並べ替え（5.11）', () => {
+  async function setup() {
+    const repo = new InMemoryChecklistRepository();
+    const clock = new FixedClock(T0);
+    const service = new ChecklistService(repo, clock, new SequentialIdGenerator());
+    for (const name of ['保育園', '旅行', 'スイミング']) {
+      await service.createChecklist(name);
+      clock.advanceMinutes(1);
+    }
+    return { repo, clock, service };
+  }
+  const names = async (service: ChecklistService) => (await service.listAll()).map((c) => c.name);
+
+  it('moveChecklist で並びが変わり、変わったリストだけ保存する', async () => {
+    const { repo, service } = await setup();
+    const saved: string[] = [];
+    repo.subscribe((e) => {
+      if (e.type === 'saved') saved.push(e.id);
+    });
+    const swimming = (await service.listAll())[2]!;
+    await service.moveChecklist(swimming.id, 0);
+    expect(await names(service)).toEqual(['スイミング', '保育園', '旅行']);
+    expect(saved).toEqual([swimming.id]);
+    expect((await service.get(swimming.id))!.sortOrder).toBe(0);
+    expect((await service.get(swimming.id))!.updatedAt).toEqual(new Date(T0.getTime() + 3 * 60_000));
+  });
+
+  it('同じ位置なら何も保存しない。見つからない ID は ChecklistNotFoundError', async () => {
+    const { repo, service } = await setup();
+    const save = vi.spyOn(repo, 'save');
+    const first = (await service.listAll())[0]!;
+    await service.moveChecklist(first.id, 0);
+    expect(save).not.toHaveBeenCalled();
+    await expect(service.moveChecklist('none', 0)).rejects.toBeInstanceOf(ChecklistNotFoundError);
+  });
+
+  it('並べ替えたあとに作成・複製したリストは末尾に入る', async () => {
+    const { service } = await setup();
+    const [nursery, trip] = await service.listAll();
+    await service.moveChecklist(trip!.id, 99); // 保育園, スイミング, 旅行（旅行 = 4000）
+    await service.createChecklist('お泊まり');
+    await service.duplicateChecklist(nursery!.id, '保育園のコピー');
+    expect(await names(service)).toEqual(['保育園', 'スイミング', '旅行', 'お泊まり', '保育園のコピー']);
+    expect((await service.listAll()).map((c) => c.sortOrder)).toEqual([1000, 3000, 4000, 5000, 6000]);
   });
 });

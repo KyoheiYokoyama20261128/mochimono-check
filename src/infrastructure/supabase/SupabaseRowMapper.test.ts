@@ -29,6 +29,7 @@ function serverRow(): ChecklistWithItemsRow {
     name: '保育園',
     last_reset_at: '2026-11-28T06:50:00.123+00:00',
     last_reset_by: 'm2',
+    sort_order: 2500,
     created_at: '2026-11-28T06:00:00+00:00',
     updated_at: '2026-11-28T06:50:00.123+00:00',
     items: [
@@ -87,6 +88,17 @@ describe('SupabaseRowMapper', () => {
     expect(c.items.map((i) => i.icon)).toEqual(['long-sleeve', null]);
     expect(c.items.map((i) => i.weekdays)).toEqual([null, [5]]);
     expect(c.items.map((i) => i.onlyOn?.toString() ?? null)).toEqual(['2026-12-10', null]);
+    expect(c.sortOrder).toBe(2500);
+  });
+
+  it('リストの sort_order を書いて往復できる。行に sort_order のキーが無ければ 0 として読む（5.11）', () => {
+    const c = sample().withSortOrder(-1500.5, at(7));
+    const row = SupabaseRowMapper.toChecklistWithItemsRow(c, 'h1');
+    expect(row.sort_order).toBe(-1500.5);
+    expect(SupabaseRowMapper.fromRow(JSON.parse(JSON.stringify(row))).toSnapshot()).toEqual(c.toSnapshot());
+    const { sort_order: _omit, ...withoutSortOrder } = serverRow();
+    void _omit;
+    expect(SupabaseRowMapper.fromRow(withoutSortOrder).sortOrder).toBe(0);
   });
 
   it('only_on を書いて往復できる。行に only_on のキーが無ければ null として読む（5.10）', () => {
@@ -140,6 +152,7 @@ describe('SupabaseRowMapper', () => {
       name: '保育園',
       last_reset_at: at(4).toISOString(),
       last_reset_by: 'm2',
+      sort_order: 1000,
       created_at: at(0).toISOString(),
       updated_at: at(4).toISOString(),
     });
@@ -161,6 +174,8 @@ describe('SupabaseRowMapper', () => {
       void _omit;
       return rest;
     }],
+    ['sort_order が数でない', () => ({ ...serverRow(), sort_order: '1000' })],
+    ['sort_order が null', () => ({ ...serverRow(), sort_order: null })],
     ['checked_by が文字列でない', () => {
       const row = serverRow();
       return { ...row, items: [{ ...row.items[0]!, checked_by: 1 }] };

@@ -4,7 +4,7 @@ import type { Checklist } from '../../domain/checklist/Checklist';
 import { NewerDataVersionError, type SkippedDataReport } from '../../domain/checklist/ChecklistRepository';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { CreateChecklistSheet } from '../components/CreateChecklistSheet';
-import { CheckCircleIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../components/icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../components/icons';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
@@ -38,6 +38,26 @@ export function ListIndexPage() {
   const [skipped, setSkipped] = useState<SkippedDataReport | null>(null);
   const loaded = state.status === 'ready';
 
+  // 並べ替えモード（design.md 5.11）。リストが2つ以上のときだけ。1つ以下になったら（相手が消したなど）抜ける
+  const [reordering, setReordering] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const canReorder = state.status === 'ready' && state.data.length >= 2;
+  if (reordering && state.status === 'ready' && !canReorder) {
+    setReordering(false);
+    setMoveError(null);
+  }
+  const toggleReordering = () => {
+    setReordering((r) => !r);
+    setMoveError(null);
+  };
+  const move = (id: string, toIndex: number) => {
+    // 押すたびに保存する。失敗したら上にエラーを出す（並びは通知で元に戻る）
+    checklistService.moveChecklist(id, toIndex).then(
+      () => setMoveError(null),
+      (e: unknown) => setMoveError(errorMessage(e)),
+    );
+  };
+
   // 読み込みで壊れたデータを読み飛ばしていたら一度だけ知らせる（design.md 5.2）
   useEffect(() => {
     if (!loaded) return;
@@ -57,6 +77,13 @@ export function ListIndexPage() {
     <div className="page page--with-bar">
       <PageHeader
         title="持ち物チェック"
+        leading={
+          canReorder && (
+            <button type="button" className="header-button" onClick={toggleReordering} aria-pressed={reordering}>
+              {reordering ? '完了' : '並べ替え'}
+            </button>
+          )
+        }
         action={
           <Link to="/settings" state={FORWARD} className="header-button header-button--icon" aria-label="アプリの設定">
             <GearIcon />
@@ -72,6 +99,11 @@ export function ListIndexPage() {
         {skipped && (
           <p className="notice notice--warning" role="status">
             {skipped.backedUp ? '読み込めないデータがありました（バックアップ済み）' : '読み込めないデータがありました'}
+          </p>
+        )}
+        {moveError && (
+          <p className="form-error form-error--block" role="alert">
+            {moveError}
           </p>
         )}
         {state.status === 'loading' && <div aria-busy="true" />}
@@ -93,9 +125,21 @@ export function ListIndexPage() {
             </div>
           ) : (
             <ul className="card-list" aria-label="リスト">
-              {state.data.map((checklist) => (
+              {state.data.map((checklist, index) => (
                 <li key={checklist.id}>
-                  <ChecklistCard checklist={checklist} now={now} names={names} />
+                  <ChecklistCard
+                    checklist={checklist}
+                    now={now}
+                    names={names}
+                    reorder={
+                      reordering
+                        ? {
+                            onUp: index === 0 ? null : () => move(checklist.id, index - 1),
+                            onDown: index === state.data.length - 1 ? null : () => move(checklist.id, index + 1),
+                          }
+                        : null
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -103,10 +147,16 @@ export function ListIndexPage() {
       </main>
 
       <BottomActionBar>
-        <button type="button" className="button button--primary" onClick={() => setCreating(true)}>
-          <PlusIcon />
-          リストを作成
-        </button>
+        {reordering ? (
+          <button type="button" className="button button--primary" onClick={toggleReordering}>
+            完了
+          </button>
+        ) : (
+          <button type="button" className="button button--primary" onClick={() => setCreating(true)}>
+            <PlusIcon />
+            リストを作成
+          </button>
+        )}
       </BottomActionBar>
 
       <CreateChecklistSheet open={creating} onClose={() => setCreating(false)} onCreated={created} />
@@ -114,15 +164,24 @@ export function ListIndexPage() {
   );
 }
 
+/** 並べ替えモードのカードの↑↓（先頭の↑・末尾の↓は null で押せない） */
+interface CardReorder {
+  onUp: (() => void) | null;
+  onDown: (() => void) | null;
+}
+
 function ChecklistCard({
   checklist,
   now,
   names,
+  reorder,
 }: {
   checklist: Checklist;
   now: Date;
   /** 共有モードだけ。ローカルモードは null（名前を出さない） */
   names: ReadonlyMap<string, string> | null;
+  /** 並べ替えモードなら↑↓。カードはリンクにしない（design.md 5.11） */
+  reorder: CardReorder | null;
 }) {
   const total = checklist.items.length;
   // 対象日（12時前は今日、12時以降は明日）に使う持ち物で数える（design.md 5.9）
@@ -138,31 +197,60 @@ function ChecklistCard({
   );
   const progress =
     total === 0 ? '持ち物なし' : neededCount === 0 ? noItemsOnDayText(target.dayLabel) : `${checkedCount} / ${neededCount}`;
-  return (
-    <Link to={`/lists/${checklist.id}`} state={FORWARD} className={`list-card ${ready ? 'list-card--ready' : ''}`}>
-      <div className="list-card__main">
-        <div className="list-card__top">
-          <span className="list-card__name">{checklist.name}</span>
-          {ready && (
-            <span className="badge">
-              <CheckCircleIcon width={16} height={16} />
-              準備OK
-            </span>
-          )}
-        </div>
-        <div className="list-card__meta">
-          <span className="list-card__progress">{progress}</span>
-          {total > 0 && (
-            <LastCheckedLabel
-              at={lastChecked?.at ?? null}
-              now={now}
-              memberName={memberNameOf(names, lastChecked?.by ?? null)}
-              compact
-            />
-          )}
-        </div>
-        {remaining !== null && <p className="list-card__remaining">{remaining}</p>}
+  const main = (
+    <div className="list-card__main">
+      <div className="list-card__top">
+        <span className="list-card__name">{checklist.name}</span>
+        {ready && (
+          <span className="badge">
+            <CheckCircleIcon width={16} height={16} />
+            準備OK
+          </span>
+        )}
       </div>
+      <div className="list-card__meta">
+        <span className="list-card__progress">{progress}</span>
+        {total > 0 && (
+          <LastCheckedLabel
+            at={lastChecked?.at ?? null}
+            now={now}
+            memberName={memberNameOf(names, lastChecked?.by ?? null)}
+            compact
+          />
+        )}
+      </div>
+      {remaining !== null && <p className="list-card__remaining">{remaining}</p>}
+    </div>
+  );
+  const className = `list-card ${ready ? 'list-card--ready' : ''}`;
+  if (reorder !== null) {
+    return (
+      <div className={`${className} list-card--reordering`}>
+        {main}
+        <button
+          type="button"
+          className="icon-button"
+          onClick={reorder.onUp ?? undefined}
+          disabled={reorder.onUp === null}
+          aria-label={`「${checklist.name}」を上へ`}
+        >
+          <ArrowUpIcon />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={reorder.onDown ?? undefined}
+          disabled={reorder.onDown === null}
+          aria-label={`「${checklist.name}」を下へ`}
+        >
+          <ArrowDownIcon />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <Link to={`/lists/${checklist.id}`} state={FORWARD} className={className}>
+      {main}
       <ChevronRightIcon className="list-card__chevron" />
     </Link>
   );

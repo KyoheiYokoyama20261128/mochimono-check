@@ -137,6 +137,21 @@ describe('diffChecklist', () => {
     expect(p?.upsertItems.length).toBeLessThan(3);
   });
 
+  it('リストの並び順の変更は update・持ち物0行（5.11）', () => {
+    const b = base();
+    const p = diffChecklist(b, b.withSortOrder(500, at(10)), 'h1');
+    expect(p?.mode).toBe('update');
+    expect(p?.checklist).toMatchObject({ id: 'c1', sort_order: 500, updated_at: at(10).toISOString() });
+    expect(p?.upsertItems).toEqual([]);
+    expect(p?.deleteItemIds).toEqual([]);
+  });
+
+  it('updatedAt が同じでも sort_order が違えば送る', () => {
+    const b = base();
+    const next = Checklist.restore({ ...b.toSnapshot(), sortOrder: 1500 });
+    expect(diffChecklist(b, next, 'h1')?.mode).toBe('update');
+  });
+
   it('変更がなければ null', () => {
     const b = base();
     expect(diffChecklist(b, Checklist.restore(b.toSnapshot()), 'h1')).toBeNull();

@@ -18,6 +18,7 @@ export class SupabaseChecklistRemoteApi implements ChecklistRemoteApi {
         .from('checklists')
         .select(CHECKLIST_WITH_ITEMS_SELECT)
         .eq('household_id', householdId)
+        .order('sort_order')
         .order('created_at')
         .order('id'),
     );

@@ -26,6 +26,7 @@
 - 更新: 2026-12-05 起動を軽くするため、設定・登録情報の画面を開いたときに読み込むようにした（4.4）。`public/` の PNG を減色して容量を約半分にした（4.5）。共有モードでオフラインのとき、固定した「準備OK」バナーがオフライン表示の下に隠れていたのを、オフライン表示の下に出すよう修正（`design-advice.md` 5.2）
 - 更新: 2026-12-05 確認事項 Q20 の回答を反映し、今回だけの持ち物を追加（5.10）。持ち物の「使う日」を「毎日」「曜日」「日付」から選ぶ。日付の持ち物はチェック画面ではその日（対象日）だけ表示し、日付が過ぎたら表示せず、次のリセットで削除する。アドバイスのシートの「明日の情報」から「持ち物に追加」で、内容と日付を入れた追加シートを開く。`Item.onlyOn`、`Checklist.itemsShownOn(day)` / `currentItems(day)` / `expiredItems(day)`、`reset` に対象日（終わった持ち物の削除）、保存形式 v5、`items.only_on` 列とマイグレーション `20261209001600_item_only_on.sql`（2.2・4.1・5.2・5.8・5.10・6.1・8.2、`docs/design-advice.md` 5.2）
 - 更新: 2026-12-06 確認事項 Q21 の回答を反映（5.10）。今回だけの持ち物がチェック画面に出るのは「前の日の12時から当日の12時前まで」であることを、追加シートの日付の説明と、追加したのにまだ出ないときのチェック画面の知らせで伝える（お休み明けのアドバイスから足したときにすぐ出ないため）。資料の中身（S10）の日付のある項目からも、前もって「持ち物に追加」できるようにする（リストが2つ以上なら追加するリストを選ぶ）。`targetDateStartsAt`（`domain/advice/targetDate.ts`）
+- 更新: 2026-12-06 確認事項 Q22 の回答を反映し、一覧（S1）のリストの並べ替えを追加（5.11）。並び順は夫婦で共有する（`Checklist.sortOrder`、保存形式 v6、`checklists.sort_order` 列とマイグレーション `20261210001700_checklist_sort_order.sql`）。一覧の左上の「並べ替え」で並べ替えモードにし、カードの↑↓で動かす。新しいリストは末尾。あわせて、持ち物の編集（S3）で長い名前を2行までで省略する（4.1）
 - 更新: 2026-11-29 持ち物ごとのアイコン（イラスト）を追加。字が読めない子どもでも分かるよう、チェック画面（S2）のチェック印の右にイラストを出す。アイコンは持ち物の編集シート（D2）のアイコン選択から選ぶ。`Item.icon`（ID の文字列か `null`）、保存形式 v3、`items.icon` 列とマイグレーション `20261129000700_item_icons.sql`（`icon` キーを送らない古いアプリの保存では保存済みのアイコンを残す）、アイコンの一覧 `src/ui/item-icons/catalog.json`（5.7・1章・2.2・2.3・4.1・4.4・9.3・9.4・9.7・9.9・8.1）
 - 更新: 2026-12-01 追加機能（園の資料の登録・明日のアドバイス・電車パレード）の設計を別の設計書 `docs/design-advice.md` に作成（本書の内容は変更なし）
 - 更新: 2026-12-01 追加機能の Q-A1 回答により、共有モードで登録情報・アドバイスの設定・アドバイスを Supabase に保存する。テーブル・RLS・RPC は `docs/design-advice.md` 2.6（マイグレーション `20261201000800_advice.sql` / `20261201000900_info_sources.sql` を追加予定）
@@ -226,14 +227,16 @@ mochimono-check/
 | `name` | `string` | リスト名（1〜30文字、前後空白除去） |
 | `items` | `readonly Item[]` | 並び順どおりの配列 |
 | `lastResetAt` | `Date \| null` | 最後にリセットした時刻 |
+| `sortOrder` | `number` | 一覧（S1）での並び順（昇順。有限の数。5.11） |
 | `createdAt` | `Date` | 作成日時 |
 | `updatedAt` | `Date` | リスト自体（名前・リセット・並び順・持ち物の追加/削除）の更新日時 |
 
 | メソッド | 説明 |
 |---|---|
-| `static create(params: { id, name, now }): Checklist` | 新規作成。名前をバリデーション |
+| `static create(params: { id, name, now, sortOrder? }): Checklist` | 新規作成。名前をバリデーション。`sortOrder` は一覧での並び順（省略時 1000。`ChecklistService` は末尾の値を渡す。5.11） |
 | `static restore(snapshot): Checklist` | 保存データからの復元（バリデーションのみ、時刻は更新しない） |
 | `rename(name, now): Checklist` | 名前変更 |
+| `withSortOrder(sortOrder, now): Checklist` | 一覧での並び順を変える（同じ値なら自身。5.11） |
 | `addItem(params: { id, name, quantity, icon?, weekdays?, onlyOn? }, now): Checklist` | 末尾に持ち物を追加（`icon` は省略時 `null`、5.7。`weekdays` は省略時 `null`＝毎日、5.9。`onlyOn` は省略時 `null`、5.10） |
 | `updateItem(itemId, changes: { name?, quantity?, icon?, weekdays?, onlyOn? }, now): Checklist` | 持ち物の名前・数量・アイコン・使う日を変更（`icon: null` でアイコンなしに、`weekdays: null` / `onlyOn: null` でその指定なしに）。`weekdays` か `onlyOn` の片方だけを指定したときは、もう片方は今の値のまま（両方が `null` 以外になると `ValidationError`。画面は両方を送る。5.10） |
 | `removeItem(itemId, now): Checklist` | 持ち物を削除 |
@@ -253,7 +256,7 @@ mochimono-check/
 | `hasItemNamed(name, exceptItemId?): boolean` | 同じ名前の持ち物があるか。表記ゆれを吸収して比べる（`normalizeForMatching`：全角・半角、カタカナ・ひらがな、空白、英字の大小を区別しない）。`exceptItemId` の持ち物は比べない（編集中の自分）。空の名前は `false`。持ち物の追加・編集で知らせるだけで、追加は止めない（4.1 D2） |
 | `lastCheckedAt(): Date \| null` | 最終チェック日時。チェック済みの持ち物の `checkedAt` の最大値。1件もなければ `null` |
 | `reset(now, by?, day?): Checklist` | 全チェックを外す（`lastResetAt = max(now, 全持ち物の checkedAt)`、6.1）。対象日 `day` を渡すと、終わった今回だけの持ち物（`expiredItems(day)`）も削除する（5.10。`ChecklistService` は常に渡す） |
-| `duplicate(params: { newId, newName, newItemId }, now): Checklist` | 複製（5.5）。持ち物の名前・数量・アイコン・使う日（曜日・日付）・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
+| `duplicate(params: { newId, newName, newItemId, sortOrder? }, now): Checklist` | 複製（5.5）。`sortOrder` は複製したリストの一覧での並び順（5.11）。持ち物の名前・数量・アイコン・使う日（曜日・日付）・並び順をコピーし、ID は全部新しく、チェックはすべて外れた新しいリスト |
 | `toSnapshot(): ChecklistSnapshot` | 永続化用のプレーンオブジェクトを返す |
 
 存在しない `itemId` を指定したときは `ItemNotFoundError`（`DomainError` のサブクラス）を投げる。
@@ -440,9 +443,9 @@ export class NewerDataVersionError extends Error {}
 
 | # | 画面 | URL（ハッシュ） | 主な内容 |
 |---|---|---|---|
-| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。進捗・準備OK・残りは対象日（5.9）に使う持ち物で数える（対象日に使う持ち物が無ければ「今日は持ち物なし」「明日は持ち物なし」）。1つ以上チェックしていて残りが3個以下なら、残りの持ち物の名前をカードに出す（「あと：帽子、水筒」。開かずに分かるように）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定） |
+| S1 | リスト一覧 | `#/` | リストのカード一覧（名前、進捗「3/7」、準備OKバッジ、最終チェック日時）。進捗・準備OK・残りは対象日（5.9）に使う持ち物で数える（対象日に使う持ち物が無ければ「今日は持ち物なし」「明日は持ち物なし」）。1つ以上チェックしていて残りが3個以下なら、残りの持ち物の名前をカードに出す（「あと：帽子、水筒」。開かずに分かるように）。画面下部に「＋ リストを作成」。右上に「⚙」（アプリ設定）。リストが2つ以上なら左上に「並べ替え」（並べ替えモード。カードの↑↓で並び順を変える。5.11） |
 | S2 | チェック画面 | `#/lists/:id` | 上部に進捗と**最終チェック日時**。持ち物の行（行全体がタップ領域。チェック印の右に持ち物のアイコン、5.7）。曜日付きの持ち物（5.9）・今回だけの持ち物（5.10）があるリストは進捗の上に対象日「明日 12/8(火) の持ち物」を出し、曜日付きの持ち物の行に曜日の印、対象日に使わない行は薄く表示して進捗・準備OKの数から外す。今回だけの持ち物は日付が対象日のときだけ「今回だけ」の印を付けて出し、ほかの日は出さない（アドバイスのシートから足した持ち物がまだ出ないときは、上に「いつから出るか」の知らせ。5.10）。対象日に使う持ち物が全部済むと「準備OK」バナー（準備OKのあいだは画面上部に固定し、下までスクロールしても見える。アドバイスを開き直すボタンも一緒に固定される。design-advice.md 5.2）。下部に「リセット」「編集」 |
-| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量/アイコン/使う日の編集（行に小さなアイコンと曜日の印・日付の印「12/10(木)」。日付が過ぎた今回だけの持ち物は薄くして「12/10(木)・終了」。5.10）（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
+| S3 | 持ち物編集 | `#/lists/:id/edit` | 持ち物の追加・名前/数量/アイコン/使う日の編集（行に小さなアイコンと曜日の印・日付の印「12/10(木)」。日付が過ぎた今回だけの持ち物は薄くして「12/10(木)・終了」。5.10。長い名前は2行までで省略し、印は省略しない。全体は D2 で見る。資料から足した持ち物は名前が長くなりやすいため）（行の名前部分をタップ）・並べ替え（↑↓）・削除（行の右端のゴミ箱→確認ダイアログ）。下部に「完了」「＋ 持ち物を追加」 |
 | S4 | リスト設定 | `#/lists/:id/settings` | リスト名変更、リストを文章で送る（5.8）、リストの複製（5.5）、リストの削除 |
 | S5 | アプリ設定 | `#/settings` | 効果音の ON/OFF（4.6）、バックアップを書き出す／バックアップから復元する |
 | D1 | リスト作成シート | （S1上のシート） | 名前を入力 |
@@ -637,13 +640,13 @@ export interface ItemDtoV1 {
 }
 ```
 
-- 上は第1段階（v1）の形。現在は v5: v2 でリストに `lastResetBy`、持ち物に `checkedBy`（9.7）、v3 で持ち物に `icon`（5.7）、v4 で持ち物に `weekdays`（5.9）、v5 で持ち物に `onlyOn`（5.10）を足した。
+- 上は第1段階（v1）の形。現在は v6: v2 でリストに `lastResetBy`、持ち物に `checkedBy`（9.7）、v3 で持ち物に `icon`（5.7）、v4 で持ち物に `weekdays`（5.9）、v5 で持ち物に `onlyOn`（5.10）、v6 でリストに `sortOrder`（5.11）を足した。
 - localStorage 読み込み時に形式チェックを行い、壊れたデータは読み飛ばして `console.warn`（アプリ全体を落とさない）。壊れた生データは `mochimono-check:corrupted:<timestamp>` に退避し、退避できたら本体を読めたリストだけで書き直す（退避できなければ本体は書き換えない）。
   - 読み飛ばしたことは利用者にも知らせる。リポジトリが `takeSkippedDataReport()` で1回だけ報告し、リスト一覧（S1）に「読み込めないデータがありました（バックアップ済み）」と表示する（退避できなかったときは「（バックアップ済み）」を付けない）。報告は1回の起動につき1回まで。
 - **`schemaVersion` がアプリの対応より新しい**（新しいバージョンのアプリで保存した後、古いキャッシュのアプリが起動した等）ときは、壊れたデータとは扱わない。退避も書き直しもせず、読み込み・保存・削除・全置き換えをすべて `NewerDataVersionError` で拒否する（古いアプリで新しいデータを上書きしないため）。画面には「新しいバージョンのデータです。アプリを再読み込みしてください」と「再読み込み」ボタンを出す。
   - `schemaVersion` が整数でない・1未満などは従来どおり壊れたデータとして扱う。
 - バックアップ読み込み時は**1件でも不正なら全体を拒否**し、何も変更しない（中途半端な復元を避ける）。
-- `sortOrder` は 1000 刻みで採番し、移動時は前後の中間値を入れる。間隔が詰まったら（差が 1 未満）リスト内で振り直す。
+- `sortOrder` は 1000 刻みで採番し、移動時は前後の中間値を入れる。間隔が詰まったら（差が 1 未満）リスト内で振り直す。リストの並び順（5.11）も同じ考え方で、間隔が詰まったら全リストを振り直す。
 
 ### 5.3 Supabase（第2段階）
 
@@ -657,6 +660,7 @@ household_invites  (code text pk, household_id fk, created_by → household_memb
                     expires_at, used_at null, used_by null)
 checklists         (id uuid pk, household_id fk, name text,
                     last_reset_at timestamptz null, last_reset_by → household_members null,
+                    sort_order float8,  -- 5.11
                     created_at, updated_at)
 items              (id uuid pk, household_id, checklist_id fk, name text, quantity int, sort_order double precision,
                     checked_at timestamptz null, checked_by → household_members null,
@@ -903,6 +907,52 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 - Supabase: 行の往復（列が無い行は `null`）、差分（日付だけの変更で1行・リセットで消した持ち物は削除）。pgTAP `supabase/tests/16_item_only_on.test.sql`: 列と CHECK、日付付きの保存、`null` への変更、`only_on` キーの無い持ち物で保存済みの日付が残る、そのとき曜日を付けると日付が消える、復元・取り込みで日付が入る、曜日と日付の両方は拒否。
 - UI: 日付の印・文面の整形、情報から作る名前（改行・空白・30文字）。
 
+### 5.11 リストの並べ替え（2026-12-06 追加、Q22）
+
+一覧（S1）のリストの並び順を利用者が変えられるようにする（「保育園」をいつも一番上に置くなど）。これまでは作った順（`createdAt` の昇順）で固定だった。
+
+#### 決めごと（Q22 回答）
+- 並び順は**夫婦で共有**する。リストに並び順（`sortOrder`）を持たせ、共有モードは Supabase に保存する。どちらかが並べ替えると、相手の一覧も同じ順になる（Realtime の通知で届く）。競合はリストごとの後勝ち（5.3）。
+- 操作は**一覧画面の並べ替えモード**:
+  - S1 の左上（戻るボタンの位置。S1 には戻るボタンが無い）に「並べ替え」。リストが2つ以上のときだけ出す。右上の⚙の左には置かない（題名「持ち物チェック」と並べると幅 375〜390pt の iPhone で入りきらないため。iPhone の「時計」アプリの「編集」と同じ置き方）。
+  - 押すと並べ替えモードになる。各カードの右に ↑↓ ボタンを出し、カードはリンクにしない（押してもリストを開かない。› も出さない）。名前・進捗などの表示はそのまま。
+  - 左上の「並べ替え」と、下部の固定バーの「＋ リストを作成」は「完了」に替わる（同じ場所で切り替わる）。「完了」で元に戻る。⚙はそのまま。
+  - ↑↓ を押すたびに保存する（持ち物の ↑↓ と同じ。「完了」でまとめて保存はしない）。↑ は先頭、↓ は末尾のカードで押せない。読み上げは「「保育園」を上へ」「「保育園」を下へ」。
+  - 保存に失敗したら一覧の上にエラーを出す（並びは通知で元に戻る）。リストが1つ以下になったら（相手が消したなど）並べ替えモードを抜ける。
+- 新しく作ったリスト・複製したリスト（5.5）・ローカルから共有に移したリスト（9.11）は**末尾**に足す。
+
+#### ドメイン
+- `Checklist.sortOrder: number`（有限の数。`validateSortOrder`）。`Checklist.create({ id, name, now, sortOrder? })`（省略時 1000）、`restore`（`ChecklistSnapshot.sortOrder`）、`toSnapshot`。
+- `Checklist.withSortOrder(sortOrder, now)`: 同じ値なら自身を返す。変えたら `updatedAt = now`（リスト自体の更新）。
+- `Checklist.duplicate(params: { newId, newName, newItemId, sortOrder? }, now)`: 複製したリストの並び順（省略時は元のリストと同じ値。`ChecklistService` は末尾の値を渡す）。
+- `domain/checklist/checklistOrder.ts`（純粋な関数）:
+  - `compareChecklists(a, b)`: `sortOrder` の昇順、同じなら `createdAt`、`id` の昇順。リポジトリの `findAll` はこの順で返す（`ChecklistRepository` の説明も「作成日時の昇順」から変える）。
+  - `nextChecklistSortOrder(lists)`: 末尾に足すときの値（最大 + 1000。リストが無ければ 1000）。
+  - `moveChecklist(lists, id, toIndex, now): Checklist[]`: 並べ替え。`lists` は今の並び（`findAll` の結果。中で `compareChecklists` で並べ直す）。`toIndex` は整数で、範囲外は先頭・末尾に丸める（整数でなければ `ValidationError`）。移したリストに前後の中間の `sortOrder`（先頭なら次 − 1000、末尾なら前 + 1000）を入れ、**変わったリストだけ**を返す（ふつうは1件）。前後の差が 1 未満なら全体を 1000 刻みで振り直し、値の変わったリストを全部返す。同じ位置なら空の配列。見つからない ID は `ChecklistNotFoundError`。持ち物の `moveItem` と同じ考え方。
+
+#### アプリケーション
+- `ChecklistService.createChecklist(name)` / `duplicateChecklist(id, name)`: `findAll` して `nextChecklistSortOrder` の値（末尾）で作る。
+- `ChecklistService.moveChecklist(id, toIndex)`: `findAll` → `moveChecklist` → 変わったリストを順に `save` する（共有モードは1件ずつ楽観的更新）。振り直しの途中で失敗すると一部だけ変わるが、同じ値になっても `createdAt` の順で並ぶだけで壊れない。
+- バックアップの復元は、保存されている並び順のまま。
+
+#### 保存形式
+- localStorage・バックアップ: **v6**。リストに `sortOrder: number`。v5 → v6 で、リストを `createdAt`（同じなら `id`）の昇順に並べて 1000, 2000, … を入れる（今の見た目の順のまま）。読み込みは有限の数か検証し、不正なら壊れたデータとして読み飛ばす（5.2）。
+- Supabase: マイグレーション `supabase/migrations/20261210001700_checklist_sort_order.sql`。
+  - `checklists.sort_order double precision not null`（有限の数の CHECK。`items.sort_order` と同じ）。既存の行は世帯ごとに `created_at, id` の順で 1000, 2000, … を入れてから `not null` にする。
+  - 書き込み RPC（`save_checklist` / `replace_all_checklists` / `import_checklists`）を `sort_order` 付きにする（中身は `20261209001600_item_only_on.sql` と同じで、リストの `sort_order` を足しただけ）。
+    - `save_checklist`: リストの JSON に `sort_order` キーがあればその値。**無ければ**（並べ替えを知らない古いアプリ。値が null のときも無いのと同じ）、新しいリストは世帯の最大 + 1000（末尾）、既存のリストは保存済みの値を残す。`items_only` では並び順を変えない。
+    - `replace_all_checklists`（復元）: `sort_order` キーがあればその値、無ければ（null も）配列の順に 1000, 2000, …。
+    - `import_checklists`（ローカル → 共有、9.11）: 世帯の今のリストの後ろに、配列の順（アプリは自分の並び順で送る）で 最大 + 1000, + 2000, … を入れる（送られた `sort_order` は使わない。世帯のリストと混ざらないように）。
+  - 古いアプリは `created_at` の順で並べるので、並べ替えた順は見えない（壊れはしない）。
+  - 新しいアプリは `sort_order` 列を select するので、**このマイグレーションはアプリを公開する前に適用する**（`docs/supabase-setup.md`）。
+  - 行の変換（`SupabaseRowMapper`）は、列が無い行（マイグレーション前の形）を `0` として読む（全部同じ値になり、作成日時の順で並ぶ）。差分（`checklistDiff`）は `sort_order` の変化をリスト行の変更（`update`）として送る。取得は `sort_order, created_at, id` の順。
+
+#### テスト
+- ドメイン: `create` / `restore` の `sortOrder`（省略時 1000・有限でない値は `ValidationError`）、`withSortOrder`（同じ値は自身・`updatedAt`）、`duplicate` の `sortOrder`、`compareChecklists`（同じ値は作成日時・ID）、`nextChecklistSortOrder`（空・最大 + 1000）、`moveChecklist`（上へ・下へ・先頭・末尾・丸め・同じ位置・見つからない ID・間隔が詰まったら振り直し）。
+- アプリケーション: 作成・複製が末尾に入る、`moveChecklist` で並びが変わり、変わったリストだけ保存される。
+- 保存形式: v5 → v6（作成日時の順に 1000 刻み）、v1 → v6、v6 の往復、`sortOrder` が不正な v6 は読み飛ばす、v7 は `NewerDataVersionError`。
+- Supabase: 行の往復（列が無い行は `0`）、差分（並び順だけの変更は `update`）。pgTAP `supabase/tests/17_checklist_sort_order.test.sql`: 列と CHECK、キーありの保存・変更、キーの無い新しいリストは世帯の末尾・既存は残る（ほかの世帯の値は数えない）、復元（キーあり・なし）、取り込みは世帯の末尾に配列の順。
+
 ---
 
 ## 6. チェック状態とリセットの判定方法
@@ -1085,6 +1135,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q19. 曜日ごとの持ち物** → **追加する**（2026-12-05）。持ち物ごとに「毎日」か「曜日（複数可）」。対象日はアドバイスと同じく12時で今日／明日を切り替え、お休みの日は飛ばさない。対象日に使わない持ち物は隠さず薄く表示し、曜日の印を付けて、進捗・準備OKの数から外す（5.9）。
 - **Q20. 今回だけの持ち物** → **追加する**（2026-12-05）。使う日に［日付］（1日だけ）を足す。日付の既定は対象日。チェック画面ではその日（対象日）だけ表示し、ほかの日は隠す（薄く出さない）。持ち物の編集では日付の印を付けて全部出す。日付が過ぎたら表示せず、次のリセットで削除する（自動では消さない）。アドバイスのシートの「明日の情報」から「持ち物に追加」で、内容と日付を入れた追加シートを開き、直してから保存する（5.10）。
 - **Q21. アドバイスから足した持ち物がすぐ出ない** → **日付は持って行く日のまま、いつ出るかを知らせる。資料の中身から前もって足せるようにする**（2026-12-06）。お休み明けのアドバイス（日曜の朝なら月曜の分）から足した持ち物は、チェック画面の対象日がその日になる日曜の12時まで出ない。追加シートの日付の説明を「前の日の12時からチェック画面に出ます」とし、追加してまだ出ないときはチェック画面に「今日 12時からこの画面に出ます」と知らせる。前の晩に知っても間に合わない物（買う物・書く物）のために、資料の中身（S10）の日付のある項目からも「持ち物に追加」できるようにする（5.10）。
+- **Q22. 一覧のリストの並べ替え** → **追加する**（2026-12-06）。並び順は夫婦で共有する（リストに並び順を持たせ、共有モードは Supabase に保存）。一覧画面の左上の「並べ替え」で並べ替えモードにし、カードの↑↓で動かす（アプリ設定には置かない。右上の⚙の左は幅が足りないので左上にした）。新しいリストは末尾（5.11）。
 
 #### 未回答
 - なし

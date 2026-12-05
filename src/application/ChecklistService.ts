@@ -4,6 +4,7 @@ import type {
   ChecklistRepository,
   SkippedDataReport,
 } from '../domain/checklist/ChecklistRepository';
+import { moveChecklist, nextChecklistSortOrder } from '../domain/checklist/checklistOrder';
 import { ChecklistNotFoundError } from '../domain/checklist/errors';
 import type { ItemIconId, ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
@@ -41,11 +42,24 @@ export class ChecklistService {
     return this.repo.findById(id);
   }
 
+  /** 新しいリストは一覧の末尾に足す（design.md 5.11） */
   createChecklist(name: string): Promise<Checklist> {
     return this.serial.run(async () => {
-      const checklist = Checklist.create({ id: this.ids.generate(), name, now: this.clock.now() });
+      const sortOrder = nextChecklistSortOrder(await this.repo.findAll());
+      const checklist = Checklist.create({ id: this.ids.generate(), name, now: this.clock.now(), sortOrder });
       await this.repo.save(checklist);
       return checklist;
+    });
+  }
+
+  /**
+   * 一覧での並べ替え（design.md 5.11）。toIndex は一覧の並びでの移動先。並び順の変わったリストだけを順に保存する
+   * （ふつうは1件。間隔が詰まって振り直したときは全部）。見つからない ID は ChecklistNotFoundError
+   */
+  moveChecklist(id: ChecklistId, toIndex: number): Promise<void> {
+    return this.serial.run(async () => {
+      const changed = moveChecklist(await this.repo.findAll(), id, toIndex, this.clock.now());
+      for (const checklist of changed) await this.repo.save(checklist);
     });
   }
 
@@ -125,8 +139,10 @@ export class ChecklistService {
     return this.serial.run(async () => {
       const source = await this.repo.findById(id);
       if (source === null) throw new ChecklistNotFoundError(id);
+      // 複製したリストは一覧の末尾に足す（design.md 5.11）
+      const sortOrder = nextChecklistSortOrder(await this.repo.findAll());
       const copy = source.duplicate(
-        { newId: this.ids.generate(), newName, newItemId: () => this.ids.generate() },
+        { newId: this.ids.generate(), newName, newItemId: () => this.ids.generate(), sortOrder },
         this.clock.now(),
       );
       await this.repo.save(copy);
