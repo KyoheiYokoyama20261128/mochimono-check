@@ -3,9 +3,10 @@ import { useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DuplicateChecklistSheet } from '../components/DuplicateChecklistSheet';
-import { CopyIcon, TrashIcon } from '../components/icons';
+import { CopyIcon, ShareIcon, TrashIcon } from '../components/icons';
 import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
+import { checklistShareText } from '../format/checklistShareText';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
@@ -14,7 +15,7 @@ import type { NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
-/** S4 リスト設定（名前の変更・リストの複製・リストの削除） */
+/** S4 リスト設定（名前の変更・リストを文章で送る・リストの複製・リストの削除） */
 export function ChecklistSettingsPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
@@ -99,6 +100,8 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
           </button>
         </form>
 
+        <ShareSection checklist={checklist} />
+
         <section className="card" aria-labelledby="duplicate-title">
           <h2 id="duplicate-title" className="card__title">
             リストの複製
@@ -139,5 +142,65 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
         onCancel={() => setConfirmingDelete(false)}
       />
     </div>
+  );
+}
+
+type ShareNotice = { kind: 'ok' | 'error'; text: string } | null;
+
+/**
+ * リストを文章で送る（design.md 5.8）。祖父母・シッターに預けるときなどに、持ち物の一覧を LINE などで送る。
+ * 共有シートが使えない端末ではコピーだけ
+ */
+function ShareSection({ checklist }: { checklist: Checklist }) {
+  const { share } = useServices();
+  const [notice, setNotice] = useState<ShareNotice>(null);
+  const canShare = share.canShare();
+  const empty = checklist.items.length === 0;
+  const text = () => checklistShareText(checklist.name, checklist.items.map((i) => i.label));
+
+  const copy = async () => {
+    setNotice(null);
+    try {
+      await share.copy(text());
+      setNotice({ kind: 'ok', text: 'コピーしました' });
+    } catch {
+      setNotice({ kind: 'error', text: 'コピーできませんでした' });
+    }
+  };
+
+  const send = async () => {
+    setNotice(null);
+    try {
+      const result = await share.share(text());
+      if (result === 'unsupported') await copy();
+    } catch {
+      setNotice({ kind: 'error', text: '送れませんでした。コピーして送ってください' });
+    }
+  };
+
+  return (
+    <section className="card" aria-labelledby="share-title">
+      <h2 id="share-title" className="card__title">
+        リストを文章で送る
+      </h2>
+      <p className="card__text">
+        {empty ? '持ち物がまだありません。' : '持ち物の一覧を LINE などで送れます。祖父母やシッターに預けるときなどに。'}
+      </p>
+      {notice && (
+        <p className={notice.kind === 'ok' ? 'notice' : 'form-error form-error--block'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
+          {notice.text}
+        </p>
+      )}
+      {canShare && (
+        <button type="button" className="button button--secondary" onClick={() => void send()} disabled={empty}>
+          <ShareIcon />
+          LINE などで送る
+        </button>
+      )}
+      <button type="button" className="button button--secondary" onClick={() => void copy()} disabled={empty}>
+        <CopyIcon />
+        コピー
+      </button>
+    </section>
   );
 }

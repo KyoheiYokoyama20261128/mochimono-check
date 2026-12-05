@@ -36,7 +36,7 @@ import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './in
 import { browserAudioEnvironment, WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
 import { SystemClock } from './infrastructure/SystemClock';
-import type { TextShareGateway } from './infrastructure/TextShareGateway';
+import { BrowserTextShareGateway, type TextShareGateway } from './infrastructure/TextShareGateway';
 import { UuidGenerator } from './infrastructure/UuidGenerator';
 
 export interface Services {
@@ -52,6 +52,8 @@ export interface Services {
   parade: ParadeMotionPreferenceStore;
   /** 空模様の表示・視差効果を減らす設定でも動かすか（端末ごと。design-advice.md 5.3a） */
   sky: SkyPreferenceStore;
+  /** 文章のコピー・共有シート（リストを文章で送る。design.md 5.8）。両モードで同じ（共有モードは SharedServices.share と同じもの） */
+  share: TextShareGateway;
   /** 明日のアドバイス（design-advice.md 1.5）。ローカルモードは localStorage、共有モードは世帯ごと */
   advice: AdviceServices;
   /** 共有モードのときだけ。UI はこの有無で共有モードの表示（誰が・世帯・ログアウトなど）を出し分ける */
@@ -100,6 +102,8 @@ export interface CreateServicesOptions {
   sound?: SoundServices;
   /** 天気の取得先（既定は Open-Meteo。テストでは偽物を渡す） */
   weather?: WeatherGateway;
+  /** 文章のコピー・共有シート（既定はブラウザの実装） */
+  share?: TextShareGateway;
 }
 
 export interface CreateAppRuntimeOptions extends CreateServicesOptions {
@@ -108,7 +112,6 @@ export interface CreateAppRuntimeOptions extends CreateServicesOptions {
   /** 以下は共有モードの差し替え用（テスト）。既定はブラウザの実装 */
   lifecycle?: ResumeEventSource;
   connection?: ConnectionStatusSource;
-  share?: TextShareGateway;
   uploadState?: LocalUploadStateStore;
 }
 
@@ -130,6 +133,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
     parade: new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage()),
     sky: new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage()),
+    share: options.share ?? createBrowserTextShareGateway(),
     advice: createLocalAdviceServices(options, clock, ids),
   };
 }
@@ -164,6 +168,11 @@ export function createSoundServices(storage: SoundPreferenceStorageLike | null):
   const preference = new LocalSoundPreferenceStore(storage);
   const player = new WebAudioSoundPlayer(preference, browserAudioEnvironment(), { readySampleUrl: READY_SAMPLE_URL });
   return { player, preference };
+}
+
+/** ブラウザの共有シート・クリップボード。navigator が無い環境（テスト）では、どちらも使えないものとして作る */
+export function createBrowserTextShareGateway(): TextShareGateway {
+  return new BrowserTextShareGateway(typeof navigator === 'undefined' ? {} : navigator);
 }
 
 /** window.localStorage。使えない環境（テスト・アクセスが拒否された）では null */

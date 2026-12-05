@@ -428,6 +428,70 @@ describe('checkedCount / isReady', () => {
   });
 });
 
+describe('uncheckedItems（design.md 4.1）', () => {
+  it('0件なら空', () => {
+    expect(empty().uncheckedItems()).toEqual([]);
+  });
+
+  it('まだチェックしていない持ち物を並び順どおりに返す', () => {
+    const c = withItems().toggleItem('b', at(10));
+    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['a', 'c']);
+  });
+
+  it('並べ替えた順に従う', () => {
+    const c = withItems().moveItem('c', 0, at(10)).toggleItem('b', at(11));
+    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['c', 'a']);
+  });
+
+  it('全部チェックすると空、リセットすると全部に戻る（リセット前の古いチェックは数えない）', () => {
+    const ready = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
+    expect(ready.uncheckedItems()).toEqual([]);
+    expect(ready.reset(at(13)).uncheckedItems().map((i) => i.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('チェックを外した持ち物は未チェックに戻る', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('a', at(11));
+    expect(c.uncheckedItems().map((i) => i.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('hasItemNamed（design.md 2.2・4.1 D2）', () => {
+  it('同じ名前の持ち物があれば true、無ければ false', () => {
+    expect(withItems().hasItemNamed('連絡帳')).toBe(true);
+    expect(withItems().hasItemNamed('帽子')).toBe(false);
+    expect(empty().hasItemNamed('連絡帳')).toBe(false);
+  });
+
+  it('前後・途中の空白、全角・半角、カタカナ・ひらがな、英字の大小は区別しない', () => {
+    const c = withItems().addItem({ id: 'd', name: 'Tシャツ' }, at(4));
+    expect(c.hasItemNamed('  連絡帳 ')).toBe(true);
+    expect(c.hasItemNamed('たおる')).toBe(true);
+    expect(c.hasItemNamed('ﾀｵﾙ')).toBe(true);
+    expect(c.hasItemNamed('ｔ シャツ')).toBe(true);
+  });
+
+  it('一部だけ同じ名前は別のもの', () => {
+    expect(withItems().hasItemNamed('着替え袋')).toBe(false);
+    expect(withItems().hasItemNamed('着')).toBe(false);
+  });
+
+  it('数量は比べない（名前だけ）', () => {
+    expect(withItems().hasItemNamed('着替え')).toBe(true);
+  });
+
+  it('exceptItemId の持ち物とは比べない（編集中の自分）', () => {
+    expect(withItems().hasItemNamed('連絡帳', 'b')).toBe(false);
+    const c = withItems().addItem({ id: 'd', name: 'れんらくちょう' }, at(4));
+    expect(c.hasItemNamed('連絡帳', 'b')).toBe(false);
+    expect(c.addItem({ id: 'e', name: '連絡帳' }, at(5)).hasItemNamed('連絡帳', 'b')).toBe(true);
+  });
+
+  it('空・空白だけの名前は false', () => {
+    expect(withItems().hasItemNamed('')).toBe(false);
+    expect(withItems().hasItemNamed('  　')).toBe(false);
+  });
+});
+
 describe('lastCheckedAt', () => {
   it('チェックがなければ null', () => {
     expect(withItems().lastCheckedAt()).toBeNull();

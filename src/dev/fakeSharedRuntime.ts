@@ -274,6 +274,7 @@ export function createFakeAppRuntime(): AppRuntime {
           sound,
           parade,
           sky,
+          share,
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
             settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),

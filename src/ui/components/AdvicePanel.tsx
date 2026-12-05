@@ -5,6 +5,7 @@ import type { AdviceBasisEntry, AdviceBasisNotice } from '../../domain/advice/Ad
 import { dayLabelText, type DayLabel } from '../../domain/advice/targetDate';
 import { infoLine, weatherSummary } from '../format/adviceFormat';
 import { AdviceProgressView } from './AdviceProgressView';
+import { ResetIcon } from './icons';
 import { errorMessage } from '../format/errorMessage';
 import type { AdviceState } from '../hooks/useAdvice';
 import { FORWARD } from '../navigation';
@@ -87,6 +88,16 @@ function Notices({ notices }: { notices: readonly AdviceBasisNotice[] }) {
   );
 }
 
+/** 天気を取得できなかった・読み込めなかったときに取り直すボタン（design-advice.md 5.2） */
+function RetryButton({ onRetry }: { onRetry: () => void }) {
+  return (
+    <button type="button" className="button button--secondary advice__retry" onClick={onRetry}>
+      <ResetIcon />
+      もう一度
+    </button>
+  );
+}
+
 function AudienceHint() {
   return (
     <p className="advice__hint">
@@ -95,8 +106,11 @@ function AudienceHint() {
   );
 }
 
-/** アドバイスの本文（テンプレートの欄）・天気・情報・お知らせ（design-advice.md 5.2） */
-export function AdvicePanel({ state }: { state: AdviceState }) {
+/**
+ * アドバイスの本文（テンプレートの欄）・天気・情報・お知らせ（design-advice.md 5.2）。
+ * onRetry があれば、天気を取得できなかった・読み込めなかったときに「もう一度」ボタンを出す
+ */
+export function AdvicePanel({ state, onRetry }: { state: AdviceState; onRetry?: () => void }) {
   // アドバイスが届いたら role="status" の領域で読み上げる（領域は常に置き、中身だけを変える）
   const announce = state.status === 'done' && state.result.status === 'ready' ? state.result.advice.sections.map((s) => s.text).join(' ') : '';
 
@@ -105,29 +119,33 @@ export function AdvicePanel({ state }: { state: AdviceState }) {
       <p className="visually-hidden" role="status">
         {announce}
       </p>
-      <PanelBody state={state} />
+      <PanelBody state={state} onRetry={onRetry} />
     </div>
   );
 }
 
-function PanelBody({ state }: { state: AdviceState }) {
+function PanelBody({ state, onRetry }: { state: AdviceState; onRetry?: (() => void) | undefined }) {
   if (state.status === 'loading') return <AdviceProgressView progress={state.progress} since={state.since} />;
   if (state.status === 'error') {
     return (
-      <p className="form-error form-error--block" role="alert">
-        {errorMessage(state.error)}
-      </p>
+      <>
+        <p className="form-error form-error--block" role="alert">
+          {errorMessage(state.error)}
+        </p>
+        {onRetry && <RetryButton onRetry={onRetry} />}
+      </>
     );
   }
-  return <ResultBody result={state.result} />;
+  return <ResultBody result={state.result} onRetry={onRetry} />;
 }
 
-function ResultBody({ result }: { result: AdviceResult }) {
+function ResultBody({ result, onRetry }: { result: AdviceResult; onRetry?: (() => void) | undefined }) {
   if (result.status === 'disabled') return null;
   if (result.status === 'weatherUnavailable') {
     return (
       <>
         <p className="notice notice--warning">天気を取得できませんでした</p>
+        {onRetry && <RetryButton onRetry={onRetry} />}
         <DayInfo dayLabel={result.dayLabel} entries={result.entries} />
         <Notices notices={result.notices} />
         {result.audienceEmpty && result.entries.length > 0 && <AudienceHint />}

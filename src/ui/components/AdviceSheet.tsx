@@ -22,7 +22,7 @@ interface Props {
  */
 export function AdviceSheet({ open, onClose, checklist, header, showSky = false }: Props) {
   const titleId = useId();
-  const state = useAdvice(checklist, open);
+  const { state, retry } = useAdvice(checklist, open);
   // 結果が届いたらその対象日（開いている間に12時をまたいでも、表示中のアドバイスの日付に合わせる）。
   // 対象日はお休みの日を飛ばすとリストごとに変わる（Q-A38）ので、届くまでは日付を出さない
   const heading =
@@ -52,7 +52,7 @@ export function AdviceSheet({ open, onClose, checklist, header, showSky = false 
           {heading}
           {dayOff && <span className="advice-sheet__badge">お休みの日</span>}
         </h2>
-        <AdvicePanel state={state} />
+        <AdvicePanel state={state} onRetry={retry} />
         <button type="button" className="button button--primary button--block advice-sheet__done" onClick={onClose}>
           閉じる
         </button>
