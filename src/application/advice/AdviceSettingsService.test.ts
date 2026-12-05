@@ -34,4 +34,18 @@ describe('AdviceSettingsService', () => {
     expect(s.usesSource('src-1', 'swim')).toBe(true);
     expect(s.audienceFor('swim').words).toEqual(['幼児']);
   });
+
+  it('資料を「この先1週間の情報」に出す・出さない。削除した資料は一覧からも消す（Q-A41）', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-01T10:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    await service.setUpcomingShown('src-1', true);
+    await service.setUpcomingShown('src-2', true);
+    await service.setUpcomingShown('src-2', false);
+    let s = await service.load();
+    expect(s.upcomingSourceIds).toEqual(['src-1']);
+    expect(s.updatedBy).toBe('m-1');
+    await service.forgetSource('src-1');
+    s = await service.load();
+    expect(s.upcomingSourceIds).toEqual([]);
+  });
 });

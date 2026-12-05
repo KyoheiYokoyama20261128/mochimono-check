@@ -23,5 +23,8 @@ export const ADVICE_AI_TIMEOUT_SECONDS = 25;
 /** AI のアドバイスにふだんかかる時間（秒）。作成中の進み具合の目安にだけ使う（5.2） */
 export const ADVICE_AI_TYPICAL_SECONDS = 8;
 
+/** 「この先1週間の情報」の日数（対象日の次の日から。Q-A41） */
+export const UPCOMING_INFO_DAYS = 7;
+
 /** アドバイスの保持日数 */
 export const ADVICE_RETENTION_DAYS = 14;

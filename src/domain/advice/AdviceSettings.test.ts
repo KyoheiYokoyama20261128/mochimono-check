@@ -164,4 +164,57 @@ describe('AdviceSettings', () => {
       expect(() => AdviceSettings.restore({ ...snap, sourceExclusions: many })).toThrow(ValidationError);
     });
   });
+
+  describe('この先1週間の情報に出す資料（Q-A41）', () => {
+    it('既定はどの資料も出さない', () => {
+      const s = AdviceSettings.defaults();
+      expect(s.upcomingSourceIds).toEqual([]);
+      expect(s.showsUpcoming('src-1')).toBe(false);
+      expect(s.toSnapshot().upcomingSourceIds).toEqual([]);
+    });
+
+    it('資料ごとにオン・オフでき、操作者と日時を記録する', () => {
+      const on = AdviceSettings.defaults().withUpcomingShown('src-1', true, actor, now);
+      expect(on.showsUpcoming('src-1')).toBe(true);
+      expect(on.showsUpcoming('src-2')).toBe(false);
+      expect(on.updatedBy).toBe(actor);
+      expect(on.updatedAt).toEqual(now);
+      // 同じ値にしても重ならない
+      expect(on.withUpcomingShown('src-1', true, actor, now).upcomingSourceIds).toEqual(['src-1']);
+      const off = on.withUpcomingShown('src-2', true, actor, now).withUpcomingShown('src-1', false, actor, now);
+      expect(off.upcomingSourceIds).toEqual(['src-2']);
+      expect(off.withUpcomingShown('src-1', false, actor, now).upcomingSourceIds).toEqual(['src-2']);
+    });
+
+    it('スナップショットで往復し、値の無い古い設定は空とみなす', () => {
+      const s = AdviceSettings.defaults().withUpcomingShown('src-1', true, actor, now);
+      expect(AdviceSettings.restore(s.toSnapshot()).showsUpcoming('src-1')).toBe(true);
+      const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = s.toSnapshot();
+      delete old.upcomingSourceIds;
+      expect(AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>).upcomingSourceIds).toEqual([]);
+    });
+
+    it('削除した資料は withoutSource で一覧からも消える', () => {
+      const s = AdviceSettings.defaults()
+        .withUpcomingShown('src-1', true, actor, now)
+        .withUpcomingShown('src-2', true, actor, now);
+      const cleaned = s.withoutSource('src-1', actor, now);
+      expect(cleaned.upcomingSourceIds).toEqual(['src-2']);
+      // 使わないリストの行と両方あっても両方消える
+      const both = s.withSourceUsed('src-2', 'swim', false, actor, now).withoutSource('src-2', actor, now);
+      expect(both.upcomingSourceIds).toEqual(['src-1']);
+      expect(both.usesSource('src-2', 'swim')).toBe(true);
+      // どちらにも無ければ同じインスタンス
+      expect(cleaned.withoutSource('src-9', actor, now)).toBe(cleaned);
+    });
+
+    it('形が不正・資料が多すぎるときは ValidationError。空の ID や重複は捨てる', () => {
+      const snap = AdviceSettings.defaults().toSnapshot();
+      expect(() => AdviceSettings.restore({ ...snap, upcomingSourceIds: 'a' as unknown as string[] })).toThrow(ValidationError);
+      const many = Array.from({ length: 101 }, (_, i) => `s${i}`);
+      expect(() => AdviceSettings.restore({ ...snap, upcomingSourceIds: many })).toThrow(ValidationError);
+      expect(AdviceSettings.restore({ ...snap, upcomingSourceIds: many.slice(0, 100) }).upcomingSourceIds).toHaveLength(100);
+      expect(AdviceSettings.restore({ ...snap, upcomingSourceIds: ['a', '', 'a', 'b'] }).upcomingSourceIds).toEqual(['a', 'b']);
+    });
+  });
 });

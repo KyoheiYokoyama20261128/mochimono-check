@@ -100,6 +100,21 @@ export class InfoLibrary {
   }
 
   /**
+   * この先の情報（Q-A41）。日付が from〜to（両端を含む）の項目を entriesOn と同じく絞り込み、重複をまとめる。
+   * 並びは日付順、同じ日は entriesOn と同じ並び
+   */
+  entriesBetween(
+    from: LocalDate,
+    to: LocalDate,
+    audience: AudienceKeywords,
+    usesSource: SourceFilter = ALL_SOURCES,
+  ): InfoEntry[] {
+    const inRange = (e: InfoEntry) => e.date !== null && e.date.compareTo(from) >= 0 && e.date.compareTo(to) <= 0;
+    // collect は資料の順。日付で安定に並べ直すと、同じ日は資料の順のまま（日付は inRange で必ずある）
+    return this.collect(inRange, audience, usesSource).sort((a, b) => (a.date && b.date ? a.date.compareTo(b.date) : 0));
+  }
+
+  /**
    * 今月のお知らせ。日付のない項目のうち、月が date の月のもの、
    * または月の指定が無く資料の対象期間が date を含むもの
    */

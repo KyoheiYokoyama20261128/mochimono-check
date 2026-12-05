@@ -3,9 +3,9 @@ import type { InfoEntry } from '../../domain/info/InfoEntry';
 import type { InfoLibrary } from '../../domain/info/InfoLibrary';
 import type { InfoRepository } from '../../domain/info/InfoRepository';
 import type { LocalDate } from '../../domain/shared/LocalDate';
-import type { AdviceInfo, AdviceInfoFilter, AdviceInfoQuery } from '../advice/AdviceInfoQuery';
+import type { AdviceInfo, AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } from '../advice/AdviceInfoQuery';
 
-/** 登録情報からアドバイスの材料（対象日の情報・今月のお知らせ）を集める */
+/** 登録情報からアドバイスの材料（対象日の情報・今月のお知らせ）と、この先の情報を集める */
 export class LibraryAdviceInfoQuery implements AdviceInfoQuery {
   constructor(private readonly repository: InfoRepository) {}
 
@@ -16,6 +16,13 @@ export class LibraryAdviceInfoQuery implements AdviceInfoQuery {
       entries: library.entriesOn(date, audience, usesSource).map(toAdvice),
       notices: library.noticesFor(date, audience, usesSource).map(toAdvice),
     };
+  }
+
+  async upcomingFor(from: LocalDate, to: LocalDate, { audience, usesSource }: AdviceInfoFilter): Promise<UpcomingEntry[]> {
+    const library = await this.repository.load();
+    return library
+      .entriesBetween(from, to, audience, usesSource)
+      .flatMap((e) => (e.date === null ? [] : [{ ...toAdviceEntry(library, e), date: e.date }]));
   }
 }
 

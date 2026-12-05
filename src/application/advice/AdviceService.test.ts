@@ -5,10 +5,10 @@ import { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { AdviceTemplate } from '../../domain/advice/AdviceTemplate';
 import { RuleBasedAdvisor } from '../../domain/advice/RuleBasedAdvisor';
 import { entry, forecast } from '../../domain/advice/testHelpers';
-import type { LocalDate } from '../../domain/shared/LocalDate';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { InMemoryAdviceRepository, InMemoryAdviceSettingsRepository } from '../../infrastructure/repository/InMemoryAdviceRepository';
 import { FixedClock } from '../../testing/fakes';
-import type { AdviceInfoFilter, AdviceInfoQuery } from './AdviceInfoQuery';
+import type { AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } from './AdviceInfoQuery';
 import { AdviceService } from './AdviceService';
 import { FallbackAdvisor } from './FallbackAdvisor';
 import { WeatherUnavailableError, type WeatherGateway } from './WeatherGateway';
@@ -16,7 +16,10 @@ import { WeatherUnavailableError, type WeatherGateway } from './WeatherGateway';
 const list = { id: 'list-1', name: '保育園' };
 const now = new Date('2026-12-01T21:30:00+09:00'); // 21時 → 明日 12/2(水)
 
-function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: AdviceInfoQuery; settings?: AdviceSettings; clock?: Date } = {}) {
+/** 偽の登録情報（upcomingFor を省くと、この先の情報は無し） */
+type InfoFake = Pick<AdviceInfoQuery, 'infoFor'> & Partial<Pick<AdviceInfoQuery, 'upcomingFor'>>;
+
+function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: InfoFake; settings?: AdviceSettings; clock?: Date } = {}) {
   const repository = new InMemoryAdviceRepository();
   const settings = new InMemoryAdviceSettingsRepository(options.settings);
   const fetchDaily = vi.fn(options.weather ?? (async (_: unknown, date: LocalDate) => forecast({ date })));
@@ -26,7 +29,10 @@ function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: AdviceI
   const service = new AdviceService({
     repository,
     settings,
-    info: options.info ?? { infoFor: async () => ({ entries: [entry('上履きを持ち帰ります')], notices: [] }) },
+    info: {
+      upcomingFor: async () => [],
+      ...(options.info ?? { infoFor: async () => ({ entries: [entry('上履きを持ち帰ります')], notices: [] }) }),
+    },
     weather: { fetchDaily },
     advisor: new FallbackAdvisor(null, rule),
     template: AdviceTemplate.of(ADVICE_TEMPLATE),
@@ -34,6 +40,7 @@ function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: AdviceI
     location: { latitude: 35.65, longitude: 139.54 },
     switchHour: 12,
     regenerationLimit: 3,
+    upcomingDays: 7,
   });
   return { service, repository, settings, fetchDaily, adviseSpy, clock };
 }
@@ -157,7 +164,7 @@ describe('AdviceService.getOrCreate', () => {
   describe('お休みの日を飛ばす（Q-A38）', () => {
     const friday = new Date('2026-12-04T20:00:00+09:00'); // 基準は明日 12/5(土)
     /** 指定した日だけ情報がある */
-    const infoOn = (...dates: string[]): AdviceInfoQuery => ({
+    const infoOn = (...dates: string[]): InfoFake => ({
       infoFor: async (date) => ({ entries: dates.includes(date.toString()) ? [entry(`${date.toString()}の情報`)] : [], notices: [] }),
     });
 
@@ -248,6 +255,75 @@ describe('AdviceService.getOrCreate', () => {
     expect(filter.audience.words).toEqual(['幼児']);
     expect(filter.usesSource('src-1')).toBe(false);
     expect(filter.usesSource('src-2')).toBe(true);
+  });
+});
+
+describe('AdviceService: この先1週間の情報（Q-A41）', () => {
+  const upcomingEntry = (date: string, content: string): UpcomingEntry => ({ ...entry(content), date: LocalDate.parse(date) });
+  const shown = (...ids: string[]) =>
+    ids.reduce((s, id) => s.withUpcomingShown(id, true, null, now), AdviceSettings.defaults());
+
+  it('スイッチがオンの資料が無ければ集めない（既定）', async () => {
+    const upcomingFor = vi.fn(async () => [upcomingEntry('2026-12-04', '遠足')]);
+    const r = await setup({ info: { infoFor: async () => ({ entries: [], notices: [] }), upcomingFor } }).service.getOrCreate(list);
+    expect(r.status === 'ready' && r.upcoming).toEqual([]);
+    expect(upcomingFor).not.toHaveBeenCalled();
+  });
+
+  it('対象日の次の日から7日分を、スイッチがオンでそのリストで使う資料だけで集める', async () => {
+    const upcomingFor = vi.fn(async () => [upcomingEntry('2026-12-04', '遠足（お弁当）')]);
+    const settings = shown('src-1', 'src-2').withSourceUsed('src-2', list.id, false, null, now)
+      .update({ audienceKeywords: ['さくら'] }, null, now);
+    const r = await setup({ info: { infoFor: async () => ({ entries: [], notices: [] }), upcomingFor }, settings }).service.getOrCreate(list);
+    if (r.status !== 'ready') throw new Error(r.status);
+    expect(r.upcoming.map((e) => [e.date.toString(), e.content])).toEqual([['2026-12-04', '遠足（お弁当）']]);
+    const [from, to, filter] = upcomingFor.mock.calls[0] as unknown as [LocalDate, LocalDate, AdviceInfoFilter];
+    // 対象日は 12/2(水)
+    expect([from.toString(), to.toString()]).toEqual(['2026-12-03', '2026-12-09']);
+    expect(filter.audience.words).toEqual(['さくら']);
+    expect(filter.usesSource('src-1')).toBe(true);
+    expect(filter.usesSource('src-2')).toBe(false); // このリストでは使わない
+    expect(filter.usesSource('src-3')).toBe(false); // スイッチがオフ
+  });
+
+  it('お休みの日を飛ばしたときは、飛ばした先の日の次の日から', async () => {
+    const upcomingFor = vi.fn(async () => []);
+    const r = await setup({
+      clock: new Date('2026-12-04T20:00:00+09:00'), // 基準は 12/5(土) → 12/7(月)
+      info: { infoFor: async () => ({ entries: [], notices: [] }), upcomingFor },
+      settings: shown('src-1'),
+    }).service.getOrCreate(list);
+    expect(r.status === 'ready' && r.date.toString()).toBe('2026-12-07');
+    const [from, to] = upcomingFor.mock.calls[0] as unknown as [LocalDate, LocalDate];
+    expect([from.toString(), to.toString()]).toEqual(['2026-12-08', '2026-12-14']);
+  });
+
+  it('アドバイスの材料（basis・advisor）には入れず、保存済みのアドバイスを出すときも集め直す', async () => {
+    let upcoming = [upcomingEntry('2026-12-04', '遠足')];
+    const upcomingFor = vi.fn(async () => upcoming);
+    const { service, adviseSpy } = setup({ info: { infoFor: async () => ({ entries: [], notices: [] }), upcomingFor }, settings: shown('src-1') });
+    const first = await service.getOrCreate(list);
+    if (first.status !== 'ready') throw new Error(first.status);
+    expect(first.advice.basis.entries).toEqual([]);
+    const context = adviseSpy.mock.calls[0]?.[0];
+    expect(JSON.stringify(context?.toExternalPayload(AdviceTemplate.of(ADVICE_TEMPLATE)))).not.toContain('遠足');
+    upcoming = [upcomingEntry('2026-12-05', '餅つき')];
+    const second = await service.getOrCreate(list);
+    expect(second.status === 'ready' && second.upcoming.map((e) => e.content)).toEqual(['餅つき']);
+    expect(second.status === 'ready' && second.advice).toEqual(first.advice);
+    expect(adviseSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('天気が取れないときも返す', async () => {
+    const upcomingFor = vi.fn(async () => [upcomingEntry('2026-12-04', '遠足')]);
+    const r = await setup({
+      weather: async () => {
+        throw new WeatherUnavailableError();
+      },
+      info: { infoFor: async () => ({ entries: [], notices: [] }), upcomingFor },
+      settings: shown('src-1'),
+    }).service.getOrCreate(list);
+    expect(r.status === 'weatherUnavailable' && r.upcoming.map((e) => e.content)).toEqual(['遠足']);
   });
 });
 

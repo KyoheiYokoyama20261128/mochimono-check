@@ -308,6 +308,29 @@
   cursor: pointer;
 }
 
+/* この先1週間の情報（Q-A41）。たたんだ見出し（タップ領域は 48pt のまま）は「明日の情報」の見出しと同じ強さ */
+.advice-info__upcoming > summary {
+  /* 枠の余白に食い込ませて、文字の位置を「明日の情報」の見出しにそろえる */
+  margin: calc(var(--space-3) * -1) 0;
+  color: inherit;
+  font-weight: 800;
+}
+
+.advice-info__upcoming[open] > summary {
+  margin-bottom: 0;
+}
+
+.advice-info__day + .advice-info__day {
+  margin-top: var(--space-3);
+}
+
+.advice-info__date {
+  margin: 0 0 var(--space-1);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
 /* ---- S7 アドバイスの設定 ---- */
 .chip-list {
   list-style: none;

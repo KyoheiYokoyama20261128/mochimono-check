@@ -18,7 +18,7 @@ import { migrateRoot, type RootMigration } from '../versionedRoot';
 export const ADVICE_SCHEMA_VERSION = 1;
 export const ADVICE_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 4;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 5;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -26,6 +26,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   2: (root) => ({ ...root, schemaVersion: 3, showParade: true, showSky: true }),
   // v3 → v4: 年末年始もお休みの日とみなすか（Q-A39。既定はオン）
   3: (root) => ({ ...root, schemaVersion: 4, yearEndIsDayOff: true }),
+  // v4 → v5: 「この先1週間の情報」に出す資料（Q-A41。既定はどの資料も出さない）
+  4: (root) => ({ ...root, schemaVersion: 5, upcomingSourceIds: [] }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -58,6 +60,7 @@ export interface AdviceSettingsDto {
   showParade: boolean;
   showSky: boolean;
   yearEndIsDayOff: boolean;
+  upcomingSourceIds: string[];
   updatedAt: string | null;
 }
 
@@ -250,6 +253,7 @@ export const AdviceMapper = {
       showParade: snap.showParade,
       showSky: snap.showSky,
       yearEndIsDayOff: snap.yearEndIsDayOff,
+      upcomingSourceIds: snap.upcomingSourceIds,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
   },
@@ -269,6 +273,7 @@ export const AdviceMapper = {
         showParade: bool(o, 'showParade', 'adviceSettings'),
         showSky: bool(o, 'showSky', 'adviceSettings'),
         yearEndIsDayOff: bool(o, 'yearEndIsDayOff', 'adviceSettings'),
+        upcomingSourceIds: stringArray(o.upcomingSourceIds, 'upcomingSourceIds'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
       }),
