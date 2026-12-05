@@ -3,10 +3,22 @@ import { adviceResponseSchema, adviceSystemInstruction, extractSystemInstruction
 
 describe('prompts', () => {
   it('アドバイスの指示は今日／明日とリスト名を入れる', () => {
-    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow' })).toContain('明日の準備');
-    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'today' })).toContain('今日の準備');
-    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'afterDayOff' })).toContain('お休み明けの日の準備');
-    expect(adviceSystemInstruction({ listName: 'スイミング', dayLabel: 'today' })).toContain('「スイミング」');
+    const day = { date: '2026-12-07', weekday: '月' };
+    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow', ...day })).toContain('明日の準備');
+    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'today', ...day })).toContain('今日の準備');
+    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'afterDayOff', ...day })).toContain('お休み明けの日の準備');
+    expect(adviceSystemInstruction({ listName: 'スイミング', dayLabel: 'today', ...day })).toContain('「スイミング」');
+  });
+
+  it('対象日の呼び方: お休み明けは曜日で呼び、「本日」「今日」「明日」を使わせない', () => {
+    const afterDayOff = adviceSystemInstruction({ listName: '保育園', dayLabel: 'afterDayOff', date: '2026-12-07', weekday: '月' });
+    expect(afterDayOff).toContain('12月7日（月）');
+    expect(afterDayOff).toContain('「月曜日は」');
+    expect(afterDayOff).toContain('「本日」「今日」「明日」は使わないでください');
+    const tomorrow = adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow', date: '2026-12-08', weekday: '火' });
+    expect(tomorrow).toContain('「明日は」');
+    expect(tomorrow).toContain('「本日」「今日」は使わないでください');
+    expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'today', date: '2026-12-08', weekday: '火' })).toContain('「今日は」');
   });
 
   it('responseSchema はテンプレートの欄から組み立てる', () => {
