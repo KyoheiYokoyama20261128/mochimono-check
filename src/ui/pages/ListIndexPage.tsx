@@ -10,6 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
+import { formatRemainingItems } from '../format/remainingItems';
 import { useChecklists } from '../hooks/useChecklists';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
@@ -125,6 +126,11 @@ function ChecklistCard({
   const total = checklist.items.length;
   const lastChecked = checklist.lastChecked();
   const ready = checklist.isReady();
+  // 残りが少ないときは名前を出す（開かずに分かるように。design.md 4.1 S1）
+  const remaining = formatRemainingItems(
+    checklist.uncheckedItems().map((i) => i.name),
+    checklist.checkedCount(),
+  );
   return (
     <Link to={`/lists/${checklist.id}`} state={FORWARD} className={`list-card ${ready ? 'list-card--ready' : ''}`}>
       <div className="list-card__main">
@@ -150,6 +156,7 @@ function ChecklistCard({
             />
           )}
         </div>
+        {remaining !== null && <p className="list-card__remaining">{remaining}</p>}
       </div>
       <ChevronRightIcon className="list-card__chevron" />
     </Link>

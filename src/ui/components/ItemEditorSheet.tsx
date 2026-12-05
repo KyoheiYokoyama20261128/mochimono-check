@@ -25,10 +25,15 @@ interface Props {
   onClose: () => void;
   /** 保存。失敗したら例外を投げる（ValidationError は入力欄に表示する） */
   onSubmit: (target: ItemEditorTarget, values: ItemEditorValues) => Promise<void>;
+  /**
+   * 同じ名前の持ち物がほかにあるか（Checklist.hasItemNamed。編集のときは exceptItemId に自分の ID が入る）。
+   * あれば名前の下に知らせる（保存は止めない。design.md 4.1 D2）
+   */
+  hasSameName?: (name: string, exceptItemId?: string) => boolean;
 }
 
 /** D2 持ち物の追加・編集シート。追加のときは続けて入力できるよう、保存後も開いたままにする */
-export function ItemEditorSheet({ target, onClose, onSubmit }: Props) {
+export function ItemEditorSheet({ target, onClose, onSubmit, hasSameName }: Props) {
   const titleId = useId();
   return (
     <Modal open={target !== null} onClose={onClose} variant="sheet" labelledBy={titleId}>
@@ -39,6 +44,7 @@ export function ItemEditorSheet({ target, onClose, onSubmit }: Props) {
           target={target}
           onClose={onClose}
           onSubmit={onSubmit}
+          hasSameName={hasSameName}
         />
       )}
     </Modal>
@@ -50,6 +56,7 @@ function ItemForm({
   target,
   onClose,
   onSubmit,
+  hasSameName,
 }: Omit<Props, 'target'> & { titleId: string; target: ItemEditorTarget }) {
   const isEdit = target.kind === 'edit';
   const [name, setName] = useState(isEdit ? target.name : '');
@@ -123,6 +130,7 @@ function ItemForm({
   }
 
   const current = itemIconOf(icon);
+  const sameName = hasSameName?.(name, isEdit ? target.itemId : undefined) ?? false;
 
   return (
     <form ref={formRef} className="sheet-form" onSubmit={(e) => void submit(e)} noValidate>
@@ -134,6 +142,7 @@ function ItemForm({
         value={name}
         onChange={changeName}
         error={fieldErrors.name}
+        warning={sameName ? '同じ名前の持ち物がすでにあります' : null}
         placeholder="例：着替え"
         autoFocus={!isEdit}
       />

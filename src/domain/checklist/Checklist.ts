@@ -9,6 +9,7 @@ import {
   validateMemberIdOrNull,
 } from './validation';
 import type { MemberId } from '../household/Member';
+import { normalizeForMatching } from '../shared/normalizeForMatching';
 
 export type ChecklistId = string;
 
@@ -279,6 +280,22 @@ export class Checklist {
   /** 全部消し込み済みか（持ち物0件のときは false） */
   isReady(): boolean {
     return this.items.length > 0 && this.items.every((i) => this.isChecked(i));
+  }
+
+  /** まだチェックしていない持ち物（並び順どおり）。一覧のカードの「あと：帽子、水筒」に使う（design.md 4.1） */
+  uncheckedItems(): Item[] {
+    return this.items.filter((i) => !this.isChecked(i));
+  }
+
+  /**
+   * 同じ名前の持ち物があるか（design.md 2.2・4.1 D2）。表記ゆれ（全角・半角、カタカナ・ひらがな、空白、英字の大小）は
+   * 区別しない。exceptItemId の持ち物は比べない（編集中の自分）。空の名前は false。
+   * 知らせるためだけに使い、追加・変更は止めない
+   */
+  hasItemNamed(name: string, exceptItemId?: ItemId): boolean {
+    const key = normalizeForMatching(name);
+    if (key === '') return false;
+    return this.items.some((i) => i.id !== exceptItemId && normalizeForMatching(i.name) === key);
   }
 
   /**

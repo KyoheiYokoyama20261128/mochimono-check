@@ -89,6 +89,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         sound,
         parade,
         sky,
+        share,
         // 登録情報・設定・アドバイスは世帯で共有（design-advice.md 2.6）
         advice: createAdviceServices({
           repository: new SupabaseAdviceRepository(adviceApi, membership.householdId, { lifecycle }),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AdviceChecklistRef, AdviceProgress, AdviceResult } from '../../application/advice/AdviceService';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { useServices } from '../ServiceContext';
@@ -11,11 +11,15 @@ export type AdviceState =
 
 /**
  * active のあいだ（シートが開いている間）、そのリストの対象日のアドバイスを取る（無ければ作る）。
- * 作り直し（自分・相手）の通知を受けたら取り直す
+ * 作り直し（自分・相手）の通知を受けたら取り直す。
+ * retry は「もう一度」ボタン用（天気を取得できなかった・読み込めなかったとき）。作成中の表示に戻して取り直す
+ * （開き直したときと同じ getOrCreate。design-advice.md 5.2）
  */
-export function useAdvice(checklist: AdviceChecklistRef, active: boolean): AdviceState {
+export function useAdvice(checklist: AdviceChecklistRef, active: boolean): { state: AdviceState; retry: () => void } {
   const { advice } = useServices();
   const [state, setState] = useState<AdviceState>(() => ({ status: 'loading', progress: null, since: Date.now() }));
+  // 「もう一度」を押した回数。変わると取り直す
+  const [attempt, setAttempt] = useState(0);
   const { id, name } = checklist;
 
   useEffect(() => {
@@ -44,9 +48,14 @@ export function useAdvice(checklist: AdviceChecklistRef, active: boolean): Advic
       alive = false;
       off();
     };
-  }, [advice, id, name, active]);
+  }, [advice, id, name, active, attempt]);
 
-  return state;
+  const retry = useCallback(() => {
+    setState({ status: 'loading', progress: null, since: Date.now() });
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { state, retry };
 }
 
 /** アドバイスの設定（相手の変更も受ける）。読み込み中・読めないときは null */

@@ -7,6 +7,28 @@
   flex-direction: column;
 }
 
+/*
+ * 準備OKのあいだはヘッダーの下に固定する。最後の1つを画面の下の方でチェックしてシートを閉じても、
+ * スクロールし直さずに「アドバイス」ボタンを押せる。持ち物の行の位置は変わらない（design-advice.md 5.2）
+ */
+.ready-banner-wrap:has(.ready-banner) {
+  position: sticky;
+  top: calc(56px + var(--safe-top) + var(--space-2));
+  z-index: 8;
+}
+
+.ready-banner-wrap:has(.ready-banner) .ready-banner {
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+}
+
+/* 幅の狭い iPhone（320px）では「アドバイス」ボタンと並べると「準備OK」が2行に折り返して固定したバナーが高くなるので、文字を小さくする */
+@media (max-width: 359px) {
+  .ready-banner-wrap:has(.ready-banner__action) .ready-banner__text {
+    font-size: 22px;
+    white-space: nowrap;
+  }
+}
+
 .ready-banner-wrap:has(.ready-banner__action) .ready-banner {
   justify-content: flex-start;
   padding-right: 132px;
@@ -96,6 +118,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.advice__retry {
+  align-self: flex-start;
 }
 
 .advice__placeholder {

@@ -146,6 +146,7 @@ function EditView({ checklist }: { checklist: Checklist }) {
         target={editor}
         onClose={() => setEditor(null)}
         onSubmit={submit}
+        hasSameName={(name, exceptItemId) => checklist.hasItemNamed(name, exceptItemId)}
       />
       <ConfirmDialog
         open={deleting != null}

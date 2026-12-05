@@ -641,6 +641,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.list-card__remaining {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .list-card__chevron {
   flex: none;
   color: var(--color-text-muted);
@@ -770,6 +780,13 @@
 .field__hint {
   font-size: 14px;
   color: var(--color-text-muted);
+}
+
+.field__warning {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-warning);
 }
 
 .field__input--code {
