@@ -1,3 +1,4 @@
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { CorruptDataError } from './errors';
 
 /**
@@ -46,6 +47,18 @@ export function parseDateOrNull(obj: Record<string, unknown>, key: string, path:
 export function requireStringOrNull(obj: Record<string, unknown>, key: string, path: string): string | null {
   if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
   return obj[key] === null ? null : requireString(obj, key, path);
+}
+
+/** キーは必須で、値は null か年月日 "YYYY-MM-DD"（存在しない日付も不正） */
+export function parseLocalDateOrNull(obj: Record<string, unknown>, key: string, path: string): LocalDate | null {
+  if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
+  if (obj[key] === null) return null;
+  const value = requireString(obj, key, path);
+  try {
+    return LocalDate.parse(value);
+  } catch (e) {
+    throw new CorruptDataError(`${path}.${key} が年月日（YYYY-MM-DD）ではありません`, { cause: e });
+  }
 }
 
 /** キーは必須で、値は null か数値の配列（範囲などの検証はドメインで行う） */

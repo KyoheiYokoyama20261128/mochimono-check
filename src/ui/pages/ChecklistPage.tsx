@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
+import type { AddItemFromInfo } from '../components/AdvicePanel';
 import { AdviceSheet } from '../components/AdviceSheet';
 import { TrainParade } from '../components/TrainParade';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
+import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
 import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
-import { targetDayText } from '../format/adviceFormat';
+import { infoLine, targetDayText } from '../format/adviceFormat';
 import { checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
-import { checklistTargetDay, notNeededText, weekdaysMark } from '../format/weekdays';
+import { itemNameFromInfo } from '../format/itemFromInfo';
+import { resetConfirmText } from '../format/resetConfirm';
+import { checklistTargetDay, notNeededText, ONLY_ON_MARK, weekdaysMark } from '../format/weekdays';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
@@ -63,6 +67,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [adviceOpen, setAdviceOpen] = useState(false);
+  // アドバイスのシートの「持ち物に追加」から開く追加シート（design.md 5.10）
+  const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
   const id = checklist.id;
   // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
   const target = checklistTargetDay(now);
@@ -106,9 +112,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     [checklistService, id, leaveIfGone, sound],
   );
 
+  // 終わった今回だけの持ち物（日付が対象日より前）も、確認に出した個数と同じ日で削除する（design.md 5.10）
   const reset = async () => {
     try {
-      await checklistService.reset(id);
+      await checklistService.reset(id, day);
     } catch (e) {
       if (leaveIfGone(e)) return;
       throw e;
@@ -117,14 +124,34 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     setError(null);
   };
 
+  // 情報から持ち物を足す: シートを閉じてから、名前の下書きと日付を入れた追加シートを開く（直接は保存しない。design.md 5.10）
+  const addFromInfo = useCallback<AddItemFromInfo>((entry, date) => {
+    setAdviceOpen(false);
+    setEditor({ kind: 'add', preset: { name: itemNameFromInfo(entry.content), onlyOn: date, reference: infoLine(entry) } });
+  }, []);
+
+  const submitItem = async (target: ItemEditorTarget, values: ItemEditorValues) => {
+    if (target.kind !== 'add') return;
+    try {
+      await checklistService.addItem(id, values.name, values.quantity, values.icon, values.weekdays, values.onlyOn);
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
+  };
+
   const total = checklist.items.length;
+  // 今回だけの持ち物は日付が対象日のものだけ並べる（ほかの日は隠す。design.md 5.10）
+  const shownItems = checklist.itemsShownOn(day);
   const neededCount = checklist.neededCount(day);
   const checkedCount = checklist.checkedCount(day);
-  // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）
+  // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）と、削除する終わった今回だけの持ち物の数
   const allCheckedCount = checklist.allCheckedCount();
+  const expiredCount = checklist.expiredItems(day).length;
+  const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount);
   const ready = checklist.isReady(day);
-  // 曜日付きの持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9）
-  const showDay = checklist.hasWeekdayItems();
+  // 曜日・日付の付いた持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9・5.10）
+  const showDay = checklist.hasScheduledItems();
   const dayText = targetDayText(day, target.dayLabel);
   // 準備OKでなくなったら（1つ外した・相手がリセットした）シートを閉じる
   const sheetOpen = adviceOpen && ready && adviceEnabled;
@@ -191,7 +218,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           </div>
         ) : (
           <ul className="check-list" aria-label="持ち物">
-            {checklist.items.map((item) => (
+            {shownItems.map((item) => (
               <ItemRow
                 key={item.id}
                 itemId={item.id}
@@ -200,7 +227,9 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
                 onToggle={toggle}
                 caption={captionOf(item.id)}
                 icon={item.icon}
-                weekdayMark={item.weekdays === null ? undefined : weekdaysMark(item.weekdays)}
+                dayMark={
+                  item.onlyOn !== null ? ONLY_ON_MARK : item.weekdays === null ? undefined : weekdaysMark(item.weekdays)
+                }
                 notNeededNote={checklist.isItemNeededOn(item.id, day) ? undefined : notNeededText(target.dayLabel)}
               />
             ))}
@@ -213,7 +242,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           type="button"
           className="button button--secondary"
           onClick={() => setConfirmingReset(true)}
-          disabled={allCheckedCount === 0}
+          disabled={allCheckedCount === 0 && expiredCount === 0}
         >
           <ResetIcon />
           リセット
@@ -231,13 +260,22 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           checklist={{ id, name: checklist.name }}
           header={adviceSettings?.showParade === false ? undefined : <TrainParade />}
           showSky={adviceSettings?.showSky !== false}
+          onAddItem={addFromInfo}
         />
       )}
 
+      <ItemEditorSheet
+        target={editor}
+        targetDay={day}
+        onClose={() => setEditor(null)}
+        onSubmit={submitItem}
+        hasSameName={(name, exceptItemId) => checklist.hasItemNamed(name, exceptItemId)}
+      />
+
       <ConfirmDialog
         open={confirmingReset}
-        title="チェックをすべて外しますか？"
-        message={`「${checklist.name}」の${allCheckedCount}個のチェックが外れます。`}
+        title={resetConfirm.title}
+        message={resetConfirm.message}
         confirmLabel="リセット"
         danger
         onConfirm={reset}

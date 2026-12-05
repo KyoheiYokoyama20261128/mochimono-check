@@ -65,7 +65,7 @@ describe('ChecklistService', () => {
     expect(c.lastCheckedAt()).toEqual(clock.now());
 
     clock.advanceMinutes(1);
-    c = await service.reset(id);
+    c = await service.reset(id, DAY);
     expect(c.checkedCount(DAY)).toBe(0);
     expect(c.lastResetAt).toEqual(clock.now());
 
@@ -122,6 +122,31 @@ describe('ChecklistService', () => {
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
+  it('addItem / updateItem で今回だけの日付を保存する（5.10）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    const d10 = LocalDate.of(2026, 12, 10);
+    const c = await service.addItem(id, 'お弁当', 1, null, null, d10);
+    const [bento] = c.items.map((i) => i.id);
+    expect(c.getItem(bento!).onlyOn).toBe(d10);
+
+    await service.updateItem(id, bento!, { weekdays: null, onlyOn: LocalDate.of(2026, 12, 11) });
+    expect((await service.get(id))?.getItem(bento!).onlyOn?.toString()).toBe('2026-12-11');
+
+    const saveSpy = vi.spyOn(repo, 'save');
+    await expect(service.updateItem(id, bento!, { weekdays: [1] })).rejects.toBeInstanceOf(ValidationError);
+    expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  it('reset(id, day) で、日付が day より前の今回だけの持ち物を削除する（5.10）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    await service.addItem(id, '着替え', 3);
+    await service.addItem(id, 'お弁当', 1, null, null, LocalDate.of(2026, 11, 27));
+    await service.addItem(id, '絵の具', 1, null, null, DAY);
+    const c = await service.reset(id, DAY);
+    expect(c.items.map((i) => i.name)).toEqual(['着替え', '絵の具']);
+    expect((await service.get(id))?.items.map((i) => i.name)).toEqual(['着替え', '絵の具']);
+  });
+
   it('deleteChecklist（存在しなくてもエラーにしない）', async () => {
     const { id } = await service.createChecklist('保育園');
     await service.deleteChecklist(id);
@@ -132,7 +157,7 @@ describe('ChecklistService', () => {
   it('存在しないリストは ChecklistNotFoundError', async () => {
     await expect(service.toggleItem('nope', 'x')).rejects.toBeInstanceOf(ChecklistNotFoundError);
     await expect(service.renameChecklist('nope', 'x')).rejects.toBeInstanceOf(ChecklistNotFoundError);
-    await expect(service.reset('nope')).rejects.toBeInstanceOf(ChecklistNotFoundError);
+    await expect(service.reset('nope', DAY)).rejects.toBeInstanceOf(ChecklistNotFoundError);
   });
 
   it('ドメインのエラーはそのまま投げ、保存しない', async () => {
@@ -212,7 +237,7 @@ describe('ChecklistService.duplicateChecklist（5.5）', () => {
     const c = await service.addItem(id, 'タオル', 2); // id-4
     clock.advanceMinutes(10);
     await service.toggleItem(id, c.items[0]!.id);
-    await service.reset(id);
+    await service.reset(id, DAY);
     clock.advanceMinutes(1);
     await service.toggleItem(id, c.items[2]!.id);
     clock.advanceMinutes(60);
@@ -298,7 +323,7 @@ describe('ChecklistService: 誰がチェック／リセットしたか（9.8）'
     let c = await service.toggleItem(id, itemId);
     expect(c.checkOf(itemId)).toEqual({ at: clock.now(), by: 'm-papa' });
     clock.advanceMinutes(1);
-    c = await service.reset(id);
+    c = await service.reset(id, DAY);
     expect(c.lastReset()).toEqual({ at: clock.now(), by: 'm-papa' });
     const stored = await repo.findById(id);
     expect(stored?.lastResetBy).toBe('m-papa');
@@ -307,7 +332,7 @@ describe('ChecklistService: 誰がチェック／リセットしたか（9.8）'
 
   it('既定（NO_CURRENT_MEMBER）では null（第1段階と同じ）', async () => {
     const { service, id, itemId } = await setup();
-    const c = await service.reset(id).then(() => service.toggleItem(id, itemId));
+    const c = await service.reset(id, DAY).then(() => service.toggleItem(id, itemId));
     expect(c.getItem(itemId).checkedBy).toBeNull();
     expect(c.lastResetBy).toBeNull();
     expect(NO_CURRENT_MEMBER.currentMemberId()).toBeNull();

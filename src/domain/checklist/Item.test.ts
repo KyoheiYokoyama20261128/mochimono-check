@@ -169,6 +169,7 @@ describe('Item.restore / toSnapshot', () => {
     checkedBy: 'm1',
     icon: 'tshirt',
     weekdays: [1, 4],
+    onlyOn: null,
     createdAt: T0,
     updatedAt: new Date('2026-11-28T12:10:00.000Z'),
   };
@@ -204,6 +205,18 @@ describe('Item.restore / toSnapshot', () => {
     expect(() => Item.restore({ ...snapshot, checkedBy: '' })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, checkedBy: 1 as unknown as string })).toThrow(ValidationError);
     expect(() => Item.restore({ ...snapshot, checkedBy: undefined as unknown as null })).toThrow(ValidationError);
+  });
+
+  it('restore は onlyOn を検証する（null か LocalDate。曜日と両方はエラー）', () => {
+    const day = LocalDate.of(2026, 12, 10);
+    expect(Item.restore({ ...snapshot, weekdays: null, onlyOn: day }).onlyOn).toBe(day);
+    expect(() => Item.restore({ ...snapshot, weekdays: null, onlyOn: '2026-12-10' as unknown as LocalDate })).toThrow(
+      expect.objectContaining({ field: 'onlyOn' }),
+    );
+    expect(() => Item.restore({ ...snapshot, onlyOn: undefined as unknown as null })).toThrow(ValidationError);
+    expect(() => Item.restore({ ...snapshot, weekdays: [1], onlyOn: day })).toThrow(
+      expect.objectContaining({ field: 'onlyOn' }),
+    );
   });
 
   it('restore は weekdays を検証して整える（null・重複除去・並べ替え・7日分は毎日）', () => {
@@ -313,27 +326,100 @@ describe('Item の曜日（5.9）', () => {
     expect(sunday.isNeededOn(SUN)).toBe(true);
   });
 
-  it('withWeekdays は新しいインスタンスを返し、updatedAt を now にする。元は変わらない', () => {
+  it('withSchedule は新しいインスタンスを返し、updatedAt を now にする。元は変わらない', () => {
     const item = make();
-    const next = item.withWeekdays([1], T1);
+    const next = item.withSchedule([1], null, T1);
     expect(next.weekdays).toEqual([1]);
     expect(next.updatedAt).toEqual(T1);
     expect(item.weekdays).toBeNull();
   });
 
-  it('withWeekdays は同じ値（並びが違うだけ・7日すべて＝毎日）なら自身を返す', () => {
-    const item = make().withWeekdays([1, 4], T0);
-    expect(item.withWeekdays([4, 1], T1)).toBe(item);
+  it('withSchedule は同じ値（並びが違うだけ・7日すべて＝毎日）なら自身を返す', () => {
+    const item = make().withSchedule([1, 4], null, T0);
+    expect(item.withSchedule([4, 1], null, T1)).toBe(item);
     const plain = make();
-    expect(plain.withWeekdays(null, T1)).toBe(plain);
-    expect(plain.withWeekdays([0, 1, 2, 3, 4, 5, 6], T1)).toBe(plain);
-    expect(item.withWeekdays(null, T1).weekdays).toBeNull();
-    expect(() => item.withWeekdays([8], T1)).toThrow(ValidationError);
+    expect(plain.withSchedule(null, null, T1)).toBe(plain);
+    expect(plain.withSchedule([0, 1, 2, 3, 4, 5, 6], null, T1)).toBe(plain);
+    expect(item.withSchedule(null, null, T1).weekdays).toBeNull();
+    expect(() => item.withSchedule([8], null, T1)).toThrow(ValidationError);
   });
 
   it('チェック・名前の変更をしても曜日は残る', () => {
-    const item = make().withWeekdays([2], T0).check(T1).withName('体操服', T1);
+    const item = make().withSchedule([2], null, T0).check(T1).withName('体操服', T1);
     expect(item.weekdays).toEqual([2]);
     expect(item.toSnapshot().weekdays).toEqual([2]);
+  });
+});
+
+describe('Item の今回だけ（5.10）', () => {
+  const D9 = LocalDate.of(2026, 12, 9);
+  const D10 = LocalDate.of(2026, 12, 10);
+  const D11 = LocalDate.of(2026, 12, 11);
+  const bento = () => Item.create({ id: 'i1', name: 'お弁当', sortOrder: 1, onlyOn: D10 }, T0);
+
+  it('create: 省略時は null。指定するとその日付を持ち、toSnapshot にも入る', () => {
+    expect(make().onlyOn).toBeNull();
+    expect(bento().onlyOn).toBe(D10);
+    expect(bento().toSnapshot().onlyOn).toBe(D10);
+  });
+
+  it('create: 曜日と日付の両方は ValidationError（field: onlyOn）。全曜日（＝毎日）なら日付だけになる', () => {
+    expect(() => Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: [1], onlyOn: D10 }, T0)).toThrow(
+      expect.objectContaining({ field: 'onlyOn' }),
+    );
+    const item = Item.create({ id: 'i1', name: 'a', sortOrder: 1, weekdays: [0, 1, 2, 3, 4, 5, 6], onlyOn: D10 }, T0);
+    expect(item.weekdays).toBeNull();
+    expect(item.onlyOn).toBe(D10);
+  });
+
+  it('create: LocalDate でない日付は ValidationError', () => {
+    expect(() =>
+      Item.create({ id: 'i1', name: 'a', sortOrder: 1, onlyOn: '2026-12-10' as unknown as LocalDate }, T0),
+    ).toThrow(expect.objectContaining({ field: 'onlyOn' }));
+  });
+
+  it('isNeededOn / isShownOn: その日だけ true（前の日・後の日は false）', () => {
+    const item = bento();
+    expect([D9, D10, D11].map((d) => item.isNeededOn(d))).toEqual([false, true, false]);
+    expect([D9, D10, D11].map((d) => item.isShownOn(d))).toEqual([false, true, false]);
+  });
+
+  it('isShownOn: 今回だけでない持ち物は、使わない曜日でも true（薄く出す）', () => {
+    expect(make().isShownOn(D9)).toBe(true);
+    const monday = Item.create({ id: 'i1', name: 'シーツ', sortOrder: 1, weekdays: [1] }, T0);
+    expect(monday.isNeededOn(D9)).toBe(false);
+    expect(monday.isShownOn(D9)).toBe(true);
+  });
+
+  it('isExpiredOn: 日付が day より前のときだけ true。今回だけでない持ち物は常に false', () => {
+    const item = bento();
+    expect([D9, D10, D11].map((d) => item.isExpiredOn(d))).toEqual([false, false, true]);
+    expect(make().isExpiredOn(D11)).toBe(false);
+  });
+
+  it('withSchedule: 曜日から日付へ・日付から毎日へ変えられる。updatedAt は now', () => {
+    const monday = make().withSchedule([1], null, T0);
+    const dated = monday.withSchedule(null, D10, T1);
+    expect(dated.weekdays).toBeNull();
+    expect(dated.onlyOn).toBe(D10);
+    expect(dated.updatedAt).toEqual(T1);
+    const daily = dated.withSchedule(null, null, T1);
+    expect(daily.onlyOn).toBeNull();
+    expect(daily.weekdays).toBeNull();
+  });
+
+  it('withSchedule: 同じ日付（別のインスタンスでも）なら自身を返す。別の日付なら変わる', () => {
+    const item = bento();
+    expect(item.withSchedule(null, LocalDate.of(2026, 12, 10), T1)).toBe(item);
+    expect(item.withSchedule(null, D11, T1).onlyOn).toBe(D11);
+  });
+
+  it('withSchedule: 曜日と日付の両方は ValidationError（field: onlyOn）', () => {
+    expect(() => bento().withSchedule([1], D10, T1)).toThrow(expect.objectContaining({ field: 'onlyOn' }));
+  });
+
+  it('チェック・名前の変更をしても日付は残る', () => {
+    const item = bento().check(T1).withName('お弁当箱', T1);
+    expect(item.onlyOn).toBe(D10);
   });
 });

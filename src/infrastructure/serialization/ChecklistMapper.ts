@@ -6,6 +6,7 @@ import {
   isRecord,
   parseDate,
   parseDateOrNull,
+  parseLocalDateOrNull,
   requireNumber,
   requireNumberArrayOrNull,
   requireString,
@@ -24,6 +25,7 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     checkedBy: requireStringOrNull(raw, 'checkedBy', path),
     icon: requireStringOrNull(raw, 'icon', path),
     weekdays: requireNumberArrayOrNull(raw, 'weekdays', path),
+    onlyOn: parseLocalDateOrNull(raw, 'onlyOn', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -50,6 +52,7 @@ export const ChecklistMapper = {
           checkedBy: i.checkedBy,
           icon: i.icon,
           weekdays: i.weekdays === null ? null : [...i.weekdays],
+          onlyOn: i.onlyOn?.toString() ?? null,
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),

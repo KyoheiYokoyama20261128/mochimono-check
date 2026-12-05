@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Checklist } from '../../domain/checklist/Checklist';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { diffChecklist } from './checklistDiff';
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 28, 7, 0) + m * 60_000);
@@ -67,6 +68,34 @@ describe('diffChecklist', () => {
       items: snap.items.map((i) => (i.id === 'i1' ? { ...i, weekdays: null } : i)),
     });
     expect(diffChecklist(b, toEveryDay, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
+  });
+
+  it('今回だけの日付の変更は items_only・その1行（5.10）', () => {
+    const b = base();
+    const p = diffChecklist(b, b.updateItem('i2', { onlyOn: LocalDate.of(2026, 12, 10) }, at(10)), 'h1');
+    expect(p?.mode).toBe('items_only');
+    expect(p?.upsertItems).toHaveLength(1);
+    expect(p?.upsertItems[0]).toMatchObject({ id: 'i2', only_on: '2026-12-10', weekdays: null });
+  });
+
+  it('updatedAt が同じでも only_on が違えば送る', () => {
+    const b = base().updateItem('i1', { onlyOn: LocalDate.of(2026, 12, 10) }, at(5));
+    const snap = b.toSnapshot();
+    const changed = Checklist.restore({
+      ...snap,
+      items: snap.items.map((i) => (i.id === 'i1' ? { ...i, onlyOn: LocalDate.of(2026, 12, 11) } : i)),
+    });
+    expect(diffChecklist(b, changed, 'h1')?.upsertItems.map((i) => i.id)).toEqual(['i1']);
+    const same = Checklist.restore({ ...snap, items: snap.items.map((i) => ({ ...i, onlyOn: i.onlyOn })) });
+    expect(diffChecklist(b, same, 'h1')).toBeNull();
+  });
+
+  it('終わった持ち物を消すリセットは update・消した持ち物は deleteItemIds（5.10）', () => {
+    const b = base().updateItem('i2', { onlyOn: LocalDate.of(2026, 12, 10) }, at(5));
+    const p = diffChecklist(b, b.reset(at(10), 'm1', LocalDate.of(2026, 12, 11)), 'h1');
+    expect(p?.mode).toBe('update');
+    expect(p?.upsertItems).toEqual([]);
+    expect(p?.deleteItemIds).toEqual(['i2']);
   });
 
   it('名前変更なら update・持ち物0行', () => {

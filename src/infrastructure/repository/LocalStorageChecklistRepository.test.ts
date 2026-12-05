@@ -74,12 +74,12 @@ describe('LocalStorageChecklistRepository', () => {
     expect(loaded?.toSnapshot()).toEqual(c.toSnapshot());
   });
 
-  it('キー mochimono-check:v1 に schemaVersion 4 の JSON で保存する（キー名の v1 は保存場所の世代、9.7）', async () => {
+  it('キー mochimono-check:v1 に schemaVersion 5 の JSON で保存する（キー名の v1 は保存場所の世代、9.7）', async () => {
     await repo.save(list('c1', '保育園', 0));
     expect(STORAGE_KEY).toBe('mochimono-check:v1');
     expect(storage.keys()).toEqual([STORAGE_KEY]);
     const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
-    expect(root.schemaVersion).toBe(4);
+    expect(root.schemaVersion).toBe(5);
     expect(root.exportedAt).toBeUndefined();
     expect(root.checklists[0].lastResetBy).toBeNull();
     expect(root.checklists[0].items[0].checkedAt).toBe('2026-11-28T07:02:00.000Z');
@@ -88,7 +88,7 @@ describe('LocalStorageChecklistRepository', () => {
     expect(root.checklists[0].items[0].weekdays).toBeNull();
   });
 
-  it('第1段階（schemaVersion 1）のデータを読み込め、次に保存すると v4 で書く', async () => {
+  it('第1段階（schemaVersion 1）のデータを読み込め、次に保存すると v5 で書く', async () => {
     const v1 = {
       schemaVersion: 1,
       checklists: [
@@ -123,7 +123,7 @@ describe('LocalStorageChecklistRepository', () => {
     expect(logger.warn).not.toHaveBeenCalled();
     await r.save(c!.rename('保育園（月）', at(30)));
     const root = JSON.parse(storage.getItem(STORAGE_KEY)!);
-    expect(root.schemaVersion).toBe(4);
+    expect(root.schemaVersion).toBe(5);
     expect(root.checklists[0].lastResetBy).toBeNull();
     expect(root.checklists[0].items[0].checkedBy).toBeNull();
     expect(root.checklists[0].items[0].icon).toBeNull();
@@ -338,14 +338,14 @@ describe('LocalStorageChecklistRepository', () => {
   });
 
   describe('アプリより新しい schemaVersion のデータ', () => {
-    const newer = '{"schemaVersion":5,"checklists":[]}';
+    const newer = '{"schemaVersion":6,"checklists":[]}';
 
     it('読み込みは NewerDataVersionError になり、退避も書き直しもしない', async () => {
       storage.setItem(STORAGE_KEY, newer);
       const r = newRepo();
       const error = await r.findAll().catch((e: unknown) => e);
       expect(error).toBeInstanceOf(NewerDataVersionError);
-      expect((error as NewerDataVersionError).schemaVersion).toBe(5);
+      expect((error as NewerDataVersionError).schemaVersion).toBe(6);
       expect((error as Error).message).toBe('新しいバージョンのデータです。アプリを再読み込みしてください');
       await expect(r.findById('x')).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(storage.keys()).toEqual([STORAGE_KEY]);
@@ -368,7 +368,7 @@ describe('LocalStorageChecklistRepository', () => {
     });
 
     it('リストの中身が今の形式で読めなくても、新しい形式なら壊れたデータとは扱わない', async () => {
-      const raw = JSON.stringify({ schemaVersion: 5, checklists: [{ id: 'c1', unknownField: true }] });
+      const raw = JSON.stringify({ schemaVersion: 6, checklists: [{ id: 'c1', unknownField: true }] });
       storage.setItem(STORAGE_KEY, raw);
       await expect(newRepo().findAll()).rejects.toBeInstanceOf(NewerDataVersionError);
       expect(storage.getItem(STORAGE_KEY)).toBe(raw);

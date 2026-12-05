@@ -1,3 +1,4 @@
+import { LocalDate } from '../shared/LocalDate';
 import { ValidationError } from './errors';
 
 /** リスト名・持ち物名の最大文字数 */
@@ -93,6 +94,26 @@ export function normalizeWeekdays(value: unknown): readonly Weekday[] | null {
 export function sameWeekdays(a: readonly Weekday[] | null, b: readonly Weekday[] | null): boolean {
   if (a === null || b === null) return a === b;
   return a.length === b.length && a.every((d, i) => d === b[i]);
+}
+
+/** 今回だけの持ち物の日付（design.md 5.10）を検証する。null は今回だけでない。LocalDate 以外は ValidationError */
+export function validateOnlyOnOrNull(value: unknown): LocalDate | null {
+  if (value === null) return null;
+  if (!(value instanceof LocalDate)) throw new ValidationError('日付が不正です', 'onlyOn');
+  return value;
+}
+
+/** 使う日（曜日と日付）の組み合わせを検証する。両方が指定されていたら ValidationError（design.md 5.10） */
+export function validateSchedule(weekdays: readonly Weekday[] | null, onlyOn: LocalDate | null): void {
+  if (weekdays !== null && onlyOn !== null) {
+    throw new ValidationError('曜日と日付は同時に指定できません', 'onlyOn');
+  }
+}
+
+/** 日付（null 可）が同じか */
+export function sameLocalDate(a: LocalDate | null, b: LocalDate | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.equals(b);
 }
 
 /** 「誰が」の ID（null か空でない文字列）を検証する */

@@ -462,6 +462,39 @@
   color: var(--color-on-accent);
 }
 
+/* D2 使う日（design.md 5.10）。fieldset の枠を消す */
+.schedule-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.schedule-field legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.schedule-field__date {
+  /* iPhone の日付の入力は中身の幅で縮むので、ほかの入力欄とそろえる */
+  width: 100%;
+  min-height: var(--tap-min);
+}
+
+/* D2 アドバイスから開いたときの元の情報（design.md 5.10） */
+.item-editor__reference {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-small);
+  background: var(--color-surface-pressed);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.item-editor__reference-label {
+  color: var(--color-text-muted);
+}
+
 /* ---- 空状態・メッセージ ---- */
 .empty-state {
   display: flex;
@@ -770,6 +803,16 @@
 }
 
 /* ---- 持ち物編集 ---- */
+/* 日付が過ぎた今回だけの持ち物（次のリセットで消える。design.md 5.10） */
+.edit-row--expired .edit-row__main {
+  color: var(--color-text-muted);
+}
+
+.edit-row--expired .weekday-mark {
+  background: var(--color-surface-pressed);
+  color: var(--color-text-muted);
+}
+
 .edit-row {
   display: flex;
   align-items: center;
