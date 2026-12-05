@@ -845,9 +845,28 @@
   background: var(--color-surface-pressed);
 }
 
+/* 名前と使う日の印。印は名前の後ろに並べ、入らなければ次の行へ（左に余白を付けない） */
 .edit-row__label {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+}
+
+.edit-row__label .weekday-mark {
+  margin-left: 0;
+}
+
+/* 長い名前（資料から足した持ち物など）は2行までで省略する（全体は編集シートで見る） */
+.edit-row__name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
