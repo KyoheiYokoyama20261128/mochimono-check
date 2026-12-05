@@ -4,8 +4,8 @@ import { CURRENT_SCHEMA_VERSION, migrate, MIGRATIONS, type Migration } from './m
 
 describe('migrate', () => {
   it('現在のバージョンはそのまま返す', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(4);
-    const root = { schemaVersion: 4, checklists: [] };
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+    const root = { schemaVersion: 5, checklists: [] };
     expect(migrate(root)).toEqual(root);
   });
 
@@ -22,13 +22,13 @@ describe('migrate', () => {
   it('現在より新しい整数の schemaVersion は NewerSchemaVersionError（壊れたデータと区別する）', () => {
     const error = (() => {
       try {
-        migrate({ schemaVersion: 5, checklists: [] });
+        migrate({ schemaVersion: 6, checklists: [] });
       } catch (e) {
         return e;
       }
     })();
     expect(error).toBeInstanceOf(NewerSchemaVersionError);
-    expect((error as NewerSchemaVersionError).schemaVersion).toBe(5);
+    expect((error as NewerSchemaVersionError).schemaVersion).toBe(6);
     expect(() => migrate({ schemaVersion: 4 }, {}, 3)).toThrow(NewerSchemaVersionError);
   });
 
@@ -121,23 +121,23 @@ describe('MIGRATIONS[1]（v1 → v2、9.7）', () => {
 
   it('checklists が配列でなければそのまま（Mapper が CorruptDataError にする）', () => {
     expect(MIGRATIONS[1]!({ schemaVersion: 1, checklists: {} })).toEqual({ schemaVersion: 2, checklists: {} });
-    expect(migrate({ schemaVersion: 1 })).toEqual({ schemaVersion: 4, checklists: undefined });
+    expect(migrate({ schemaVersion: 1 })).toEqual({ schemaVersion: 5, checklists: undefined });
   });
 
   it('リストが0件でも移行できる', () => {
-    expect(migrate({ schemaVersion: 1, checklists: [] })).toEqual({ schemaVersion: 4, checklists: [] });
+    expect(migrate({ schemaVersion: 1, checklists: [] })).toEqual({ schemaVersion: 5, checklists: [] });
   });
 
-  it('migrate は v1 から v4 まで続けて移行する（誰が・icon・weekdays はすべて null）', () => {
+  it('migrate は v1 から v5 まで続けて移行する（誰が・icon・weekdays・onlyOn はすべて null）', () => {
     const migrated = migrate(v1);
     expect(migrated).toEqual({
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: v1.exportedAt,
       checklists: [
         {
           ...v1.checklists[0],
           lastResetBy: null,
-          items: [{ ...v1.checklists[0]!.items[0], checkedBy: null, icon: null, weekdays: null }],
+          items: [{ ...v1.checklists[0]!.items[0], checkedBy: null, icon: null, weekdays: null, onlyOn: null }],
         },
       ],
     });
@@ -172,7 +172,7 @@ describe('MIGRATIONS[2]（v2 → v3、5.7）', () => {
     ],
   };
 
-  it('持ち物に icon: null を入れ、他はそのまま残す（続けて v4 の weekdays: null も入る）', () => {
+  it('持ち物に icon: null を入れ、他はそのまま残す（続けて v4 の weekdays・v5 の onlyOn も null で入る）', () => {
     expect(MIGRATIONS[2]!(v2)).toEqual({
       ...v2,
       schemaVersion: 3,
@@ -180,8 +180,10 @@ describe('MIGRATIONS[2]（v2 → v3、5.7）', () => {
     });
     expect(migrate(v2)).toEqual({
       ...v2,
-      schemaVersion: 4,
-      checklists: [{ ...v2.checklists[0], items: [{ ...v2.checklists[0]!.items[0], icon: null, weekdays: null }] }],
+      schemaVersion: 5,
+      checklists: [
+        { ...v2.checklists[0], items: [{ ...v2.checklists[0]!.items[0], icon: null, weekdays: null, onlyOn: null }] },
+      ],
     });
   });
 
@@ -239,11 +241,12 @@ describe('MIGRATIONS[3]（v3 → v4、5.9）', () => {
   };
 
   it('持ち物に weekdays: null（毎日）を入れ、他はそのまま残す', () => {
-    expect(migrate(v3)).toEqual({
+    expect(MIGRATIONS[3]!(v3)).toEqual({
       ...v3,
       schemaVersion: 4,
       checklists: [{ ...v3.checklists[0], items: [{ ...v3.checklists[0]!.items[0], weekdays: null }] }],
     });
+    expect(migrate(v3).schemaVersion).toBe(5);
   });
 
   it('元のオブジェクトを書き換えない', () => {
@@ -267,5 +270,67 @@ describe('MIGRATIONS[3]（v3 → v4、5.9）', () => {
 
   it('checklists が配列でなければそのまま', () => {
     expect(MIGRATIONS[3]!({ schemaVersion: 3, checklists: {} })).toEqual({ schemaVersion: 4, checklists: {} });
+  });
+});
+
+describe('MIGRATIONS[4]（v4 → v5、5.10）', () => {
+  const v4 = {
+    schemaVersion: 4,
+    exportedAt: '2026-12-05T08:10:00.000Z',
+    checklists: [
+      {
+        id: 'c1',
+        name: '保育園',
+        lastResetAt: null,
+        lastResetBy: null,
+        createdAt: '2026-12-05T07:00:00.000Z',
+        updatedAt: '2026-12-05T07:05:00.000Z',
+        items: [
+          {
+            id: 'i1',
+            name: 'シーツ',
+            quantity: 1,
+            sortOrder: 1000,
+            checkedAt: null,
+            checkedBy: null,
+            icon: 'futon',
+            weekdays: [1],
+            createdAt: '2026-12-05T07:01:00.000Z',
+            updatedAt: '2026-12-05T07:01:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+
+  it('持ち物に onlyOn: null（今回だけでない）を入れ、他はそのまま残す', () => {
+    expect(migrate(v4)).toEqual({
+      ...v4,
+      schemaVersion: 5,
+      checklists: [{ ...v4.checklists[0], items: [{ ...v4.checklists[0]!.items[0], onlyOn: null }] }],
+    });
+  });
+
+  it('元のオブジェクトを書き換えない', () => {
+    const input = structuredClone(v4);
+    migrate(input);
+    expect(input).toEqual(v4);
+  });
+
+  it('壊れたリスト・持ち物はそのまま残す（Mapper で1件ずつ読み飛ばすため）', () => {
+    const raw = {
+      schemaVersion: 4,
+      checklists: [null, 'x', { id: 'c2', items: 'broken' }, { id: 'c3', items: [null, 1, { id: 'i' }] }],
+    };
+    expect(MIGRATIONS[4]!(raw).checklists).toEqual([
+      null,
+      'x',
+      { id: 'c2', items: 'broken' },
+      { id: 'c3', items: [null, 1, { id: 'i', onlyOn: null }] },
+    ]);
+  });
+
+  it('checklists が配列でなければそのまま', () => {
+    expect(MIGRATIONS[4]!({ schemaVersion: 4, checklists: {} })).toEqual({ schemaVersion: 5, checklists: {} });
   });
 });

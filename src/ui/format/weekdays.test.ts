@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
-import { checklistTargetDay, noItemsOnDayText, notNeededText, WEEKDAY_CHOICES, weekdaysMark } from './weekdays';
+import { Item } from '../../domain/checklist/Item';
+import {
+  checklistTargetDay,
+  noItemsOnDayText,
+  notNeededText,
+  onlyOnHint,
+  scheduleMark,
+  WEEKDAY_CHOICES,
+  weekdaysMark,
+} from './weekdays';
 
 describe('weekdaysMark（design.md 5.9）', () => {
   it.each([
@@ -41,5 +50,24 @@ describe('文言', () => {
     expect(notNeededText('today')).toBe('（今日は使いません）');
     expect(noItemsOnDayText('tomorrow')).toBe('明日は持ち物なし');
     expect(noItemsOnDayText('today')).toBe('今日は持ち物なし');
+  });
+});
+
+describe('scheduleMark / onlyOnHint（design.md 5.10）', () => {
+  const t = new Date('2026-12-05T03:00:00Z');
+  const item = (params: { weekdays?: number[]; onlyOn?: LocalDate }) =>
+    Item.create({ id: 'i', name: 'a', sortOrder: 1, ...params }, t);
+  const day = LocalDate.of(2026, 12, 10);
+
+  it('毎日は null、曜日は曜日の印、日付は「12/10(木)」、対象日より前は「・終了」', () => {
+    expect(scheduleMark(item({}), day)).toBeNull();
+    expect(scheduleMark(item({ weekdays: [1] }), day)).toBe('月曜');
+    expect(scheduleMark(item({ onlyOn: LocalDate.of(2026, 12, 10) }), day)).toBe('12/10(木)');
+    expect(scheduleMark(item({ onlyOn: LocalDate.of(2026, 12, 12) }), day)).toBe('12/12(土)');
+    expect(scheduleMark(item({ onlyOn: LocalDate.of(2026, 12, 9) }), day)).toBe('12/9(水)・終了');
+  });
+
+  it('D2 の日付の説明', () => {
+    expect(onlyOnHint(LocalDate.of(2026, 12, 10))).toBe('12/10(木) だけ使います。過ぎたら次のリセットで消えます');
   });
 });

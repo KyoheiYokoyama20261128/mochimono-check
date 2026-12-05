@@ -8,9 +8,11 @@ import { PageHeader } from '../components/PageHeader';
 import { TextField } from '../components/TextField';
 import { checklistShareText, shareLabel } from '../format/checklistShareText';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
+import { checklistTargetDay } from '../format/weekdays';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
+import { useNow } from '../hooks/useNow';
 import type { NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
@@ -155,8 +157,10 @@ function ShareSection({ checklist }: { checklist: Checklist }) {
   const { share } = useServices();
   const [notice, setNotice] = useState<ShareNotice>(null);
   const canShare = share.canShare();
-  const empty = checklist.items.length === 0;
-  const text = () => checklistShareText(checklist.name, checklist.items.map(shareLabel));
+  // 終わった今回だけの持ち物（日付が対象日より前）は送らない（design.md 5.8・5.10）
+  const items = checklist.currentItems(checklistTargetDay(useNow()).date);
+  const empty = items.length === 0;
+  const text = () => checklistShareText(checklist.name, items.map(shareLabel));
 
   const copy = async () => {
     setNotice(null);

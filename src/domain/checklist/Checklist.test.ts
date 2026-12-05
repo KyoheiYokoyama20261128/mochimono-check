@@ -759,14 +759,123 @@ describe('曜日ごとの持ち物（5.9）', () => {
     expect(empty().allCheckedCount()).toBe(0);
   });
 
-  it('hasWeekdayItems: 曜日付きの持ち物が1件でもあれば true', () => {
-    expect(withItems().hasWeekdayItems()).toBe(false);
-    expect(weekly().hasWeekdayItems()).toBe(true);
-    expect(weekly().updateItem('b', { weekdays: null }, at(5)).hasWeekdayItems()).toBe(false);
+  it('hasScheduledItems: 曜日付きの持ち物が1件でもあれば true', () => {
+    expect(withItems().hasScheduledItems()).toBe(false);
+    expect(weekly().hasScheduledItems()).toBe(true);
+    expect(weekly().updateItem('b', { weekdays: null }, at(5)).hasScheduledItems()).toBe(false);
   });
 
   it('toSnapshot → restore で曜日が残る', () => {
     expect(Checklist.restore(weekly().toSnapshot()).getItem('b').weekdays).toEqual([1]);
+  });
+});
+
+describe('今回だけの持ち物（5.10）', () => {
+  const D9 = LocalDate.of(2026, 12, 9);
+  const D10 = LocalDate.of(2026, 12, 10);
+  const D11 = LocalDate.of(2026, 12, 11);
+
+  /** a 着替え（毎日）, b 連絡帳（12/10 だけ）, c タオル（毎日）, d シーツ（月曜） */
+  function oneOff(): Checklist {
+    return withItems()
+      .updateItem('b', { onlyOn: D10 }, at(4))
+      .addItem({ id: 'd', name: 'シーツ', weekdays: [1] }, at(5));
+  }
+
+  it('addItem で日付を付けられる。曜日と両方は ValidationError で、リストは変わらない', () => {
+    const c = empty().addItem({ id: 'a', name: 'お弁当', onlyOn: D10 }, at(1));
+    expect(c.getItem('a').onlyOn).toBe(D10);
+    expect(() => c.addItem({ id: 'b', name: 'x', weekdays: [1], onlyOn: D10 }, at(2))).toThrow(
+      expect.objectContaining({ field: 'onlyOn' }),
+    );
+    expect(c.items).toHaveLength(1);
+  });
+
+  it('updateItem: 日付だけを指定すると曜日は今のまま。曜日付きの持ち物に日付だけを付けると ValidationError', () => {
+    const c = oneOff();
+    expect(c.updateItem('b', { onlyOn: D11 }, at(6)).getItem('b').onlyOn).toBe(D11);
+    expect(c.updateItem('b', { onlyOn: null }, at(6)).getItem('b').onlyOn).toBeNull();
+    expect(c.updateItem('b', { onlyOn: LocalDate.of(2026, 12, 10) }, at(6))).toBe(c);
+    expect(() => c.updateItem('d', { onlyOn: D10 }, at(6))).toThrow(expect.objectContaining({ field: 'onlyOn' }));
+    expect(() => c.updateItem('b', { weekdays: [1] }, at(6))).toThrow(expect.objectContaining({ field: 'onlyOn' }));
+  });
+
+  it('updateItem: 曜日と日付を一緒に指定して、曜日から日付へ・日付から曜日へ変えられる', () => {
+    const c = oneOff();
+    const toDate = c.updateItem('d', { weekdays: null, onlyOn: D11 }, at(6)).getItem('d');
+    expect([toDate.weekdays, toDate.onlyOn]).toEqual([null, D11]);
+    const toWeekday = c.updateItem('b', { weekdays: [3], onlyOn: null }, at(6)).getItem('b');
+    expect([toWeekday.weekdays, toWeekday.onlyOn]).toEqual([[3], null]);
+    expect(c.updateItem('b', { name: 'れんらくちょう' }, at(6)).getItem('b').onlyOn).toBe(D10);
+  });
+
+  it('itemsShownOn: 今回だけの持ち物はその日だけ。曜日の持ち物は使わない日も含む（並び順どおり）', () => {
+    const c = oneOff();
+    expect(c.itemsShownOn(D9).map((i) => i.id)).toEqual(['a', 'c', 'd']);
+    expect(c.itemsShownOn(D10).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(c.itemsShownOn(D11).map((i) => i.id)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('数える系: 今回だけの持ち物はその日だけ数える', () => {
+    const c = oneOff().toggleItem('a', at(10)).toggleItem('c', at(11));
+    expect(c.neededCount(D9)).toBe(2);
+    expect(c.neededCount(D10)).toBe(3);
+    expect(c.isReady(D9)).toBe(true);
+    expect(c.isReady(D10)).toBe(false);
+    expect(c.uncheckedItems(D10).map((i) => i.id)).toEqual(['b']);
+    const done = c.toggleItem('b', at(12));
+    expect(done.checkedCount(D10)).toBe(3);
+    expect(done.isReady(D10)).toBe(true);
+    expect(done.checkedCount(D11)).toBe(2);
+  });
+
+  it('currentItems / expiredItems: 日付が day より前のものが「終わった持ち物」', () => {
+    const c = oneOff();
+    expect(c.currentItems(D10).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(c.expiredItems(D10)).toEqual([]);
+    expect(c.currentItems(D11).map((i) => i.id)).toEqual(['a', 'c', 'd']);
+    expect(c.expiredItems(D11).map((i) => i.id)).toEqual(['b']);
+    expect(c.currentItems(D9).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('reset に day を渡すと、終わった持ち物だけを削除してチェックを外す', () => {
+    const c = oneOff()
+      .addItem({ id: 'e', name: '絵の具', onlyOn: D11 }, at(6))
+      .toggleItem('a', at(10))
+      .toggleItem('b', at(11));
+    const r = c.reset(at(20), 'm1', D11);
+    expect(ids(r)).toEqual(['a', 'c', 'd', 'e']);
+    expect(r.allCheckedCount()).toBe(0);
+    expect(r.lastReset()).toEqual({ at: at(20), by: 'm1' });
+    expect(r.updatedAt).toEqual(at(20));
+  });
+
+  it('reset: 対象日と同じ日・後の日の今回だけの持ち物は残す', () => {
+    const c = oneOff();
+    expect(ids(c.reset(at(20), null, D10))).toEqual(['a', 'b', 'c', 'd']);
+    expect(ids(c.reset(at(20), null, D9))).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('reset: lastResetAt は削除する持ち物の checkedAt も含めて求める', () => {
+    const c = oneOff().toggleItem('b', at(30)); // 未来のチェック（相手の時計が進んでいた等）
+    const r = c.reset(at(20), null, D11);
+    expect(ids(r)).toEqual(['a', 'c', 'd']);
+    expect(r.lastReset()?.at).toEqual(at(30));
+  });
+
+  it('reset: day を省略すると削除しない', () => {
+    expect(ids(oneOff().reset(at(20)))).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('hasScheduledItems: 日付の付いた持ち物があれば true', () => {
+    expect(withItems().updateItem('b', { onlyOn: D10 }, at(4)).hasScheduledItems()).toBe(true);
+  });
+
+  it('toSnapshot → restore で日付が残る。曜日と両方ある保存データは ValidationError', () => {
+    const snapshot = oneOff().toSnapshot();
+    expect(Checklist.restore(snapshot).getItem('b').onlyOn?.equals(D10)).toBe(true);
+    const broken = { ...snapshot, items: snapshot.items.map((i) => (i.id === 'b' ? { ...i, weekdays: [1] } : i)) };
+    expect(() => Checklist.restore(broken)).toThrow(ValidationError);
   });
 });
 
@@ -807,6 +916,13 @@ describe('duplicate（5.5）', () => {
     const source = withItems().updateItem('b', { weekdays: [1, 4] }, at(4));
     const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
     expect(copy.items.map((i) => i.weekdays)).toEqual([null, [1, 4], null]);
+  });
+
+  it('今回だけの日付もコピーする（終わったものも。5.10）', () => {
+    const d = LocalDate.of(2026, 12, 10);
+    const source = withItems().updateItem('c', { onlyOn: d }, at(4));
+    const copy = source.duplicate({ newId: 'c2', newName: 'x', newItemId: counter() }, at(20));
+    expect(copy.items.map((i) => i.onlyOn)).toEqual([null, null, d]);
   });
 
   it('ID はすべて元と異なり、重ならない', () => {

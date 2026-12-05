@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { Checklist } from '../../domain/checklist/Checklist';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import type {
   ChecklistDtoV1,
   ChecklistDtoV2,
   ChecklistDtoV3,
   ChecklistDtoV4,
+  ChecklistDtoV5,
   StorageRootV1,
   StorageRootV2,
   StorageRootV3,
   StorageRootV4,
+  StorageRootV5,
 } from './ChecklistDto';
 import { ChecklistMapper } from './ChecklistMapper';
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
@@ -73,10 +76,16 @@ function validDtoV3(): ChecklistDtoV3 {
   return { ...v2, items: v2.items.map((i, n) => ({ ...i, icon: n === 0 ? 'long-sleeve' : null })) };
 }
 
-/** 現在（v4）の形式のリスト。2件目は月・木だけ使う（5.9） */
-function validDto(): ChecklistDtoV4 {
+/** v4 の形式のリスト。2件目は月・木だけ使う（5.9） */
+function validDtoV4(): ChecklistDtoV4 {
   const v3 = validDtoV3();
   return { ...v3, items: v3.items.map((i, n) => ({ ...i, weekdays: n === 1 ? [1, 4] : null })) };
+}
+
+/** 現在（v5）の形式のリスト。1件目は 12/10 だけ使う（5.10） */
+function validDto(): ChecklistDtoV5 {
+  const v4 = validDtoV4();
+  return { ...v4, items: v4.items.map((i, n) => ({ ...i, onlyOn: n === 0 ? '2026-12-10' : null })) };
 }
 
 describe('ChecklistMapper.toDto / fromDto', () => {
@@ -140,6 +149,19 @@ describe('ChecklistMapper.toDto / fromDto', () => {
     expect(ChecklistMapper.toDto(ChecklistMapper.fromDto(messy)).items[1]?.weekdays).toEqual([1, 4]);
   });
 
+  it('onlyOn を書いて読む（5.10）', () => {
+    const c = Checklist.create({ id: 'c', name: 'x', now: at(0) }).addItem(
+      { id: 'i', name: 'お弁当', onlyOn: LocalDate.of(2026, 12, 9) },
+      at(1),
+    );
+    const dto = ChecklistMapper.toDto(c);
+    expect(dto.items[0]?.onlyOn).toBe('2026-12-09');
+    expect(ChecklistMapper.fromDto(dto).getItem('i').onlyOn?.equals(LocalDate.of(2026, 12, 9))).toBe(true);
+    const restored = ChecklistMapper.fromDto(validDto());
+    expect(restored.getItem('0b9e').onlyOn?.toString()).toBe('2026-12-10');
+    expect(restored.getItem('4a7d').onlyOn).toBeNull();
+  });
+
   it('タイムゾーン付きの日時も読める', () => {
     const dto = { ...validDto(), createdAt: '2026-11-28T16:00:00+09:00' };
     expect(ChecklistMapper.fromDto(dto).createdAt.toISOString()).toBe('2026-11-28T07:00:00.000Z');
@@ -198,6 +220,13 @@ describe('ChecklistMapper.toDto / fromDto', () => {
     ['weekdays が範囲外（7）', (d) => ({ ...d, items: [{ ...d.items[0], weekdays: [7] }] })],
     ['weekdays が小数', (d) => ({ ...d, items: [{ ...d.items[0], weekdays: [1.5] }] })],
     ['v3 の形式のまま（weekdays がない）', () => validDtoV3()],
+    ['onlyOn がない', (d) => ({ ...d, items: [{ ...d.items[0], onlyOn: undefined }] })],
+    ['onlyOn が数値', (d) => ({ ...d, items: [{ ...d.items[0], onlyOn: 20261210 }] })],
+    ['onlyOn の形式が違う', (d) => ({ ...d, items: [{ ...d.items[0], onlyOn: '2026/12/10' }] })],
+    ['onlyOn が日時', (d) => ({ ...d, items: [{ ...d.items[0], onlyOn: '2026-12-10T00:00:00.000Z' }] })],
+    ['onlyOn が存在しない日付', (d) => ({ ...d, items: [{ ...d.items[0], onlyOn: '2026-02-30' }] })],
+    ['曜日と日付の両方', (d) => ({ ...d, items: [{ ...d.items[0], weekdays: [1], onlyOn: '2026-12-10' }] })],
+    ['v4 の形式のまま（onlyOn がない）', () => validDtoV4()],
     ['持ち物 ID の重複', (d) => ({ ...d, items: [d.items[0], d.items[0]] })],
   ];
 
@@ -208,20 +237,32 @@ describe('ChecklistMapper.toDto / fromDto', () => {
 });
 
 describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
-  it('schemaVersion 4 の root を作る（exportedAt は指定時のみ）', () => {
+  it('schemaVersion 5 の root を作る（exportedAt は指定時のみ）', () => {
     const root = ChecklistMapper.toStorageRoot([sample()]);
-    expect(root.schemaVersion).toBe(4);
+    expect(root.schemaVersion).toBe(5);
     expect('exportedAt' in root).toBe(false);
     expect(root.checklists).toHaveLength(1);
     expect(ChecklistMapper.toStorageRoot([], at(10)).exportedAt).toBe('2026-11-28T07:10:00.000Z');
   });
 
   it('root から各リストの DTO を取り出す', () => {
-    const root: StorageRootV4 = { schemaVersion: 4, checklists: [validDto()] };
+    const root: StorageRootV5 = { schemaVersion: 5, checklists: [validDto()] };
     expect(ChecklistMapper.rawChecklistsFromRoot(root)).toEqual([validDto()]);
   });
 
-  it('v3 の root は v4 に移行して取り出し、weekdays は null（毎日）で読める', () => {
+  it('v4 の root は v5 に移行して取り出し、onlyOn は null（今回だけでない）で読める', () => {
+    const root: StorageRootV4 = { schemaVersion: 4, checklists: [validDtoV4()] };
+    const [raw] = ChecklistMapper.rawChecklistsFromRoot(root);
+    const c = ChecklistMapper.fromDto(raw);
+    expect(c.items.map((i) => i.onlyOn)).toEqual([null, null]);
+    expect(c.getItem('4a7d').weekdays).toEqual([1, 4]);
+    expect(ChecklistMapper.toDto(c)).toEqual({
+      ...validDtoV4(),
+      items: validDtoV4().items.map((i) => ({ ...i, onlyOn: null })),
+    });
+  });
+
+  it('v3 の root は v5 に移行して取り出し、weekdays・onlyOn は null（毎日）で読める', () => {
     const root: StorageRootV3 = { schemaVersion: 3, checklists: [validDtoV3()] };
     const [raw] = ChecklistMapper.rawChecklistsFromRoot(root);
     const c = ChecklistMapper.fromDto(raw);
@@ -229,11 +270,11 @@ describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
     expect(c.getItem('0b9e').icon).toBe('long-sleeve');
     expect(ChecklistMapper.toDto(c)).toEqual({
       ...validDtoV3(),
-      items: validDtoV3().items.map((i) => ({ ...i, weekdays: null })),
+      items: validDtoV3().items.map((i) => ({ ...i, weekdays: null, onlyOn: null })),
     });
   });
 
-  it('v2 の root は v4 に移行して取り出し、icon・weekdays は null で読める', () => {
+  it('v2 の root は v5 に移行して取り出し、icon・weekdays・onlyOn は null で読める', () => {
     const root: StorageRootV2 = { schemaVersion: 2, checklists: [validDtoV2()] };
     const [raw] = ChecklistMapper.rawChecklistsFromRoot(root);
     const c = ChecklistMapper.fromDto(raw);
@@ -241,11 +282,11 @@ describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
     expect(c.lastResetBy).toBe('member-mama');
     expect(ChecklistMapper.toDto(c)).toEqual({
       ...validDtoV2(),
-      items: validDtoV2().items.map((i) => ({ ...i, icon: null, weekdays: null })),
+      items: validDtoV2().items.map((i) => ({ ...i, icon: null, weekdays: null, onlyOn: null })),
     });
   });
 
-  it('v1 の root は v4 に移行して取り出し、誰が・icon・weekdays は null で読める', () => {
+  it('v1 の root は v5 に移行して取り出し、誰が・icon・weekdays・onlyOn は null で読める', () => {
     const root: StorageRootV1 = { schemaVersion: 1, checklists: [validDtoV1()] };
     const [raw] = ChecklistMapper.rawChecklistsFromRoot(root);
     const c = ChecklistMapper.fromDto(raw);
@@ -254,16 +295,16 @@ describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
     expect(c.lastResetAt?.toISOString()).toBe('2026-11-28T06:50:00.000Z');
     expect(c.getItem('0b9e').checkedAt?.toISOString()).toBe('2026-11-28T12:10:00.000Z');
     expect(c.isItemChecked('0b9e')).toBe(true);
-    // 書き直すと v4 の形になる
+    // 書き直すと v5 の形になる
     expect(ChecklistMapper.toDto(c)).toEqual({
       ...validDtoV1(),
       lastResetBy: null,
-      items: validDtoV1().items.map((i) => ({ ...i, checkedBy: null, icon: null, weekdays: null })),
+      items: validDtoV1().items.map((i) => ({ ...i, checkedBy: null, icon: null, weekdays: null, onlyOn: null })),
     });
   });
 
-  it('v5 の root は NewerSchemaVersionError', () => {
-    expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 5, checklists: [] })).toThrow(
+  it('v6 の root は NewerSchemaVersionError', () => {
+    expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 6, checklists: [] })).toThrow(
       NewerSchemaVersionError,
     );
   });
@@ -278,6 +319,7 @@ describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
     expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 2, checklists: {} })).toThrow(CorruptDataError);
     expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 3, checklists: {} })).toThrow(CorruptDataError);
     expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 4, checklists: {} })).toThrow(CorruptDataError);
+    expect(() => ChecklistMapper.rawChecklistsFromRoot({ schemaVersion: 5, checklists: {} })).toThrow(CorruptDataError);
   });
 });
 
@@ -287,7 +329,7 @@ describe('JsonChecklistSerializer', () => {
   it('serialize → deserialize で同じ内容に戻る', () => {
     const lists = [sample(), Checklist.create({ id: 'c2', name: '旅行', now: at(9) })];
     const json = serializer.serialize(lists, at(10));
-    expect(JSON.parse(json)).toMatchObject({ schemaVersion: 4, exportedAt: '2026-11-28T07:10:00.000Z' });
+    expect(JSON.parse(json)).toMatchObject({ schemaVersion: 5, exportedAt: '2026-11-28T07:10:00.000Z' });
     expect(serializer.deserialize(json).map((c) => c.toSnapshot())).toEqual(lists.map((c) => c.toSnapshot()));
   });
 
@@ -311,7 +353,14 @@ describe('JsonChecklistSerializer', () => {
     const v3Backup = { schemaVersion: 3, exportedAt: '2026-12-04T12:00:00.000Z', checklists: [validDtoV3()] };
     const [c] = serializer.deserialize(JSON.stringify(v3Backup));
     expect(c?.items.map((i) => i.weekdays)).toEqual([null, null]);
-    expect(c?.hasWeekdayItems()).toBe(false);
+    expect(c?.hasScheduledItems()).toBe(false);
+  });
+
+  it('v4 のバックアップを読み込める（今回だけの持ち物なし）', () => {
+    const v4Backup = { schemaVersion: 4, exportedAt: '2026-12-05T12:00:00.000Z', checklists: [validDtoV4()] };
+    const [c] = serializer.deserialize(JSON.stringify(v4Backup));
+    expect(c?.items.map((i) => i.onlyOn)).toEqual([null, null]);
+    expect(c?.items.map((i) => i.weekdays)).toEqual([null, [1, 4]]);
   });
 
   it('v1 のバックアップでも1件でも不正なら全体を拒否する', () => {
@@ -319,24 +368,29 @@ describe('JsonChecklistSerializer', () => {
     expect(() => serializer.deserialize(JSON.stringify(bad))).toThrow(CorruptDataError);
   });
 
-  it('v5 のバックアップは NewerSchemaVersionError', () => {
-    expect(() => serializer.deserialize(JSON.stringify({ schemaVersion: 5, checklists: [] }))).toThrow(
+  it('v6 のバックアップは NewerSchemaVersionError', () => {
+    expect(() => serializer.deserialize(JSON.stringify({ schemaVersion: 6, checklists: [] }))).toThrow(
       NewerSchemaVersionError,
     );
   });
 
   it('不正な JSON・1件でも不正なリスト・リスト ID の重複は CorruptDataError', () => {
     expect(() => serializer.deserialize('{')).toThrow(CorruptDataError);
-    const bad = { schemaVersion: 4, checklists: [validDto(), { ...validDto(), id: 'x', name: '' }] };
+    const bad = { schemaVersion: 5, checklists: [validDto(), { ...validDto(), id: 'x', name: '' }] };
     expect(() => serializer.deserialize(JSON.stringify(bad))).toThrow(CorruptDataError);
-    const badIcon = { schemaVersion: 4, checklists: [validDto(), { ...validDto(), id: 'x', items: [{ ...validDto().items[0], icon: 'X' }] }] };
+    const badIcon = { schemaVersion: 5, checklists: [validDto(), { ...validDto(), id: 'x', items: [{ ...validDto().items[0], icon: 'X' }] }] };
     expect(() => serializer.deserialize(JSON.stringify(badIcon))).toThrow(CorruptDataError);
     const badWeekdays = {
-      schemaVersion: 4,
+      schemaVersion: 5,
       checklists: [validDto(), { ...validDto(), id: 'x', items: [{ ...validDto().items[0], weekdays: [0, 9] }] }],
     };
     expect(() => serializer.deserialize(JSON.stringify(badWeekdays))).toThrow(CorruptDataError);
-    const dup = { schemaVersion: 4, checklists: [validDto(), validDto()] };
+    const badOnlyOn = {
+      schemaVersion: 5,
+      checklists: [validDto(), { ...validDto(), id: 'x', items: [{ ...validDto().items[0], onlyOn: '2026-12-32' }] }],
+    };
+    expect(() => serializer.deserialize(JSON.stringify(badOnlyOn))).toThrow(CorruptDataError);
+    const dup = { schemaVersion: 5, checklists: [validDto(), validDto()] };
     expect(() => serializer.deserialize(JSON.stringify(dup))).toThrow(CorruptDataError);
   });
 });

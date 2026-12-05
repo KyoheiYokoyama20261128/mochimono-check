@@ -10,7 +10,8 @@ export function checklistShareText(name: string, labels: readonly string[]): str
   return [`${name}の持ち物`, ...labels.map((label) => `・${label}`)].join('\n');
 }
 
-/** 文面の1行分「着替え ×3」。曜日付きなら「シーツ（月曜）」（design.md 5.9） */
-export function shareLabel(item: Pick<Item, 'label' | 'weekdays'>): string {
+/** 文面の1行分「着替え ×3」。曜日付きなら「シーツ（月曜）」（design.md 5.9）、今回だけなら「お弁当（12/10だけ）」（5.10） */
+export function shareLabel(item: Pick<Item, 'label' | 'weekdays' | 'onlyOn'>): string {
+  if (item.onlyOn !== null) return `${item.label}（${item.onlyOn.month}/${item.onlyOn.day}だけ）`;
   return item.weekdays === null ? item.label : `${item.label}（${weekdaysMark(item.weekdays)}）`;
 }

@@ -276,6 +276,28 @@
   color: var(--color-text-muted);
 }
 
+/* 「持ち物に追加」ボタン付きの行（design.md 5.10）。文字は左、ボタンは右 */
+.advice-info__item--addable {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.advice-info__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.advice-info__add {
+  flex: 0 0 auto;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .advice-info__more > summary {
   min-height: var(--tap-min);
   display: flex;

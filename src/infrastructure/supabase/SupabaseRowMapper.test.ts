@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Checklist } from '../../domain/checklist/Checklist';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { CorruptDataError } from '../serialization/errors';
 import type { ChecklistWithItemsRow } from './rows';
 import { SupabaseRowMapper } from './SupabaseRowMapper';
@@ -13,6 +14,11 @@ function sample(): Checklist {
     .toggleItem('i1', at(3), 'm1')
     .reset(at(4), 'm2')
     .toggleItem('i2', at(5), 'm1');
+}
+
+/** 今回だけの持ち物（5.10）のあるリスト */
+function withOnlyOn(): Checklist {
+  return sample().addItem({ id: 'i3', name: 'お弁当', onlyOn: LocalDate.of(2026, 12, 10) }, at(6));
 }
 
 /** PostgREST が返す形（timestamptz は +00:00 付き） */
@@ -37,6 +43,7 @@ function serverRow(): ChecklistWithItemsRow {
         checked_by: null,
         icon: null,
         weekdays: [5],
+        only_on: null,
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T06:01:00+00:00',
       },
@@ -51,6 +58,7 @@ function serverRow(): ChecklistWithItemsRow {
         checked_by: 'm1',
         icon: 'long-sleeve',
         weekdays: null,
+        only_on: '2026-12-10',
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T07:30:00.5+00:00',
       },
@@ -78,6 +86,23 @@ describe('SupabaseRowMapper', () => {
     expect(c.items[1]?.checkedBy).toBeNull();
     expect(c.items.map((i) => i.icon)).toEqual(['long-sleeve', null]);
     expect(c.items.map((i) => i.weekdays)).toEqual([null, [5]]);
+    expect(c.items.map((i) => i.onlyOn?.toString() ?? null)).toEqual(['2026-12-10', null]);
+  });
+
+  it('only_on を書いて往復できる。行に only_on のキーが無ければ null として読む（5.10）', () => {
+    const c = withOnlyOn();
+    const row = SupabaseRowMapper.toChecklistWithItemsRow(c, 'h1');
+    expect(row.items.map((i) => i.only_on)).toEqual([null, null, '2026-12-10']);
+    expect(SupabaseRowMapper.fromRow(JSON.parse(JSON.stringify(row))).toSnapshot()).toEqual(c.toSnapshot());
+    const server = serverRow();
+    const withoutOnlyOn = {
+      ...server,
+      items: server.items.map(({ only_on: _omit, ...rest }) => {
+        void _omit;
+        return rest;
+      }),
+    };
+    expect(SupabaseRowMapper.fromRow(withoutOnlyOn).items.map((i) => i.onlyOn)).toEqual([null, null]);
   });
 
   it('weekdays を書く。行に weekdays のキーが無ければ null（毎日）として読む（5.9）', () => {
@@ -155,6 +180,14 @@ describe('SupabaseRowMapper', () => {
     ['weekdays が範囲外', () => {
       const row = serverRow();
       return { ...row, items: [{ ...row.items[0]!, weekdays: [7] }] };
+    }],
+    ['only_on が年月日でない', () => {
+      const row = serverRow();
+      return { ...row, items: [{ ...row.items[0]!, only_on: '2026-12-10T00:00:00+00:00' }] };
+    }],
+    ['曜日と only_on の両方', () => {
+      const row = serverRow();
+      return { ...row, items: [{ ...row.items[0]!, only_on: '2026-12-10' }] };
     }],
     ['数量が範囲外（業務ルール違反）', () => {
       const row = serverRow();

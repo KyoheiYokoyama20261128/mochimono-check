@@ -8,6 +8,7 @@ import { ChecklistNotFoundError } from '../domain/checklist/errors';
 import type { ItemIconId, ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
+import type { LocalDate } from '../domain/shared/LocalDate';
 import { NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
 import { SerialExecutor } from './SerialExecutor';
 
@@ -58,7 +59,8 @@ export class ChecklistService {
 
   /**
    * icon は持ち物のアイコン（design.md 5.7）。省略時はアイコンなし。
-   * weekdays は使う曜日（0=日〜6=土、design.md 5.9）。省略時・null は毎日
+   * weekdays は使う曜日（0=日〜6=土、design.md 5.9）。省略時・null は毎日。
+   * onlyOn は今回だけの持ち物の日付（design.md 5.10）。省略時・null は今回だけでない
    */
   addItem(
     id: ChecklistId,
@@ -66,15 +68,27 @@ export class ChecklistService {
     quantity: number,
     icon: ItemIconId | null = null,
     weekdays: readonly number[] | null = null,
+    onlyOn: LocalDate | null = null,
   ): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.addItem({ id: this.ids.generate(), name, quantity, icon, weekdays }, now));
+    return this.modify(id, (c, now) =>
+      c.addItem({ id: this.ids.generate(), name, quantity, icon, weekdays, onlyOn }, now),
+    );
   }
 
-  /** undefined の項目は変えない。icon: null はアイコンなし、weekdays: null は毎日にする */
+  /**
+   * undefined の項目は変えない。icon: null はアイコンなし、weekdays: null は曜日の指定なし、
+   * onlyOn: null は今回だけでない（design.md 5.10）
+   */
   updateItem(
     id: ChecklistId,
     itemId: ItemId,
-    changes: { name?: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
+    changes: {
+      name?: string;
+      quantity?: number;
+      icon?: ItemIconId | null;
+      weekdays?: readonly number[] | null;
+      onlyOn?: LocalDate | null;
+    },
   ): Promise<Checklist> {
     return this.modify(id, (c, now) => c.updateItem(itemId, changes, now));
   }
@@ -95,8 +109,12 @@ export class ChecklistService {
     return this.modify(id, (c, now) => c.toggleItem(itemId, now, this.members.currentMemberId()), onApplied);
   }
 
-  reset(id: ChecklistId): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.reset(now, this.members.currentMemberId()));
+  /**
+   * 全チェックを外し、終わった今回だけの持ち物（日付が day より前）を削除する（design.md 5.10）。
+   * day はチェック画面の対象日（UI が now から求める。リセットの確認に出す個数と同じ日で数えるため）
+   */
+  reset(id: ChecklistId, day: LocalDate): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.reset(now, this.members.currentMemberId(), day));
   }
 
   /**

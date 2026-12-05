@@ -1,8 +1,10 @@
 import { adviceTargetDate, dayLabelText, type AdviceTarget, type DayLabel } from '../../domain/advice/targetDate';
-import type { Weekday } from '../../domain/checklist/Item';
+import type { Item, Weekday } from '../../domain/checklist/Item';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import { ADVICE_SWITCH_HOUR } from '../../config/adviceDefaults';
+import { shortDateText } from './infoFormat';
 
-// 曜日ごとの持ち物の表示（design.md 5.9）。表示専用の整形だけを置く
+// 曜日ごとの持ち物（design.md 5.9）・今回だけの持ち物（5.10）の表示。表示専用の整形だけを置く
 
 const NAMES: Readonly<Record<Weekday, string>> = { 0: '日', 1: '月', 2: '火', 3: '水', 4: '木', 5: '金', 6: '土' };
 
@@ -46,4 +48,24 @@ export function notNeededText(dayLabel: DayLabel): string {
 /** 一覧のカードで、対象日に使う持ち物が0件のとき「明日は持ち物なし」 */
 export function noItemsOnDayText(dayLabel: DayLabel): string {
   return `${dayLabelText(dayLabel)}は持ち物なし`;
+}
+
+/** チェック画面の今回だけの持ち物の印（design.md 5.10。その日だけ表示するので日付は出さない） */
+export const ONLY_ON_MARK = '今回だけ';
+
+/**
+ * 持ち物の編集（S3）の使う日の印（design.md 5.9・5.10）。曜日は「月曜」「平日」、日付は「12/10(木)」、
+ * 日付が対象日より前（終わった持ち物）は「12/10(木)・終了」。毎日の持ち物は null
+ */
+export function scheduleMark(item: Pick<Item, 'weekdays' | 'onlyOn' | 'isExpiredOn'>, day: LocalDate): string | null {
+  if (item.onlyOn !== null) {
+    const date = shortDateText(item.onlyOn);
+    return item.isExpiredOn(day) ? `${date}・終了` : date;
+  }
+  return item.weekdays === null ? null : weekdaysMark(item.weekdays);
+}
+
+/** D2 の日付の説明「12/10(木) だけ使います。過ぎたら次のリセットで消えます」 */
+export function onlyOnHint(date: LocalDate): string {
+  return `${shortDateText(date)} だけ使います。過ぎたら次のリセットで消えます`;
 }

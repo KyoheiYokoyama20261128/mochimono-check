@@ -5,6 +5,7 @@ import {
   isRecord,
   parseDate,
   parseDateOrNull,
+  parseLocalDateOrNull,
   requireNumber,
   requireNumberArrayOrNull,
   requireString,
@@ -25,6 +26,8 @@ function itemFromRow(raw: unknown, path: string): ItemSnapshot {
     icon: 'icon' in raw ? requireStringOrNull(raw, 'icon', path) : null,
     // 列が無い（マイグレーション 20261208001500 の前の行の形）なら null（毎日）として読む（5.9）
     weekdays: 'weekdays' in raw ? requireNumberArrayOrNull(raw, 'weekdays', path) : null,
+    // 列が無い（マイグレーション 20261209001600 の前の行の形）なら null（今回だけでない）として読む（5.10）
+    onlyOn: 'only_on' in raw ? parseLocalDateOrNull(raw, 'only_on', path) : null,
     createdAt: parseDate(raw, 'created_at', path),
     updatedAt: parseDate(raw, 'updated_at', path),
   };
@@ -78,6 +81,7 @@ export const SupabaseRowMapper = {
       checked_by: s.checkedBy,
       icon: s.icon,
       weekdays: s.weekdays === null ? null : [...s.weekdays],
+      only_on: s.onlyOn?.toString() ?? null,
       created_at: s.createdAt.toISOString(),
       updated_at: s.updatedAt.toISOString(),
     };

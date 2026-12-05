@@ -44,7 +44,7 @@ describe('BackupService', () => {
   it('書き出しは保存形式（schemaVersion・exportedAt 付き）の JSON', async () => {
     const { json } = await backup.exportAll();
     const parsed = JSON.parse(json);
-    expect(parsed.schemaVersion).toBe(4);
+    expect(parsed.schemaVersion).toBe(5);
     expect(parsed.exportedAt).toBe('2026-11-28T12:06:00.000Z');
     expect(parsed.checklists.map((c: { name: string }) => c.name)).toEqual(['保育園', '旅行']);
   });

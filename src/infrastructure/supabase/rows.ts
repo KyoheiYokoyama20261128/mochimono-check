@@ -23,6 +23,8 @@ export interface ItemRow {
   icon: string | null;
   /** 使う曜日（0=日〜6=土、design.md 5.9）。毎日は null */
   weekdays: number[] | null;
+  /** 今回だけの持ち物の日付（"YYYY-MM-DD"、design.md 5.10）。今回だけでなければ null */
+  only_on: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -35,5 +37,5 @@ export interface ChecklistWithItemsRow extends ChecklistRow {
 /** 取得するときの列（items は外部キーで埋め込む） */
 export const CHECKLIST_COLUMNS = 'id, household_id, name, last_reset_at, last_reset_by, created_at, updated_at';
 export const ITEM_COLUMNS =
-  'id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, icon, weekdays, created_at, updated_at';
+  'id, household_id, checklist_id, name, quantity, sort_order, checked_at, checked_by, icon, weekdays, only_on, created_at, updated_at';
 export const CHECKLIST_WITH_ITEMS_SELECT = `${CHECKLIST_COLUMNS}, items(${ITEM_COLUMNS})`;

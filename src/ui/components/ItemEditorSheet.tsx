@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import type { Weekday } from '../../domain/checklist/Item';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
-import { WEEKDAY_CHOICES, weekdaysMark } from '../format/weekdays';
+import { onlyOnHint, WEEKDAY_CHOICES, weekdaysMark } from '../format/weekdays';
 import { itemIconOf, suggestItemIcon } from '../item-icons/itemIcons';
 import { ChevronRightIcon } from './icons';
 import { IconPicker } from './IconPicker';
@@ -10,8 +11,19 @@ import { Modal } from './Modal';
 import { QuantityStepper } from './QuantityStepper';
 import { TextField } from './TextField';
 
+/**
+ * 追加シートに入れておく値（design.md 5.10。アドバイスのシートの「持ち物に追加」から開いたとき）。
+ * 名前の下書きと日付を入れ、元の情報を名前の上に出す
+ */
+export interface ItemEditorPreset {
+  name: string;
+  onlyOn: LocalDate;
+  /** 元の情報「給食：カレー」 */
+  reference: string;
+}
+
 export type ItemEditorTarget =
-  | { kind: 'add' }
+  | { kind: 'add'; preset?: ItemEditorPreset }
   | {
       kind: 'edit';
       itemId: string;
@@ -20,6 +32,8 @@ export type ItemEditorTarget =
       icon: string | null;
       /** 使う曜日（5.9）。毎日は null */
       weekdays: readonly Weekday[] | null;
+      /** 今回だけの持ち物の日付（5.10）。今回だけでなければ null */
+      onlyOn: LocalDate | null;
     };
 
 export interface ItemEditorValues {
@@ -27,13 +41,29 @@ export interface ItemEditorValues {
   quantity: number;
   /** アイコンの ID（5.7）。なしは null */
   icon: string | null;
-  /** 使う曜日（0=日〜6=土、5.9）。毎日は null（7つ全部を選んでもドメインが毎日として保存する） */
+  /** 使う曜日（0=日〜6=土、5.9）。毎日・日付のときは null（7つ全部を選んでもドメインが毎日として保存する） */
   weekdays: Weekday[] | null;
+  /** 今回だけの持ち物の日付（5.10）。毎日・曜日のときは null */
+  onlyOn: LocalDate | null;
 }
+
+/** 使う日の種類（design.md 5.10） */
+type ScheduleMode = 'daily' | 'weekdays' | 'date';
+
+const SCHEDULE_CHOICES: ReadonlyArray<readonly [ScheduleMode, string]> = [
+  ['daily', '毎日'],
+  ['weekdays', '曜日'],
+  ['date', '日付'],
+];
 
 interface Props {
   /** null なら閉じている */
   target: ItemEditorTarget | null;
+  /**
+   * 対象日（checklistTargetDay(now)。12時前は今日、12時以降は明日）。日付を選ぶときの既定で、
+   * これより前の日付は選べない（design.md 5.10）
+   */
+  targetDay: LocalDate;
   onClose: () => void;
   /** 保存。失敗したら例外を投げる（ValidationError は入力欄に表示する） */
   onSubmit: (target: ItemEditorTarget, values: ItemEditorValues) => Promise<void>;
@@ -45,15 +75,16 @@ interface Props {
 }
 
 /** D2 持ち物の追加・編集シート。追加のときは続けて入力できるよう、保存後も開いたままにする */
-export function ItemEditorSheet({ target, onClose, onSubmit, hasSameName }: Props) {
+export function ItemEditorSheet({ target, targetDay, onClose, onSubmit, hasSameName }: Props) {
   const titleId = useId();
   return (
     <Modal open={target !== null} onClose={onClose} variant="sheet" labelledBy={titleId}>
       {target && (
         <ItemForm
-          key={target.kind === 'edit' ? target.itemId : 'add'}
+          key={target.kind === 'edit' ? target.itemId : target.preset ? `add-${target.preset.reference}` : 'add'}
           titleId={titleId}
           target={target}
+          targetDay={targetDay}
           onClose={onClose}
           onSubmit={onSubmit}
           hasSameName={hasSameName}
@@ -63,24 +94,50 @@ export function ItemEditorSheet({ target, onClose, onSubmit, hasSameName }: Prop
   );
 }
 
+/** 開いたときの使う日（編集は今の値、アドバイスから開いた追加は日付、それ以外は毎日） */
+function initialSchedule(target: ItemEditorTarget): { mode: ScheduleMode; date: LocalDate | null } {
+  if (target.kind === 'add') return target.preset ? { mode: 'date', date: target.preset.onlyOn } : { mode: 'daily', date: null };
+  if (target.onlyOn !== null) return { mode: 'date', date: target.onlyOn };
+  return { mode: target.weekdays === null ? 'daily' : 'weekdays', date: null };
+}
+
+/** <input type="date"> の値（空なら null。形の違う値・存在しない日付も null） */
+function parseDateInput(value: string): LocalDate | null {
+  try {
+    return value === '' ? null : LocalDate.parse(value);
+  } catch {
+    return null;
+  }
+}
+
 function ItemForm({
   titleId,
   target,
+  targetDay,
   onClose,
   onSubmit,
   hasSameName,
 }: Omit<Props, 'target'> & { titleId: string; target: ItemEditorTarget }) {
   const isEdit = target.kind === 'edit';
-  const [name, setName] = useState(isEdit ? target.name : '');
+  const preset = target.kind === 'add' ? target.preset : undefined;
+  const initial = initialSchedule(target);
+  const [name, setName] = useState(isEdit ? target.name : (preset?.name ?? ''));
   const [quantity, setQuantity] = useState(isEdit ? target.quantity : 1);
   const [icon, setIcon] = useState<string | null>(isEdit ? target.icon : null);
   // 追加のとき、利用者が自分でアイコンを選んだら、名前からの自動選択をやめる（5.7）
   const [iconChosen, setIconChosen] = useState(isEdit);
   const [weekdays, setWeekdays] = useState<Weekday[]>(isEdit && target.weekdays !== null ? [...target.weekdays] : []);
+  const [mode, setMode] = useState<ScheduleMode>(initial.mode);
+  // 日付の入力欄の値（"YYYY-MM-DD"）。［日付］を選んだときの既定は対象日
+  const [dateText, setDateText] = useState((initial.date ?? targetDay).toString());
   const [picking, setPicking] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; quantity?: string; icon?: string; weekdays?: string }>(
-    {},
-  );
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    quantity?: string;
+    icon?: string;
+    weekdays?: string;
+    onlyOn?: string;
+  }>({});
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,7 +145,9 @@ function ItemForm({
   const iconButtonRef = useRef<HTMLButtonElement>(null);
   const quantityLabelId = useId();
   const iconLabelId = useId();
+  const scheduleLabelId = useId();
   const weekdaysLabelId = useId();
+  const dateHintId = useId();
 
   const toggleWeekday = (day: Weekday) => {
     setWeekdays((current) =>
@@ -101,25 +160,50 @@ function ItemForm({
     if (!iconChosen) setIcon(suggestItemIcon(value));
   };
 
+  /**
+   * 日付の検証（design.md 5.10）。空・対象日より前は保存しない。編集で日付を変えないときは、過ぎた日付のままでもよい。
+   * iPhone の日付の入力は min を守らないことがあるので、保存の前にここで確かめる
+   */
+  const checkDate = (): { date: LocalDate } | { error: string } => {
+    const date = parseDateInput(dateText);
+    if (date === null) return { error: '日付を選んでください' };
+    const unchanged = isEdit && target.onlyOn !== null && target.onlyOn.equals(date);
+    if (!unchanged && date.compareTo(targetDay) < 0) return { error: '過ぎた日付は選べません' };
+    return { date };
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setFieldErrors({});
     setError(null);
     setAdded(null);
+    let onlyOn: LocalDate | null = null;
+    if (mode === 'date') {
+      const checked = checkDate();
+      if ('error' in checked) {
+        setFieldErrors({ onlyOn: checked.error });
+        return;
+      }
+      onlyOn = checked.date;
+    }
+    const chosenWeekdays = mode === 'weekdays' && weekdays.length > 0 ? weekdays : null;
+    setBusy(true);
     try {
-      await onSubmit(target, { name, quantity, icon, weekdays: weekdays.length === 0 ? null : weekdays });
-      if (isEdit) {
+      await onSubmit(target, { name, quantity, icon, weekdays: chosenWeekdays, onlyOn });
+      // 編集と、情報から開いた追加（1件だけ足す。design.md 5.10）は保存したら閉じる
+      if (isEdit || preset) {
         onClose();
         return;
       }
-      // 続けて追加できるように入力欄を空にする
+      // 続けて追加できるように、名前・数量・アイコンは空に、使う日は開いたときの状態に戻す
       setAdded(name.trim());
       setName('');
       setQuantity(1);
       setIcon(null);
       setIconChosen(false);
       setWeekdays([]);
+      setMode(initial.mode);
+      setDateText((initial.date ?? targetDay).toString());
       formRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     } catch (err) {
       const invalid = validationErrorOf(err);
@@ -127,6 +211,7 @@ function ItemForm({
       else if (invalid?.field === 'quantity') setFieldErrors({ quantity: invalid.message });
       else if (invalid?.field === 'icon') setFieldErrors({ icon: invalid.message });
       else if (invalid?.field === 'weekdays') setFieldErrors({ weekdays: invalid.message });
+      else if (invalid?.field === 'onlyOn') setFieldErrors({ onlyOn: invalid.message });
       else setError(errorMessage(err));
     }
     setBusy(false);
@@ -161,12 +246,19 @@ function ItemForm({
       : weekdays.length === WEEKDAY_CHOICES.length
         ? '全部選ぶと毎日です'
         : `${weekdaysMark(weekdays)}だけ使います`;
+  const chosenDate = parseDateInput(dateText);
 
   return (
     <form ref={formRef} className="sheet-form" onSubmit={(e) => void submit(e)} noValidate>
       <h2 id={titleId} className="modal__title">
         {isEdit ? '持ち物を編集' : '持ち物を追加'}
       </h2>
+      {preset && (
+        <p className="item-editor__reference">
+          <span className="item-editor__reference-label">元の情報：</span>
+          {preset.reference}
+        </p>
+      )}
       <TextField
         label="名前"
         value={name}
@@ -217,38 +309,79 @@ function ItemForm({
           </p>
         )}
       </div>
-      <div className="field">
-        <span id={weekdaysLabelId} className="field__label">
-          曜日
-        </span>
-        <div
-          className="weekday-picker"
-          role="group"
-          aria-labelledby={weekdaysLabelId}
-          aria-describedby={`${weekdaysLabelId}-hint`}
-        >
-          {WEEKDAY_CHOICES.map((choice) => (
-            <button
-              key={choice.value}
-              type="button"
-              className="weekday-picker__day"
-              aria-pressed={weekdays.includes(choice.value)}
-              aria-label={`${choice.label}曜日`}
-              onClick={() => toggleWeekday(choice.value)}
-            >
-              {choice.label}
-            </button>
+      <fieldset className="field schedule-field">
+        <legend id={scheduleLabelId} className="field__label">
+          使う日
+        </legend>
+        <div className="segmented" role="radiogroup" aria-labelledby={scheduleLabelId}>
+          {SCHEDULE_CHOICES.map(([m, label]) => (
+            <label key={m} className={`segmented__option${mode === m ? ' segmented__option--active' : ''}`}>
+              <input
+                type="radio"
+                name={`${scheduleLabelId}-mode`}
+                checked={mode === m}
+                onChange={() => {
+                  setMode(m);
+                  setFieldErrors((current) => ({ ...current, weekdays: undefined, onlyOn: undefined }));
+                }}
+              />
+              {label}
+            </label>
           ))}
         </div>
-        <p id={`${weekdaysLabelId}-hint`} className="field__hint" aria-live="polite">
-          {weekdaysHint}
-        </p>
+        {mode === 'weekdays' && (
+          <>
+            <div className="weekday-picker" role="group" aria-label="曜日" aria-describedby={`${weekdaysLabelId}-hint`}>
+              {WEEKDAY_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  className="weekday-picker__day"
+                  aria-pressed={weekdays.includes(choice.value)}
+                  aria-label={`${choice.label}曜日`}
+                  onClick={() => toggleWeekday(choice.value)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p id={`${weekdaysLabelId}-hint`} className="field__hint" aria-live="polite">
+              {weekdaysHint}
+            </p>
+          </>
+        )}
+        {mode === 'date' && (
+          <>
+            <input
+              type="date"
+              className="field__input schedule-field__date"
+              aria-label="日付"
+              aria-describedby={dateHintId}
+              aria-invalid={fieldErrors.onlyOn !== undefined}
+              min={targetDay.toString()}
+              value={dateText}
+              onChange={(e) => {
+                setDateText(e.target.value);
+                setFieldErrors((current) => ({ ...current, onlyOn: undefined }));
+              }}
+            />
+            <p id={dateHintId} className="field__hint" aria-live="polite">
+              {chosenDate === null ? '日付を選んでください' : onlyOnHint(chosenDate)}
+            </p>
+          </>
+        )}
+        {mode === 'daily' && <p className="field__hint">毎日使います</p>}
         {fieldErrors.weekdays && (
           <p className="form-error" role="alert">
             {fieldErrors.weekdays}
           </p>
         )}
-      </div>
+        {fieldErrors.onlyOn && (
+          <p className="form-error" role="alert">
+            {fieldErrors.onlyOn}
+          </p>
+        )}
+      </fieldset>
       {error && (
         <p className="form-error" role="alert">
           {error}

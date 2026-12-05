@@ -103,11 +103,27 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
     for (const item of payload.upsertItems) {
       const current = this.items.get(item.id);
       if (current !== undefined && current.checklist_id !== id) continue;
+      // 古いアプリの送る持ち物には新しいキーが無いことがある（テストでは キーを消して送る）
+      const sent: Partial<ItemRow> = item;
       // 本物と同じく、icon キーの無い持ち物（古いアプリ）は保存済みのアイコンを残す（5.7）
-      const icon = 'icon' in item ? item.icon : (current?.icon ?? null);
+      const icon = 'icon' in sent ? (sent.icon ?? null) : (current?.icon ?? null);
       // weekdays も同じ（5.9）
-      const weekdays = 'weekdays' in item ? item.weekdays : (current?.weekdays ?? null);
-      this.items.set(item.id, { ...clone(item), icon, weekdays, checklist_id: id, household_id: householdId });
+      const weekdays = 'weekdays' in sent ? (sent.weekdays ?? null) : (current?.weekdays ?? null);
+      // only_on も同じ（5.10）。ただし only_on キーが無く曜日を付けたとき（古いアプリ）は日付を消す
+      const onlyOn =
+        'only_on' in sent
+          ? (sent.only_on ?? null)
+          : 'weekdays' in sent && sent.weekdays !== null
+            ? null
+            : (current?.only_on ?? null);
+      this.items.set(item.id, {
+        ...clone(item),
+        icon,
+        weekdays,
+        only_on: onlyOn,
+        checklist_id: id,
+        household_id: householdId,
+      });
     }
   }
 

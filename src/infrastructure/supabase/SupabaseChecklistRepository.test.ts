@@ -5,6 +5,7 @@ import { OfflineError, RemoteServiceError } from '../../application/errors';
 import { BackupIdConflictError } from '../../application/household/errors';
 import { SerialExecutor } from '../../application/SerialExecutor';
 import { Checklist } from '../../domain/checklist/Checklist';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import type { ChecklistChangeEvent } from '../../domain/checklist/ChecklistRepository';
 import { ChecklistNotFoundError } from '../../domain/checklist/errors';
 import { FakeChecklistRemoteApi } from '../../testing/FakeChecklistRemoteApi';
@@ -78,6 +79,31 @@ describe('SupabaseChecklistRepository', () => {
       delete oldItem.weekdays;
       await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [oldItem as never] });
       expect(api.items.get('c1-i1')).toMatchObject({ name: 'シーツ', weekdays: [1, 4] });
+    });
+
+    it('今回だけの日付を保存して読み込める。only_on を送らない古いアプリの保存でも消えない（5.10）', async () => {
+      const { api, repo } = setup();
+      const c = sample().updateItem('c1-i1', { onlyOn: LocalDate.of(2026, 12, 10) }, at(5));
+      await repo.save(c);
+      expect((await repo.findById('c1'))?.getItem('c1-i1').onlyOn?.toString()).toBe('2026-12-10');
+      // 古いアプリ（曜日まで対応）: only_on キーの無い持ち物の行を送る
+      const payload = api.savedPayloads.at(-1)!;
+      const oldItem: Record<string, unknown> = { ...payload.upsertItems[0]!, name: 'お弁当' };
+      delete oldItem.only_on;
+      await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [oldItem as never] });
+      expect(api.items.get('c1-i1')).toMatchObject({ name: 'お弁当', only_on: '2026-12-10', weekdays: null });
+      // その古いアプリで曜日を付けると、日付は消える
+      await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [{ ...oldItem, weekdays: [3] } as never] });
+      expect(api.items.get('c1-i1')).toMatchObject({ only_on: null, weekdays: [3] });
+    });
+
+    it('リセットで終わった今回だけの持ち物を消すと、サーバーからも消える（5.10）', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample().updateItem('c1-i2', { onlyOn: LocalDate.of(2026, 12, 10) }, at(5)));
+      const loaded = (await repo.findById('c1'))!;
+      await repo.save(loaded.reset(at(10), 'm1', LocalDate.of(2026, 12, 11)));
+      expect(api.items.has('c1-i2')).toBe(false);
+      expect((await repo.findById('c1'))?.items.map((i) => i.id)).toEqual(['c1-i1']);
     });
 
     it('findAll は作成日時順。読めない行は読み飛ばして警告する', async () => {

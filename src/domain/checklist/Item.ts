@@ -4,13 +4,16 @@ import { ValidationError } from './errors';
 import {
   normalizeName,
   normalizeWeekdays,
+  sameLocalDate,
   sameWeekdays,
   toTime,
   toTimeOrNull,
   validateIconIdOrNull,
   validateId,
   validateMemberIdOrNull,
+  validateOnlyOnOrNull,
   validateQuantity,
+  validateSchedule,
   validateSortOrder,
   type Weekday,
 } from './validation';
@@ -35,6 +38,8 @@ export interface ItemSnapshot {
   icon: ItemIconId | null;
   /** 使う曜日（0=日〜6=土。5.9）。毎日は null。restore で normalizeWeekdays により検証する */
   weekdays: readonly number[] | null;
+  /** 今回だけの持ち物の日付（5.10）。今回だけでなければ null。weekdays と両方は持たない */
+  onlyOn: LocalDate | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +54,8 @@ export interface CreateItemParams {
   icon?: ItemIconId | null;
   /** 使う曜日（5.9）。省略時は null（毎日） */
   weekdays?: readonly number[] | null;
+  /** 今回だけの持ち物の日付（5.10）。省略時は null。weekdays と両方を指定すると ValidationError */
+  onlyOn?: LocalDate | null;
 }
 
 const ITEM_NAME_LABEL = '持ち物の名前';
@@ -71,6 +78,8 @@ export class Item {
     readonly icon: ItemIconId | null,
     /** 使う曜日（0=日〜6=土。昇順・重複なし・1〜6個。5.9）。毎日は null */
     readonly weekdays: readonly Weekday[] | null,
+    /** 今回だけの持ち物の日付（5.10。その日だけ使う）。今回だけでなければ null。weekdays と両方が null 以外にはならない */
+    readonly onlyOn: LocalDate | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -79,6 +88,9 @@ export class Item {
 
   static create(params: CreateItemParams, now: Date): Item {
     const t = toTime(now, 'now');
+    const weekdays = normalizeWeekdays(params.weekdays ?? null);
+    const onlyOn = validateOnlyOnOrNull(params.onlyOn ?? null);
+    validateSchedule(weekdays, onlyOn);
     return new Item(
       validateId(params.id),
       normalizeName(params.name, ITEM_NAME_LABEL),
@@ -87,7 +99,8 @@ export class Item {
       null,
       null,
       validateIconIdOrNull(params.icon ?? null),
-      normalizeWeekdays(params.weekdays ?? null),
+      weekdays,
+      onlyOn,
       t,
       t,
     );
@@ -100,6 +113,9 @@ export class Item {
     if (checkedAtMs === null && checkedBy !== null) {
       throw new ValidationError('チェックしていない持ち物にチェックした人が記録されています', 'checkedBy');
     }
+    const weekdays = normalizeWeekdays(snapshot.weekdays);
+    const onlyOn = validateOnlyOnOrNull(snapshot.onlyOn);
+    validateSchedule(weekdays, onlyOn);
     return new Item(
       validateId(snapshot.id),
       normalizeName(snapshot.name, ITEM_NAME_LABEL),
@@ -108,7 +124,8 @@ export class Item {
       checkedAtMs,
       checkedBy,
       validateIconIdOrNull(snapshot.icon),
-      normalizeWeekdays(snapshot.weekdays),
+      weekdays,
+      onlyOn,
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -153,16 +170,38 @@ export class Item {
     return this.copy({ icon: next }, now);
   }
 
-  /** 使う曜日を変えた新インスタンス（null・空で毎日。5.9）。正規化した値が同じなら自身を返す */
-  withWeekdays(weekdays: readonly number[] | null, now: Date): Item {
-    const next = normalizeWeekdays(weekdays);
-    if (sameWeekdays(next, this.weekdays)) return this;
-    return this.copy({ weekdays: next }, now);
+  /**
+   * 使う日（曜日と日付）を変えた新インスタンス（5.9・5.10）。weekdays は null・空で毎日、onlyOn は null で今回だけでない。
+   * 両方が null 以外なら ValidationError。正規化した値が両方とも同じなら自身を返す
+   */
+  withSchedule(weekdays: readonly number[] | null, onlyOn: LocalDate | null, now: Date): Item {
+    const nextWeekdays = normalizeWeekdays(weekdays);
+    const nextOnlyOn = validateOnlyOnOrNull(onlyOn);
+    validateSchedule(nextWeekdays, nextOnlyOn);
+    if (sameWeekdays(nextWeekdays, this.weekdays) && sameLocalDate(nextOnlyOn, this.onlyOn)) return this;
+    return this.copy({ weekdays: nextWeekdays, onlyOn: nextOnlyOn }, now);
   }
 
-  /** 対象日 day に使うか（毎日の持ち物か、曜日がその日の曜日を含む。5.9） */
+  /**
+   * 対象日 day に使うか（5.9・5.10）。今回だけの持ち物はその日だけ。
+   * それ以外は毎日の持ち物か、曜日がその日の曜日を含むか
+   */
   isNeededOn(day: LocalDate): boolean {
+    if (this.onlyOn !== null) return this.onlyOn.equals(day);
     return this.weekdays === null || this.weekdays.includes(day.dayOfWeek() as Weekday);
+  }
+
+  /**
+   * チェック画面に出すか（5.10）。今回だけの持ち物は日付が day のときだけ（ほかの日は隠す）。
+   * それ以外は常に出す（曜日の持ち物は使わない日も薄く出す。5.9）
+   */
+  isShownOn(day: LocalDate): boolean {
+    return this.onlyOn === null || this.onlyOn.equals(day);
+  }
+
+  /** 終わった今回だけの持ち物か（日付が day より前。次のリセットで削除する。5.10） */
+  isExpiredOn(day: LocalDate): boolean {
+    return this.onlyOn !== null && this.onlyOn.compareTo(day) < 0;
   }
 
   /** 並び順を変えた新インスタンス（Checklist の並べ替えから使う）。値が同じなら自身を返す */
@@ -192,6 +231,7 @@ export class Item {
       checkedBy: this.checkedBy,
       icon: this.icon,
       weekdays: this.weekdays,
+      onlyOn: this.onlyOn,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
@@ -206,6 +246,7 @@ export class Item {
       checkedBy: MemberId | null;
       icon: ItemIconId | null;
       weekdays: readonly Weekday[] | null;
+      onlyOn: LocalDate | null;
     }>,
     now: Date,
   ): Item {
@@ -218,6 +259,7 @@ export class Item {
       changes.checkedBy !== undefined ? changes.checkedBy : this.checkedBy,
       changes.icon !== undefined ? changes.icon : this.icon,
       changes.weekdays !== undefined ? changes.weekdays : this.weekdays,
+      changes.onlyOn !== undefined ? changes.onlyOn : this.onlyOn,
       this.createdAtMs,
       toTime(now, 'now'),
     );

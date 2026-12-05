@@ -146,9 +146,19 @@ export class Checklist {
     return this.copy({ name: normalized }, now);
   }
 
-  /** 末尾に持ち物を追加（sortOrder は末尾 + 1000）。icon は省略時 null（5.7）、weekdays は省略時 null＝毎日（5.9） */
+  /**
+   * 末尾に持ち物を追加（sortOrder は末尾 + 1000）。icon は省略時 null（5.7）、weekdays は省略時 null＝毎日（5.9）、
+   * onlyOn は省略時 null（今回だけでない。5.10）
+   */
   addItem(
-    params: { id: ItemId; name: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
+    params: {
+      id: ItemId;
+      name: string;
+      quantity?: number;
+      icon?: ItemIconId | null;
+      weekdays?: readonly number[] | null;
+      onlyOn?: LocalDate | null;
+    },
     now: Date,
   ): Checklist {
     if (this.items.some((i) => i.id === params.id)) {
@@ -161,12 +171,20 @@ export class Checklist {
   }
 
   /**
-   * 持ち物の名前・数量・アイコン・曜日を変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新）。
-   * undefined の項目は変えない。icon: null はアイコンなし（5.7）、weekdays: null は毎日にする（5.9）
+   * 持ち物の名前・数量・アイコン・使う日を変更（リストの updatedAt は変えず、持ち物の updatedAt だけ更新）。
+   * undefined の項目は変えない。icon: null はアイコンなし（5.7）、weekdays: null は曜日の指定なし（5.9）、
+   * onlyOn: null は今回だけでない（5.10）。weekdays か onlyOn の片方だけを指定したときは、もう片方は今の値のまま。
+   * 曜日と日付の両方が null 以外になると ValidationError
    */
   updateItem(
     itemId: ItemId,
-    changes: { name?: string; quantity?: number; icon?: ItemIconId | null; weekdays?: readonly number[] | null },
+    changes: {
+      name?: string;
+      quantity?: number;
+      icon?: ItemIconId | null;
+      weekdays?: readonly number[] | null;
+      onlyOn?: LocalDate | null;
+    },
     now: Date,
   ): Checklist {
     const current = this.getItem(itemId);
@@ -174,7 +192,13 @@ export class Checklist {
     if (changes.name !== undefined) next = next.withName(changes.name, now);
     if (changes.quantity !== undefined) next = next.withQuantity(changes.quantity, now);
     if (changes.icon !== undefined) next = next.withIcon(changes.icon, now);
-    if (changes.weekdays !== undefined) next = next.withWeekdays(changes.weekdays, now);
+    if (changes.weekdays !== undefined || changes.onlyOn !== undefined) {
+      next = next.withSchedule(
+        changes.weekdays !== undefined ? changes.weekdays : next.weekdays,
+        changes.onlyOn !== undefined ? changes.onlyOn : next.onlyOn,
+        now,
+      );
+    }
     if (next === current) return this;
     return this.replaceItem(next);
   }
@@ -232,21 +256,25 @@ export class Checklist {
   }
 
   /**
-   * 全チェックを外す（lastResetBy = by）。持ち物は書き換えない。
+   * 全チェックを外す（lastResetBy = by）。チェックのために持ち物は書き換えない。
    * lastResetAt = max(now, 全持ち物の checkedAt)。相手の端末の時計が進んでいた・時計を戻す前のチェックなど、
-   * checkedAt が now より未来の持ち物も必ず未チェックになるようにする（6.1）。updatedAt は now
+   * checkedAt が now より未来の持ち物も必ず未チェックになるようにする（6.1）。updatedAt は now。
+   * 対象日 day を渡すと、終わった今回だけの持ち物（expiredItems(day)）も削除する（5.10）。
+   * lastResetAt は削除する前の全持ち物から求める。day を省略したときは削除しない
    */
-  reset(now: Date, by: MemberId | null = null): Checklist {
+  reset(now: Date, by: MemberId | null = null, day: LocalDate | null = null): Checklist {
     let lastResetAtMs = toTime(now, 'now');
     for (const item of this.items) {
       const checkedAt = item.checkedAt;
       if (checkedAt !== null && checkedAt.getTime() > lastResetAtMs) lastResetAtMs = checkedAt.getTime();
     }
-    return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by') }, now);
+    const items = day === null ? this.items : this.items.filter((i) => !i.isExpiredOn(day));
+    return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by'), items }, now);
   }
 
   /**
-   * 複製（5.5）。持ち物の名前・数量・アイコン・曜日・並び順（sortOrder）をコピーした新しいリストを返す。元のリストは変わらない。
+   * 複製（5.5）。持ち物の名前・数量・アイコン・使う日（曜日・日付）・並び順（sortOrder）をコピーした新しいリストを返す。
+   * 元のリストは変わらない。日付が過ぎた今回だけの持ち物もコピーする（複製先の次のリセットで消える。5.10）。
    * ID はリスト・持ち物とも新しく採番（newItemId を持ち物の数だけ呼ぶ）。チェック・リセットはすべて無し（「誰が」も null）。
    * createdAt / updatedAt はリスト・持ち物とも now。名前は create と同じルールで検証する
    */
@@ -262,6 +290,7 @@ export class Checklist {
           quantity: item.quantity,
           icon: item.icon,
           weekdays: item.weekdays,
+          onlyOn: item.onlyOn,
           sortOrder: item.sortOrder,
         },
         now,
@@ -284,7 +313,7 @@ export class Checklist {
     return this.isChecked(this.getItem(itemId));
   }
 
-  /** 対象日 day に使う持ち物か（毎日の持ち物か、曜日がその日の曜日を含む。design.md 5.9） */
+  /** 対象日 day に使う持ち物か（毎日の持ち物か、曜日がその日の曜日を含むか、日付がその日。design.md 5.9・5.10） */
   isItemNeededOn(itemId: ItemId, day: LocalDate): boolean {
     return this.getItem(itemId).isNeededOn(day);
   }
@@ -318,9 +347,27 @@ export class Checklist {
     return this.neededItems(day).filter((i) => !this.isChecked(i));
   }
 
-  /** 曜日付きの持ち物があるか（チェック画面に対象日を出すか。design.md 5.9） */
-  hasWeekdayItems(): boolean {
-    return this.items.some((i) => i.weekdays !== null);
+  /**
+   * チェック画面に並べる持ち物（並び順どおり。design.md 5.10）。今回だけの持ち物は日付が day のものだけ。
+   * 曜日の持ち物は使わない日も含む（薄く出す。5.9）
+   */
+  itemsShownOn(day: LocalDate): Item[] {
+    return this.items.filter((i) => i.isShownOn(day));
+  }
+
+  /** 終わっていない持ち物（並び順どおり。日付が day より前の今回だけの持ち物を除く）。文章で送る（5.8）に使う */
+  currentItems(day: LocalDate): Item[] {
+    return this.items.filter((i) => !i.isExpiredOn(day));
+  }
+
+  /** 終わった今回だけの持ち物（日付が day より前。並び順どおり）。次のリセットで削除される（design.md 5.10） */
+  expiredItems(day: LocalDate): Item[] {
+    return this.items.filter((i) => i.isExpiredOn(day));
+  }
+
+  /** 曜日か日付の付いた持ち物があるか（チェック画面に対象日を出すか。design.md 5.9・5.10） */
+  hasScheduledItems(): boolean {
+    return this.items.some((i) => i.weekdays !== null || i.onlyOn !== null);
   }
 
   /**
