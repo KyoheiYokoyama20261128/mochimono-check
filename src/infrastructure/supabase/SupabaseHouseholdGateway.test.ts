@@ -144,7 +144,7 @@ describe('SupabaseHouseholdGateway', () => {
     let calls = 0;
     const off = gateway.subscribeMembers('h1', () => (calls += 1));
     const channel = client.channels[0]!;
-    expect(channel.topic).toBe('household-members:h1');
+    expect(channel.topic).toMatch(/^household-members:h1:\d+$/);
     expect(channel.bindings[0]?.filter).toEqual({
       event: '*',
       schema: 'public',
@@ -174,6 +174,21 @@ describe('SupabaseHouseholdGateway', () => {
     await expect(gateway.removeMember('m1')).rejects.toBeInstanceOf(RemoteServiceError);
     client.respond('remove_household_member', p0001('not_household_owner'));
     await expect(gateway.removeMember('m2')).rejects.toBeInstanceOf(NotHouseholdOwnerError);
+  });
+
+  it('subscribeMembers: 同じ世帯を2か所で購読しても、それぞれ別のチャンネルで通知される（真っ暗になる不具合）', () => {
+    const { client, gateway } = setup();
+    let a = 0;
+    let b = 0;
+    const offA = gateway.subscribeMembers('h1', () => (a += 1));
+    client.channels[0]!.statusCallback?.('SUBSCRIBED');
+    gateway.subscribeMembers('h1', () => (b += 1));
+    expect(client.channels).toHaveLength(2);
+    client.channels[0]!.bindings[0]?.callback({ eventType: 'UPDATE', new: { id: 'm1' }, old: {} });
+    client.channels[1]!.bindings[0]?.callback({ eventType: 'UPDATE', new: { id: 'm1' }, old: {} });
+    expect([a, b]).toEqual([1, 1]);
+    offA();
+    expect(client.removed).toEqual([client.channels[0]]);
   });
 
   it('subscribeMembers: 削除（絞り込めない）も通知する', () => {

@@ -8,6 +8,8 @@ export class FakeChannel {
   statusCallback: StatusCallback | null = null;
   constructor(readonly topic: string) {}
   on(_type: string, filter: Record<string, unknown>, callback: ChangeCallback) {
+    // 本物（realtime-js）と同じく、購読を始めたチャンネルには足せない
+    if (this.statusCallback !== null) throw new Error(`cannot add callbacks for ${this.topic} after subscribe()`);
     this.bindings.push({ filter, callback });
     return this;
   }
@@ -32,7 +34,10 @@ export class FakeSupabaseClient {
     const next = this.responses.get(fn)?.shift();
     return Promise.resolve(next ?? { data: null, error: null, status: 204 });
   }
+  /** 本物（realtime-js）と同じく、外していない同じ topic のチャンネルがあれば、それを返す */
   channel(topic: string) {
+    const existing = this.channels.find((x) => x.topic === topic && !this.removed.includes(x));
+    if (existing !== undefined) return existing;
     const c = new FakeChannel(topic);
     this.channels.push(c);
     return c;
