@@ -9,6 +9,8 @@ export type AdviceTarget = 'all' | 'selected';
 export const ADVICE_CHECKLIST_IDS_MAX = 50;
 /** 資料ごとの「使わないリスト」の行の上限 */
 export const SOURCE_EXCLUSIONS_MAX = 100;
+/** 「この先1週間の情報」に出す資料の上限（Q-A41） */
+export const UPCOMING_SOURCES_MAX = 100;
 
 /** 自分向けの語を使わないリスト（Q-A29） */
 export interface KeywordExclusion {
@@ -36,6 +38,8 @@ export interface AdviceSettingsSnapshot {
   showSky: boolean;
   /** 年末年始（12/29〜1/3）もお休みの日とみなすか（世帯で共有。既定はオン。Q-A39） */
   yearEndIsDayOff: boolean;
+  /** 「この先1週間の情報」に出す資料（世帯で共有。既定は空＝どれも出さない。Q-A41） */
+  upcomingSourceIds: string[];
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -43,6 +47,15 @@ export interface AdviceSettingsSnapshot {
 function ids(list: readonly string[], field: string): readonly string[] {
   const unique = [...new Set(list.filter((x) => typeof x === 'string' && x.length > 0))];
   if (unique.length > ADVICE_CHECKLIST_IDS_MAX) throw new ValidationError('リストが多すぎます', field);
+  return Object.freeze(unique);
+}
+
+/** 「この先1週間の情報」に出す資料。値の無い古い設定は空（どれも出さない） */
+function upcomingSourcesOf(list: readonly string[] | undefined): readonly string[] {
+  if (list === undefined || list === null) return Object.freeze([]);
+  if (!Array.isArray(list)) throw new ValidationError('この先1週間の情報に出す資料の指定が不正です', 'upcomingSourceIds');
+  const unique = [...new Set(list.filter((x) => typeof x === 'string' && x.length > 0))];
+  if (unique.length > UPCOMING_SOURCES_MAX) throw new ValidationError('資料が多すぎます', 'upcomingSourceIds');
   return Object.freeze(unique);
 }
 
@@ -104,15 +117,21 @@ export class AdviceSettings {
     readonly showParade: boolean,
     readonly showSky: boolean,
     readonly yearEndIsDayOff: boolean,
+    readonly upcomingSourceIds: readonly string[],
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
     Object.freeze(this);
   }
 
-  /** 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・年末年始はお休み） */
+  /**
+   * 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・
+   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない）
+   */
   static defaults(): AdviceSettings {
-    return new AdviceSettings(AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, null, null);
+    return new AdviceSettings(
+      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), null, null,
+    );
   }
 
   static restore(s: AdviceSettingsSnapshot): AdviceSettings {
@@ -135,6 +154,7 @@ export class AdviceSettings {
       s.showParade !== false,
       s.showSky !== false,
       s.yearEndIsDayOff !== false,
+      upcomingSourcesOf(s.upcomingSourceIds),
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -175,6 +195,11 @@ export class AdviceSettings {
     return !(this.sourceExclusionMap.get(sourceId) ?? []).includes(checklistId);
   }
 
+  /** この資料の日付のある項目を「この先1週間の情報」に出すか（既定は出さない。Q-A41） */
+  showsUpcoming(sourceId: string): boolean {
+    return this.upcomingSourceIds.includes(sourceId);
+  }
+
   /** 変更した新しい設定。操作者と日時を記録する */
   update(
     changes: Partial<
@@ -190,6 +215,7 @@ export class AdviceSettings {
         | 'showParade'
         | 'showSky'
         | 'yearEndIsDayOff'
+        | 'upcomingSourceIds'
       >
     >,
     actor: MemberId | null,
@@ -225,12 +251,27 @@ export class AdviceSettings {
     return this.update({ sourceExclusions: [...map].map(([k, v]) => ({ sourceId: k, checklistIds: [...v] })) }, actor, now);
   }
 
-  /** 削除した資料の行を消す（行が無ければ同じインスタンス） */
+  /** 資料を「この先1週間の情報」に出す・出さない（Q-A41） */
+  withUpcomingShown(sourceId: string, shown: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    const rest = this.upcomingSourceIds.filter((x) => x !== sourceId);
+    return this.update({ upcomingSourceIds: shown ? [...rest, sourceId] : rest }, actor, now);
+  }
+
+  /** 削除した資料の行（使わないリスト・この先1週間の情報）を消す（どちらにも無ければ同じインスタンス） */
   withoutSource(sourceId: string, actor: MemberId | null, now: Date): AdviceSettings {
-    if (!this.sourceExclusionMap.has(sourceId)) return this;
+    const excluded = this.sourceExclusionMap.has(sourceId);
+    const upcoming = this.showsUpcoming(sourceId);
+    if (!excluded && !upcoming) return this;
     const map = new Map(this.sourceExclusionMap);
     map.delete(sourceId);
-    return this.update({ sourceExclusions: [...map].map(([k, v]) => ({ sourceId: k, checklistIds: [...v] })) }, actor, now);
+    return this.update(
+      {
+        sourceExclusions: [...map].map(([k, v]) => ({ sourceId: k, checklistIds: [...v] })),
+        upcomingSourceIds: this.upcomingSourceIds.filter((x) => x !== sourceId),
+      },
+      actor,
+      now,
+    );
   }
 
   toSnapshot(): AdviceSettingsSnapshot {
@@ -245,6 +286,7 @@ export class AdviceSettings {
       showParade: this.showParade,
       showSky: this.showSky,
       yearEndIsDayOff: this.yearEndIsDayOff,
+      upcomingSourceIds: [...this.upcomingSourceIds],
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

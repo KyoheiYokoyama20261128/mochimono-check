@@ -13,6 +13,7 @@ import {
   ADVICE_SWITCH_HOUR,
   EVENING_HOURS,
   MORNING_HOURS,
+  UPCOMING_INFO_DAYS,
   WEATHER_TIMEZONE,
 } from './config/adviceDefaults';
 import { ADVICE_TEMPLATE } from './config/adviceTemplate';
@@ -113,6 +114,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
       location: ADVICE_LOCATION,
       switchHour: ADVICE_SWITCH_HOUR,
       regenerationLimit: ADVICE_REGENERATION_LIMIT,
+      upcomingDays: UPCOMING_INFO_DAYS,
     }),
     settings,
     library: new InfoLibraryService(deps.infoRepository, settings),

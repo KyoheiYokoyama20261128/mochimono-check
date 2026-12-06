@@ -8,6 +8,7 @@ import { context, entry } from '../../domain/advice/testHelpers';
 import { ChecklistNotFoundError } from '../../domain/checklist/errors';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { FakeAdviceRemoteApi } from '../../testing/FakeAdviceRemoteApi';
+import { CorruptDataError } from '../serialization/errors';
 import { RemoteCallError } from './errors';
 import { SupabaseAdviceRepository, SupabaseAdviceRowMapper, SupabaseAdviceSettingsRepository } from './SupabaseAdviceRepository';
 
@@ -67,13 +68,15 @@ describe('SupabaseAdviceRowMapper', () => {
         at,
       )
       .withKeywordUsed('さくら', 'swim', false, 'member-1', at)
-      .withSourceUsed('src-1', 'swim', false, 'member-1', at);
+      .withSourceUsed('src-1', 'swim', false, 'member-1', at)
+      .withUpcomingShown('src-2', true, 'member-1', at);
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
     expect(payload.keyword_exclusions).toEqual([{ word: 'さくら', checklist_ids: ['swim'] }]);
     expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
     expect(payload.show_parade).toBe(false);
     expect(payload.show_sky).toBe(false);
     expect(payload.year_end_day_off).toBe(false);
+    expect(payload.upcoming_source_ids).toEqual(['src-2']);
     const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
   });
@@ -94,6 +97,22 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).showSky).toBe(true);
     // year_end_day_off（20261205001200）の前の行は年末年始をお休みにする
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).yearEndIsDayOff).toBe(true);
+    // upcoming_source_ids（20261211001800）の前の行は、どの資料もこの先1週間の情報に出さない
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).upcomingSourceIds).toEqual([]);
+  });
+
+  it('upcoming_source_ids が配列でなければ壊れたデータ', () => {
+    const row = {
+      audience_keywords: [],
+      advice_target: 'all',
+      advice_checklist_ids: [],
+      no_day_off_checklist_ids: [],
+      use_ai: true,
+      upcoming_source_ids: 'src-1',
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow(row)).toThrow(CorruptDataError);
   });
 });
 

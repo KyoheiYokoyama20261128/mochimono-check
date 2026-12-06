@@ -56,6 +56,62 @@ describe('InfoLibrary.entriesOn', () => {
   });
 });
 
+describe('InfoLibrary.entriesBetween（Q-A41）', () => {
+  it('日付が from〜to（両端を含む）の項目を日付順で返す。範囲外と日付なしは入らない', () => {
+    const letter = sourceEntry('letter', [
+      { date: d('2026-12-10'), content: '遠足（お弁当）' },
+      { date: d('2026-12-03'), content: '範囲より前' },
+      { date: d('2026-12-04'), content: '初日' },
+      { date: null, content: '日付なし' },
+      { date: d('2026-12-11'), content: '最終日' },
+      { date: d('2026-12-12'), content: '範囲より後' },
+    ]);
+    const got = InfoLibrary.of([letter]).entriesBetween(d('2026-12-04'), d('2026-12-11'), none);
+    expect(got.map((e) => e.content)).toEqual(['初日', '遠足（お弁当）', '最終日']);
+  });
+
+  it('同じ日は entriesOn と同じ並び（期間の短い資料 → 新しい資料 → 資料の順）', () => {
+    const yearly = sourceEntry('year', [
+      { date: d('2026-12-08'), content: '避難訓練' },
+      { date: d('2026-12-05'), content: '餅つき' },
+    ], { fields: { period: FY2026 }, now: at('2026-12-01T00:00:00Z') });
+    const letter = sourceEntry('letter', [
+      { date: d('2026-12-08'), content: 'お弁当' },
+      { date: d('2026-12-08'), content: '水筒' },
+    ], { now: at('2026-11-30T00:00:00Z') });
+    const lib = InfoLibrary.of([yearly, letter]);
+    expect(lib.entriesBetween(d('2026-12-05'), d('2026-12-11'), none).map((e) => e.content)).toEqual([
+      '餅つき',
+      'お弁当',
+      '水筒',
+      '避難訓練',
+    ]);
+    expect(lib.entriesBetween(d('2026-12-08'), d('2026-12-08'), none)).toEqual(lib.entriesOn(d('2026-12-08'), none));
+  });
+
+  it('自分向けの語・使う資料で絞り込み、重複をまとめる', () => {
+    const old = sourceEntry('old', [{ date: d('2026-12-14'), content: '生活発表会' }], { fields: { period: FY2026 }, now: at('2026-04-01T00:00:00Z') });
+    const fresh = sourceEntry('new', [
+      { date: d('2026-12-14'), content: '生活 発表会' },
+      { date: d('2026-12-15'), targets: ['ひまわり組'], content: 'ひまわりの遠足' },
+      { date: d('2026-12-15'), targets: ['さくら組'], content: 'さくらの遠足' },
+    ], { now: at('2026-11-30T00:00:00Z') });
+    const lib = InfoLibrary.of([old, fresh]);
+    const range = [d('2026-12-14'), d('2026-12-20')] as const;
+    expect(lib.entriesBetween(...range, AudienceKeywords.of(['さくら'])).map((e) => `${e.sourceId}:${e.content}`)).toEqual([
+      'new:生活 発表会',
+      'new:さくらの遠足',
+    ]);
+    expect(lib.entriesBetween(...range, none, (id) => id === 'old').map((e) => e.content)).toEqual(['生活発表会']);
+    expect(lib.entriesBetween(...range, none, () => false)).toEqual([]);
+  });
+
+  it('from が to より後なら何も返さない', () => {
+    const s = sourceEntry('s', [{ date: d('2026-12-05'), content: 'A' }]);
+    expect(InfoLibrary.of([s]).entriesBetween(d('2026-12-06'), d('2026-12-04'), none)).toEqual([]);
+  });
+});
+
 describe('InfoLibrary.noticesFor', () => {
   it('月の指定がある日付なしの項目はその月だけ、指定が無ければ資料の期間のあいだずっと', () => {
     const s = sourceEntry('s', [

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import type { AudienceKeywords } from '../../domain/info/AudienceKeywords';
 import type { InfoEntry } from '../../domain/info/InfoEntry';
 import type { InfoLibrary } from '../../domain/info/InfoLibrary';
@@ -45,6 +46,45 @@ function Fallback({ text }: { text: string }) {
         <StatusMessage>{text}</StatusMessage>
       </main>
     </div>
+  );
+}
+
+/**
+ * 「この先1週間の情報に出す」（design-advice.md 5.5・Q-A41）。既定はオフ。世帯で共有。
+ * リストの数によらず出す
+ */
+function UpcomingCard({ settings, sourceId }: { settings: AdviceSettings; sourceId: string }) {
+  const { advice } = useServices();
+  const inputId = useId();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className="card" aria-labelledby="source-upcoming-title">
+      <h2 id="source-upcoming-title" className="card__title">
+        この先1週間の情報
+      </h2>
+      {error && (
+        <p className="form-error form-error--block" role="alert">
+          {error}
+        </p>
+      )}
+      <label className="switch-row" htmlFor={inputId}>
+        <span className="switch-row__label">この先1週間の情報に出す</span>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={settings.showsUpcoming(sourceId)}
+          onChange={(e) => {
+            setError(null);
+            advice.settings.setUpcomingShown(sourceId, e.currentTarget.checked).catch((err: unknown) => setError(errorMessage(err)));
+          }}
+        />
+      </label>
+      <p className="card__text">
+        オンにすると、準備OKのときのシートの「この先1週間の情報」に、この資料の日付のある項目を出します。前もって準備が要る行事のある資料（おたより・行事予定など）におすすめです。
+      </p>
+    </section>
   );
 }
 
@@ -147,6 +187,8 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
             />
           </section>
         )}
+
+        {settings !== null && <UpcomingCard settings={settings} sourceId={sourceId} />}
 
         {groupByDate(entries).map((g) => (
           <section key={g.key} className="info-group" aria-label={g.label}>

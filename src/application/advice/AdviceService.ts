@@ -6,7 +6,7 @@ import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { adviceTargetDate, isDayOff, skipDaysOff, type DayLabel } from '../../domain/advice/targetDate';
 import type { Clock } from '../../domain/shared/Clock';
 import type { LocalDate } from '../../domain/shared/LocalDate';
-import type { AdviceInfo, AdviceInfoQuery } from './AdviceInfoQuery';
+import type { AdviceInfo, AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } from './AdviceInfoQuery';
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 import type { FallbackAdvisor } from './FallbackAdvisor';
 import { WeatherUnavailableError, type GeoPoint, type WeatherGateway } from './WeatherGateway';
@@ -57,6 +57,11 @@ interface TargetInfo {
   dayLabel: DayLabel;
   /** 自分向けの語が未登録（画面に「設定で登録してください」を出す） */
   audienceEmpty: boolean;
+  /**
+   * この先1週間の情報（Q-A41。対象日の次の日から。スイッチがオンの資料だけ）。
+   * 開くたびに登録情報から集める（アドバイスには保存せず、advisor にも渡さない）
+   */
+  upcoming: UpcomingEntry[];
 }
 
 export type AdviceResult =
@@ -79,6 +84,8 @@ export interface AdviceServiceDeps {
   switchHour: number;
   /** 作り直しの上限（3） */
   regenerationLimit: number;
+  /** 「この先1週間の情報」の日数（7。対象日の次の日から） */
+  upcomingDays: number;
 }
 
 /**
@@ -171,16 +178,36 @@ export class AdviceService {
     const target = await this.resolveTarget(checklist, settings);
     const { date, dayLabel } = target;
     const audienceEmpty = settings.audience.isEmpty;
-    const saved = await this.deps.repository.find(checklist.id, date);
-    if (saved !== null) return { status: 'ready', advice: saved, date, dayLabel, audienceEmpty };
+    const [saved, upcoming] = await Promise.all([
+      this.deps.repository.find(checklist.id, date),
+      this.upcomingFor(checklist, settings, date),
+    ]);
+    const info = { date, dayLabel, audienceEmpty, upcoming };
+    if (saved !== null) return { status: 'ready', advice: saved, ...info };
     const made = await this.make(checklist, settings, target, (phase) => emit({ phase, ai }));
     if (made.status === 'weatherUnavailable') {
-      return { status: 'weatherUnavailable', entries: made.entries, notices: made.notices, date, dayLabel, audienceEmpty };
+      return { status: 'weatherUnavailable', entries: made.entries, notices: made.notices, ...info };
     }
     // 相手が先に保存していれば、そちらを表示する
     emit({ phase: 'saving', ai });
     const stored = await this.deps.repository.saveIfAbsent(made.advice);
-    return { status: 'ready', advice: stored, date, dayLabel, audienceEmpty };
+    return { status: 'ready', advice: stored, ...info };
+  }
+
+  /** そのリストで使う語・使う資料（Q-A29） */
+  private filterFor(checklist: AdviceChecklistRef, settings: AdviceSettings): AdviceInfoFilter {
+    return { audience: settings.audienceFor(checklist.id), usesSource: (id: string) => settings.usesSource(id, checklist.id) };
+  }
+
+  /**
+   * この先1週間の情報（Q-A41）。対象日の次の日から upcomingDays 日分で、そのリストで使う資料のうち
+   * 「この先1週間の情報に出す」がオンの資料だけ。オンの資料が1つも無ければ集めない
+   */
+  private async upcomingFor(checklist: AdviceChecklistRef, settings: AdviceSettings, date: LocalDate): Promise<UpcomingEntry[]> {
+    if (settings.upcomingSourceIds.length === 0 || this.deps.upcomingDays <= 0) return [];
+    const base = this.filterFor(checklist, settings);
+    const filter = { ...base, usesSource: (id: string) => base.usesSource(id) && settings.showsUpcoming(id) };
+    return this.deps.info.upcomingFor(date.plusDays(1), date.plusDays(this.deps.upcomingDays), filter);
   }
 
   /**
@@ -189,7 +216,7 @@ export class AdviceService {
    */
   private async resolveTarget(checklist: AdviceChecklistRef, settings: AdviceSettings): Promise<ResolvedTarget> {
     // リストごとの設定で、使う語・使う資料を絞る（Q-A29）
-    const filter = { audience: settings.audienceFor(checklist.id), usesSource: (id: string) => settings.usesSource(id, checklist.id) };
+    const filter = this.filterFor(checklist, settings);
     const rule = settings.dayOffRuleFor(checklist.id);
     const r = await skipDaysOff(this.target(), async (date) => {
       const info = await this.deps.info.infoFor(date, filter);

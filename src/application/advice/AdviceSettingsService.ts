@@ -45,7 +45,12 @@ export class AdviceSettingsService {
     return this.apply((s) => s.withSourceUsed(sourceId, checklistId, used, this.member.currentMemberId(), this.clock.now()));
   }
 
-  /** 削除した資料のリストごとの設定を消す（無ければ保存しない） */
+  /** 資料を「この先1週間の情報」に出す・出さない（Q-A41） */
+  async setUpcomingShown(sourceId: string, shown: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withUpcomingShown(sourceId, shown, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 削除した資料の設定（使わないリスト・この先1週間の情報）を消す（無ければ保存しない） */
   async forgetSource(sourceId: string): Promise<void> {
     const current = await this.repository.load();
     const next = current.withoutSource(sourceId, this.member.currentMemberId(), this.clock.now());

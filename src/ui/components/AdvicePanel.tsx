@@ -1,10 +1,12 @@
 import { Link } from 'react-router';
+import type { UpcomingEntry } from '../../application/advice/AdviceInfoQuery';
 import type { AdviceResult } from '../../application/advice/AdviceService';
 import type { AdviceEntry } from '../../domain/advice/AdviceContext';
 import type { AdviceBasisEntry, AdviceBasisNotice } from '../../domain/advice/Advice';
 import { dayLabelText, type DayLabel } from '../../domain/advice/targetDate';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { infoLine, weatherSummary } from '../format/adviceFormat';
+import { shortDateText } from '../format/infoFormat';
 import { AdviceProgressView } from './AdviceProgressView';
 import { ResetIcon } from './icons';
 import { errorMessage } from '../format/errorMessage';
@@ -128,6 +130,46 @@ function DayInfo({
   );
 }
 
+/** 日付ごとにまとめる（並びは受け取った順＝日付順のまま） */
+function byDate(entries: readonly UpcomingEntry[]): { date: LocalDate; entries: UpcomingEntry[] }[] {
+  const groups: { date: LocalDate; entries: UpcomingEntry[] }[] = [];
+  for (const e of entries) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.date.equals(e.date)) last.entries.push(e);
+    else groups.push({ date: e.date, entries: [e] });
+  }
+  return groups;
+}
+
+/**
+ * この先1週間の情報（design-advice.md 5.2・Q-A41）。たたんで出し、開くと日付ごとの見出しと項目。
+ * 「持ち物に追加」の使う日はその項目の日付。1件も無ければ出さない
+ */
+function Upcoming({ entries, onAddItem }: { entries: readonly UpcomingEntry[]; onAddItem?: AddItemFromInfo | undefined }) {
+  if (entries.length === 0) return null;
+  return (
+    <section className="advice-info" aria-label="この先1週間の情報">
+      <details className="advice-info__more advice-info__upcoming">
+        <summary>この先1週間の情報 {entries.length}件</summary>
+        {byDate(entries).map(({ date, entries: day }) => {
+          const onAdd =
+            onAddItem === undefined ? undefined : (e: InfoLike) => onAddItem({ heading: e.heading, content: e.content }, date);
+          return (
+            <div key={date.toString()} className="advice-info__day">
+              <h4 className="advice-info__date">{shortDateText(date)}</h4>
+              <ul className="advice-info__list">
+                {day.map((e, i) => (
+                  <InfoItem key={i} e={e} onAdd={onAdd} />
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </details>
+    </section>
+  );
+}
+
 function Notices({ notices }: { notices: readonly AdviceBasisNotice[] }) {
   if (notices.length === 0) return null;
   return (
@@ -157,7 +199,7 @@ function AudienceHint() {
 }
 
 /**
- * アドバイスの本文（テンプレートの欄）・天気・情報・お知らせ（design-advice.md 5.2）。
+ * アドバイスの本文（テンプレートの欄）・天気・情報・この先1週間の情報・お知らせ（design-advice.md 5.2）。
  * onRetry があれば、天気を取得できなかった・読み込めなかったときに「もう一度」ボタンを出す。
  * onAddItem があれば、明日の情報の各項目に「持ち物に追加」ボタンを出す（design.md 5.10）
  */
@@ -222,6 +264,7 @@ function ResultBody({
         <p className="notice notice--warning">天気を取得できませんでした</p>
         {onRetry && <RetryButton onRetry={onRetry} />}
         <DayInfo dayLabel={result.dayLabel} date={result.date} entries={result.entries} onAddItem={onAddItem} />
+        <Upcoming entries={result.upcoming} onAddItem={onAddItem} />
         <Notices notices={result.notices} />
         {result.audienceEmpty && result.entries.length > 0 && <AudienceHint />}
       </>
@@ -242,6 +285,7 @@ function ResultBody({
       <p className="advice__weather">{weatherSummary(advice.basis.weather)}</p>
       <WeatherAttribution />
       <DayInfo dayLabel={result.dayLabel} date={result.date} entries={advice.basis.entries} onAddItem={onAddItem} />
+      <Upcoming entries={result.upcoming} onAddItem={onAddItem} />
       <Notices notices={advice.basis.notices} />
       {result.audienceEmpty && advice.basis.entries.length > 0 && <AudienceHint />}
     </>

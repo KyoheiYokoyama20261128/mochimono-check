@@ -30,6 +30,8 @@ export interface AdviceSettingsPayload {
   show_parade: boolean;
   show_sky: boolean;
   year_end_day_off: boolean;
+  /** 「この先1週間の情報」に出す資料（20261211001800。Q-A41） */
+  upcoming_source_ids: string[];
 }
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */

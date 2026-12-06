@@ -6,7 +6,7 @@
 - 子どもの保育園などの持ち物チェックリスト Web アプリ（PWA）
 - iPhone Safari の「ホーム画面に追加」で使う。公開先は GitHub Pages（`base: '/mochimono-check/'`）
 - 第1段階: データは localStorage（実装済み）。第2段階: 夫婦で共有、Supabase に保存（詳細設計は `docs/design.md` 9章、設定手順は `docs/supabase-setup.md`）
-- 追加機能（設計済み・未実装）: 情報の登録（おたより・年間行事予定・献立表など種類を問わない資料。PDF・写真・テキスト・手入力）、準備OK後の「明日のアドバイス」（天気＋登録した情報）、電車パレード。設計は `docs/design-advice.md`
+- 追加機能（実装済み）: 情報の登録（おたより・年間行事予定・献立表など種類を問わない資料。PDF・写真・テキスト・手入力）、準備OK後の「明日のアドバイス」（天気＋登録した情報）、電車パレード。設計は `docs/design-advice.md`
 
 ## 技術スタック
 - TypeScript（strict）+ Vite + React
@@ -78,6 +78,7 @@
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する
 - お休みの日（`isDayOff`）は「対象日が土日か祝日（設定がオンなら年末年始 12/29〜1/3 も）で、その日の情報が1件も無い」日。祝日は一覧を持たず `isJapaneseHoliday` で計算する。年末年始は `AdviceSettings.yearEndIsDayOff`（世帯で共通、既定オン。Q-A39）。お休みの日は飛ばして、その先の最初の普通の日（「お休み明け」、`dayLabel: 'afterDayOff'`）のアドバイスを作る（`skipDaysOff`、最大14日。design-advice.md Q-A38）。この判定はリストごとに切り替えられる（`AdviceSettings.treatsWeekendAsDayOff`。既定はオン、土日に使うリストはオフ＝`noDayOffChecklistIds` に入れる）
+- この先1週間の情報（design-advice.md Q-A41）: 準備OKのシートで「明日の情報」の下にたたんで出す（対象日の次の日から `UPCOMING_INFO_DAYS` 日分の日付のある項目。各行に「持ち物に追加」）。出すのは資料ごとにオンにした資料だけ（S10「この先1週間の情報に出す」。**既定はオフ**。`AdviceSettings.upcomingSourceIds` で世帯で共有）。開くたびに登録情報から集め、保存するアドバイスにも Gemini にも入れない
 - ルール判定で、登録情報に無い一般的な持ち物（水筒・帽子など）は出さない
 - 登録した情報はすべて Gemini に渡してよい（名前の置き換えはしない）。ただし外部に送る形は `AdviceContext.toExternalPayload()` の1か所で作る（ID・作成者・日時は送らない）。送る項目を変えたらテストと設計書を同時に直す
 - 地点（調布市の緯度経度）は `src/config/adviceDefaults.ts` の設定値

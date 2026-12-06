@@ -110,4 +110,23 @@ describe('LibraryAdviceInfoQuery', () => {
     expect(info.entries).toEqual([{ heading: '給食', targets: ['幼児'], content: 'ごはん', sourceTitle: '12月の献立' }]);
     expect(info.notices.map((n) => n.content)).toEqual(['お知らせ']);
   });
+
+  it('この先の情報を日付と資料の題名付きで返す（Q-A41）', async () => {
+    const repository = new InMemoryInfoRepository([
+      sourceEntry('s1', [
+        { date: d('2026-12-05'), heading: '遠足', content: 'お弁当' },
+        { date: d('2026-12-03'), content: '避難訓練' },
+        { date: d('2026-12-09'), content: '範囲外' },
+        { content: '日付なし' },
+      ], { fields: { title: '12月のおたより' } }),
+    ]);
+    const got = await new LibraryAdviceInfoQuery(repository).upcomingFor(d('2026-12-03'), d('2026-12-08'), {
+      audience: AudienceKeywords.empty(),
+      usesSource: () => true,
+    });
+    expect(got.map((e) => [e.date.toString(), e.heading, e.content, e.sourceTitle])).toEqual([
+      ['2026-12-03', '', '避難訓練', '12月のおたより'],
+      ['2026-12-05', '遠足', 'お弁当', '12月のおたより'],
+    ]);
+  });
 });
