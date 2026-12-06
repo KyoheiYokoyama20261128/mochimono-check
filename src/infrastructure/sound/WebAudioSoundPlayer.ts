@@ -1,8 +1,9 @@
 import type { SoundKind, SoundPlayer } from '../../application/SoundFeedback';
 
 /*
- * Web Audio API で効果音を鳴らす（design.md 4.6）。ポンは合成、準備OKは音声ファイル（mp3）を再生し、
- * 読み込み前・失敗時は合成音で代用する。
+ * Web Audio API で効果音を鳴らす（design.md 4.6）。ポンは合成、準備OKは音声ファイル（mp3）を再生する。
+ * 音声ファイルはチェック画面を開いたときに先に読み込み（preload）、鳴らす時点で読み込み中なら少し待つ。
+ * 失敗・間に合わないときは合成音で代用する。
  * テストで偽物を渡せるよう、使う部分だけの型を定義する（本物の AudioContext はそのまま当てはまる）
  */
 
@@ -69,6 +70,8 @@ export interface WebAudioEnvironment {
    * 戻り値は登録の解除。ブラウザ以外の環境では何もしない
    */
   onHidden(listener: () => void): () => void;
+  /** ms ミリ秒後に callback を呼ぶ。戻り値は取り消し */
+  setTimer(ms: number, callback: () => void): () => void;
 }
 
 export interface WebAudioSoundPlayerOptions {
@@ -107,6 +110,10 @@ export function browserAudioEnvironment(): WebAudioEnvironment {
         window.removeEventListener('pagehide', listener);
       };
     },
+    setTimer(ms, callback) {
+      const id = setTimeout(callback, ms);
+      return () => clearTimeout(id);
+    },
   };
 }
 
@@ -132,6 +139,12 @@ const START_DELAY = 0.01;
  */
 export const READY_SAMPLE_GAIN = 0.18;
 
+/**
+ * 準備OKを鳴らす時点で音声ファイルがまだ読み込み中なら、この時間（ms）まで待って音声ファイルを鳴らす。
+ * 間に合わなければ合成音（design.md 4.6「少し待つ」）
+ */
+export const READY_SAMPLE_WAIT_MS = 500;
+
 /** ピロリンの合成音（音声ファイルが使えないときの代用）（C6・E6・G6・C7 を 70ms ずつずらして上がる） */
 const READY_NOTES = [1046.5, 1318.5, 1568, 2093];
 
@@ -153,7 +166,19 @@ export function soundDuration(kind: SoundKind): number {
 }
 
 /**
- * 効果音のプレーヤー。enabled() が false なら prime も play も何もしない（AudioContext も作らない）。
+ * 準備OKの音声ファイルの読み込みの段階。
+ * fetch したバイト列（data）は decode が済むまで持っておき、AudioContext が捨てられたら次の prime で decode し直す
+ */
+type SampleState =
+  | { state: 'idle' }
+  | { state: 'fetching' }
+  | { state: 'fetched'; data: ArrayBuffer }
+  | { state: 'decoding'; data: ArrayBuffer }
+  | { state: 'loaded'; buffer: AudioBufferLike }
+  | { state: 'failed' };
+
+/**
+ * 効果音のプレーヤー。enabled() が false なら preload も prime も play も何もしない（AudioContext も作らない）。
  * Web Audio が使えない・例外が出たときも何もしない（例外を投げない）。
  *
  * iPhone では画面ロックなどで裏に回った AudioContext が、戻ってきても resume() で直らない
@@ -165,8 +190,10 @@ export function soundDuration(kind: SoundKind): number {
 export class WebAudioSoundPlayer implements SoundPlayer {
   private context: AudioContextLike | null = null;
   private unavailable = false;
-  /** 準備OKの音声ファイル。最初の prime で読み込み始め、失敗したらその起動の間は合成音を使う */
-  private sample: { state: 'idle' | 'loading' | 'failed' } | { state: 'loaded'; buffer: AudioBufferLike } = { state: 'idle' };
+  /** 準備OKの音声ファイル。preload か最初の prime で読み込み始め、失敗したらその起動の間は合成音を使う */
+  private sample: SampleState = { state: 'idle' };
+  /** 読み込みを待っている準備OKの音（読み込みが済む・失敗する・捨てられると呼ぶ） */
+  private readonly sampleWaiters = new Set<() => void>();
   private readonly readySampleUrl: string | null;
   /** 裏に回ったことの監視（最初に AudioContext を作るときに1回だけ登録する） */
   private watchingVisibility = false;
@@ -179,6 +206,16 @@ export class WebAudioSoundPlayer implements SoundPlayer {
     this.readySampleUrl = options.readySampleUrl ?? null;
   }
 
+  preload(): void {
+    try {
+      if (!this.preference.isEnabled()) return;
+      // AudioContext はタップの中で作るので、ここではファイルの取得だけ（decode は prime で）
+      this.fetchSample();
+    } catch {
+      // 読み込めなくても prime でやり直す・合成音で鳴らす
+    }
+  }
+
   prime(): void {
     try {
       if (!this.preference.isEnabled()) return;
@@ -187,7 +224,8 @@ export class WebAudioSoundPlayer implements SoundPlayer {
       const context = this.ensureContext();
       if (context === null) return;
       this.resume(context);
-      this.loadSample();
+      this.fetchSample();
+      this.decodeSample();
     } catch {
       // 鳴らせなくてもチェック自体には影響させない
     }
@@ -199,15 +237,64 @@ export class WebAudioSoundPlayer implements SoundPlayer {
       const context = this.ensureContext();
       if (context === null) return;
       if (context.state !== 'running') this.resume(context);
-      const start = context.currentTime + START_DELAY;
-      if (kind === 'ready' && this.sample.state === 'loaded') {
-        this.playBuffer(context, this.sample.buffer, start);
+      if (kind === 'ready' && this.isSampleLoading()) {
+        this.decodeSample();
+        this.playReadyAfterLoading(context);
         return;
       }
-      for (const tone of SOUNDS[kind]) this.schedule(context, tone, start + tone.offset);
+      this.playNow(context, kind);
     } catch {
       // 同上
     }
+  }
+
+  /** 今すぐ鳴らす。準備OKは読み込めていれば音声ファイル、そうでなければ合成音 */
+  private playNow(context: AudioContextLike, kind: SoundKind): void {
+    const start = context.currentTime + START_DELAY;
+    if (kind === 'ready' && this.sample.state === 'loaded') {
+      this.playBuffer(context, this.sample.buffer, start);
+      return;
+    }
+    for (const tone of SOUNDS[kind]) this.schedule(context, tone, start + tone.offset);
+  }
+
+  private isSampleLoading(): boolean {
+    const { state } = this.sample;
+    return state === 'fetching' || state === 'fetched' || state === 'decoding';
+  }
+
+  /**
+   * 読み込みが済むまで最大 READY_SAMPLE_WAIT_MS 待ってから準備OKを鳴らす。
+   * 待っている間に AudioContext が捨てられた（裏に回った）・効果音が OFF になったら鳴らさない
+   */
+  private playReadyAfterLoading(context: AudioContextLike): void {
+    let finished = false;
+    let cancelTimer: () => void = () => {};
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      cancelTimer();
+      this.sampleWaiters.delete(finish);
+      try {
+        if (this.context !== context || context.state === 'closed') return;
+        if (!this.preference.isEnabled()) return;
+        this.playNow(context, 'ready');
+      } catch {
+        // 同上
+      }
+    };
+    this.sampleWaiters.add(finish);
+    try {
+      cancelTimer = this.env.setTimer(READY_SAMPLE_WAIT_MS, finish);
+    } catch {
+      // 待てなければすぐ鳴らす
+      finish();
+    }
+  }
+
+  /** 読み込みが済んだ・失敗した・やり直しになったことを、待っている準備OKの音に知らせる */
+  private notifySampleWaiters(): void {
+    for (const waiter of [...this.sampleWaiters]) waiter();
   }
 
   private ensureContext(): AudioContextLike | null {
@@ -258,42 +345,57 @@ export class WebAudioSoundPlayer implements SoundPlayer {
     context.resume().catch(() => {});
   }
 
-  /**
-   * 準備OKの音声ファイルを fetch して decode する（1回だけ）。例外も拒否も外に出さない。
-   * decode は読み込みが終わった時点の AudioContext で行う。その間に捨てられて無ければ、次の prime でやり直す
-   */
-  private loadSample(): void {
+  /** 準備OKの音声ファイルを fetch する（起動の間に1回だけ）。例外も拒否も外に出さない。AudioContext があればそのまま decode する */
+  private fetchSample(): void {
     if (this.readySampleUrl === null || this.sample.state !== 'idle') return;
-    this.sample = { state: 'loading' };
-    const fail = () => {
-      this.sample = { state: 'failed' };
-    };
+    this.sample = { state: 'fetching' };
     let fetched: Promise<ArrayBuffer>;
     try {
       fetched = this.env.fetchArrayBuffer(this.readySampleUrl);
     } catch {
-      fail();
+      this.failSample();
       return;
     }
-    let retryLater = false;
-    fetched
-      .then((data) => {
-        const context = this.context;
-        if (context === null) {
-          retryLater = true;
-          throw new Error('AudioContext was discarded');
+    fetched.then(
+      (data) => {
+        if (this.sample.state !== 'fetching') return;
+        this.sample = { state: 'fetched', data };
+        this.decodeSample();
+      },
+      () => this.failSample(),
+    );
+  }
+
+  /**
+   * fetch 済みのバイト列を今の AudioContext で decode する。AudioContext が無ければ次の prime まで待つ。
+   * decode の途中で AudioContext が捨てられて失敗したときは、バイト列に戻して次の prime でやり直す
+   */
+  private decodeSample(): void {
+    if (this.sample.state !== 'fetched') return;
+    const context = this.context;
+    if (context === null || context.state === 'closed') return;
+    const { data } = this.sample;
+    this.sample = { state: 'decoding', data };
+    // decodeAudioData は渡した ArrayBuffer を使えなくするので、やり直せるよう写しを渡す
+    this.decode(context, data.slice(0)).then(
+      (buffer) => {
+        this.sample = { state: 'loaded', buffer };
+        this.notifySampleWaiters();
+      },
+      () => {
+        if (this.context !== context) {
+          this.sample = { state: 'fetched', data };
+          this.notifySampleWaiters();
+        } else {
+          this.failSample();
         }
-        return this.decode(context, data);
-      })
-      .then(
-        (buffer) => {
-          this.sample = { state: 'loaded', buffer };
-        },
-        () => {
-          if (retryLater) this.sample = { state: 'idle' };
-          else fail();
-        },
-      );
+      },
+    );
+  }
+
+  private failSample(): void {
+    this.sample = { state: 'failed' };
+    this.notifySampleWaiters();
   }
 
   /** decodeAudioData をコールバック形式で呼ぶ（古い Safari は Promise を返さない）。返った Promise の結果も受け取るが、最初の1回だけ使う */

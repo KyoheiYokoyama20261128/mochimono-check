@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   READY_SAMPLE_GAIN,
+  READY_SAMPLE_WAIT_MS,
   SOUNDS,
   soundDuration,
   WebAudioSoundPlayer,
@@ -149,6 +150,8 @@ function setup(
     /** 既定は SAMPLE_URL。null なら音声ファイルを使わない */
     sampleUrl?: string | null;
     fetch?: (url: string) => Promise<ArrayBuffer>;
+    /** true なら setTimer が例外を投げる */
+    timerThrows?: boolean;
   } = {},
 ) {
   let enabled = options.enabled ?? true;
@@ -158,6 +161,7 @@ function setup(
   /** 作った AudioContext（1つ目は context、2つ目以降は新しい FakeContext） */
   const contexts: FakeContext[] = [];
   const hiddenListeners: (() => void)[] = [];
+  const timers: { ms: number; callback: () => void; cancelled: boolean }[] = [];
   const env: WebAudioEnvironment = {
     createContext: () => {
       created++;
@@ -175,6 +179,14 @@ function setup(
       hiddenListeners.push(listener);
       return () => {};
     },
+    setTimer: (ms, callback) => {
+      if (options.timerThrows) throw new Error('timer');
+      const timer = { ms, callback, cancelled: false };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
   };
   const player = new WebAudioSoundPlayer({ isEnabled: () => enabled }, env, {
     readySampleUrl: options.sampleUrl === undefined ? SAMPLE_URL : options.sampleUrl,
@@ -187,6 +199,15 @@ function setup(
     hiddenListeners,
     /** アプリが裏に回った（画面ロックなど） */
     hide: () => hiddenListeners.forEach((l) => l()),
+    /** 取り消されていないタイマー */
+    pendingTimers: () => timers.filter((t) => !t.cancelled),
+    /** 取り消されていないタイマーをすべて時間切れにする */
+    runTimers: () => {
+      for (const t of timers.filter((x) => !x.cancelled)) {
+        t.cancelled = true;
+        t.callback();
+      }
+    },
     created: () => created,
     setEnabled: (v: boolean) => {
       enabled = v;
@@ -286,24 +307,44 @@ describe('WebAudioSoundPlayer', () => {
     expect(contexts[1]!.sources[0]!.buffer).toBe(DECODED);
   });
 
-  it('読み込み中に裏に回って AudioContext が無くなったら、次の prime で読み込み直す', async () => {
+  it('読み込み中に裏に回って AudioContext が無くなったら、次の prime で decode する（fetch し直さない）', async () => {
     let release: (data: ArrayBuffer) => void = () => {};
-    let calls = 0;
-    const { player, contexts, fetched, hide } = setup({
-      fetch: () => {
-        calls++;
-        return calls === 1 ? new Promise<ArrayBuffer>((r) => (release = r)) : Promise.resolve(SAMPLE_DATA);
-      },
-    });
+    const { player, context, contexts, fetched, hide } = setup({ fetch: () => new Promise<ArrayBuffer>((r) => (release = r)) });
     player.prime();
     hide();
     release(SAMPLE_DATA);
     await flush();
+    expect(context!.decoded).toHaveLength(0); // 閉じた AudioContext では decode しない
     player.prime();
     await flush();
-    expect(fetched).toHaveLength(2);
+    expect(fetched).toHaveLength(1);
+    expect(contexts[1]!.decoded).toHaveLength(1);
     player.play('ready');
     expect(contexts[1]!.sources).toHaveLength(1);
+  });
+
+  it('decode の途中で裏に回って decode に失敗したら、次の prime で decode し直す（fetch し直さない）', async () => {
+    const context = new FakeContext();
+    let rejectDecode: (e: Error) => void = () => {};
+    context.decodeAudioData = (data: ArrayBuffer) => {
+      context.decoded.push(data);
+      return new Promise<AudioBuffer>((_, reject) => (rejectDecode = reject));
+    };
+    const { player, contexts, fetched, hide } = setup({ context });
+    player.prime();
+    await flush();
+    expect(context.decoded).toHaveLength(1);
+    expect(context.decoded[0]).not.toBe(SAMPLE_DATA); // decodeAudioData が使えなくしてもやり直せるよう写しを渡す
+    hide();
+    rejectDecode(new Error('closed'));
+    await flush();
+    player.prime();
+    await flush();
+    expect(fetched).toHaveLength(1);
+    expect(contexts[1]!.decoded).toHaveLength(1);
+    player.play('ready');
+    expect(contexts[1]!.sources).toHaveLength(1);
+    expect(contexts[1]!.oscillators).toHaveLength(0);
   });
 
   it('閉じられた AudioContext は作り直す', () => {
@@ -378,11 +419,13 @@ describe('WebAudioSoundPlayer', () => {
   });
 
   it('OFF なら prime も play も何もしない（AudioContext も作らない）', () => {
-    const { player, context, created, setEnabled } = setup({ enabled: false });
+    const { player, context, created, fetched, setEnabled } = setup({ enabled: false });
+    player.preload();
     player.prime();
     player.play('check');
     player.play('ready');
     expect(created()).toBe(0);
+    expect(fetched).toEqual([]);
     expect(context!.oscillators).toHaveLength(0);
     // ON に戻せば鳴る
     setEnabled(true);
@@ -415,14 +458,18 @@ describe('WebAudioSoundPlayer', () => {
       onHidden: () => {
         throw new Error('listener');
       },
+      setTimer: () => {
+        throw new Error('timer');
+      },
     };
-    const player = new WebAudioSoundPlayer({ isEnabled: () => true }, throwing);
+    const player = new WebAudioSoundPlayer({ isEnabled: () => true }, throwing, { readySampleUrl: SAMPLE_URL });
+    expect(() => player.preload()).not.toThrow();
     expect(() => player.prime()).not.toThrow();
     expect(() => player.play('ready')).not.toThrow();
 
     const context = new FakeContext();
     context.rejectResume = true;
-    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {} });
+    const p2 = new WebAudioSoundPlayer({ isEnabled: () => true }, { createContext: () => context, audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {}, setTimer: () => () => {} });
     expect(() => p2.prime()).not.toThrow();
     await Promise.resolve(); // resume の拒否が未処理のまま残らない
     context.createOscillator = () => {
@@ -436,8 +483,9 @@ describe('WebAudioSoundPlayer', () => {
           throw new Error('storage');
         },
       },
-      { createContext: () => new FakeContext(), audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {} },
+      { createContext: () => new FakeContext(), audioSession: () => undefined, fetchArrayBuffer: () => Promise.resolve(SAMPLE_DATA), onHidden: () => () => {}, setTimer: () => () => {} },
     );
+    expect(() => p3.preload()).not.toThrow();
     expect(() => p3.prime()).not.toThrow();
     expect(() => p3.play('check')).not.toThrow();
   });
@@ -460,6 +508,52 @@ describe('WebAudioSoundPlayer の準備OKの音声ファイル', () => {
     player.prime();
     expect(fetched).toEqual([SAMPLE_URL]);
     expect(context!.decoded).toEqual([SAMPLE_DATA]);
+  });
+
+  it('preload は AudioContext を作らずに fetch だけする（何度呼んでも1回）', async () => {
+    const { player, context, created, fetched } = setup();
+    player.preload();
+    player.preload();
+    await flush();
+    expect(fetched).toEqual([SAMPLE_URL]);
+    expect(created()).toBe(0);
+    expect(context!.decoded).toHaveLength(0);
+    player.prime();
+    expect(fetched).toEqual([SAMPLE_URL]); // prime で fetch し直さない
+  });
+
+  it('preload しておけば、開いて最初のタップで準備OKになっても音声ファイルが鳴る', async () => {
+    const { player, context } = setup();
+    player.preload();
+    await flush();
+    // 最初のタップ: prime で decode を始め、そのまま準備OK
+    player.prime();
+    player.play('ready');
+    await flush();
+    expect(context!.decoded).toHaveLength(1);
+    expect(context!.sources).toHaveLength(1);
+    expect(context!.sources[0]!.buffer).toBe(DECODED);
+    expect(context!.oscillators).toHaveLength(0);
+  });
+
+  it('preload は OFF・URL が無いときは何もしない', async () => {
+    const off = setup({ enabled: false });
+    off.player.preload();
+    const noUrl = setup({ sampleUrl: null });
+    noUrl.player.preload();
+    await flush();
+    expect(off.fetched).toEqual([]);
+    expect(noUrl.fetched).toEqual([]);
+  });
+
+  it('preload の fetch に失敗したら合成音で代用し、prime で再読み込みしない', async () => {
+    const { player, context, fetched } = setup({ fetch: () => Promise.reject(new TypeError('Failed to fetch')) });
+    player.preload();
+    await flush();
+    player.prime();
+    player.play('ready');
+    expect(fetched).toHaveLength(1);
+    expectSynthReady(context!);
   });
 
   it('OFF なら読み込まない（ON にしてからの prime で読み込む）', async () => {
@@ -514,20 +608,90 @@ describe('WebAudioSoundPlayer の準備OKの音声ファイル', () => {
     expect(peak).toBeLessThanOrEqual(0.17);
   });
 
-  it('decode が終わる前の ready は合成音で代用する', async () => {
+  it('decode が終わらないまま待つ時間を過ぎたら、合成音で代用する', async () => {
     const context = new FakeContext();
     context.decodeMode = 'pending';
-    const { player } = setup({ context });
+    const { player, pendingTimers, runTimers } = setup({ context });
     player.prime();
     await flush();
     player.play('ready');
+    expect(context.oscillators).toHaveLength(0); // すぐには鳴らさず待つ
+    expect(pendingTimers().map((t) => t.ms)).toEqual([READY_SAMPLE_WAIT_MS]);
+    runTimers();
     expectSynthReady(context);
   });
 
-  it('fetch がまだ終わらない間の ready は合成音で代用する', () => {
-    const { player, context } = setup({ fetch: () => new Promise(() => {}) });
+  it('fetch が終わらないまま待つ時間を過ぎたら合成音で代用し、後から読み込めても重ねて鳴らさない', async () => {
+    let release: (data: ArrayBuffer) => void = () => {};
+    const { player, context, runTimers } = setup({ fetch: () => new Promise<ArrayBuffer>((r) => (release = r)) });
     player.prime();
     player.play('ready');
+    expect(context!.oscillators).toHaveLength(0);
+    runTimers();
+    expectSynthReady(context!);
+    release(SAMPLE_DATA);
+    await flush();
+    expect(context!.sources).toHaveLength(0);
+    // 次の準備OKからは音声ファイル
+    player.play('ready');
+    expect(context!.sources).toHaveLength(1);
+  });
+
+  it('読み込み中の ready は待って、読み込めたらすぐ音声ファイルを鳴らす（合成音は鳴らさず、タイマーは取り消す）', async () => {
+    let release: (data: ArrayBuffer) => void = () => {};
+    const { player, context, pendingTimers, runTimers } = setup({ fetch: () => new Promise<ArrayBuffer>((r) => (release = r)) });
+    player.prime();
+    context!.currentTime = 12;
+    player.play('ready');
+    expect(context!.sources).toHaveLength(0);
+    release(SAMPLE_DATA);
+    await flush();
+    expect(context!.sources).toHaveLength(1);
+    expect(context!.sources[0]!.buffer).toBe(DECODED);
+    expect(context!.sources[0]!.startedAt).toBeCloseTo(12.01); // 読み込めた時点から鳴らす
+    expect(pendingTimers()).toHaveLength(0);
+    runTimers();
+    expect(context!.oscillators).toHaveLength(0);
+  });
+
+  it('待っている間に読み込みに失敗したら、すぐ合成音で代用する', async () => {
+    let fail: (e: Error) => void = () => {};
+    const { player, context, pendingTimers } = setup({ fetch: () => new Promise<ArrayBuffer>((_, r) => (fail = r)) });
+    player.prime();
+    player.play('ready');
+    fail(new TypeError('Failed to fetch'));
+    await flush();
+    expectSynthReady(context!);
+    expect(pendingTimers()).toHaveLength(0);
+  });
+
+  it('待っている間に裏に回ったら鳴らさない', async () => {
+    let release: (data: ArrayBuffer) => void = () => {};
+    const { player, context, created, hide, runTimers } = setup({ fetch: () => new Promise<ArrayBuffer>((r) => (release = r)) });
+    player.prime();
+    player.play('ready');
+    hide();
+    runTimers();
+    release(SAMPLE_DATA);
+    await flush();
+    expect(context!.oscillators).toHaveLength(0);
+    expect(context!.sources).toHaveLength(0);
+    expect(created()).toBe(1); // 裏にいる間に AudioContext を作らない
+  });
+
+  it('待っている間に効果音を OFF にしたら鳴らさない', () => {
+    const { player, context, setEnabled, runTimers } = setup({ fetch: () => new Promise(() => {}) });
+    player.prime();
+    player.play('ready');
+    setEnabled(false);
+    runTimers();
+    expect(context!.oscillators).toHaveLength(0);
+  });
+
+  it('タイマーが使えなければ待たずに合成音で鳴らす', () => {
+    const { player, context } = setup({ fetch: () => new Promise(() => {}), timerThrows: true });
+    player.prime();
+    expect(() => player.play('ready')).not.toThrow();
     expectSynthReady(context!);
   });
 

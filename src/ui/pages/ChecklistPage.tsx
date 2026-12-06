@@ -100,6 +100,11 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     shownRef.current = checklist;
   }, [checklist]);
 
+  // 準備OKの音声ファイルを先に読み込んでおく（開いて最初のタップで準備OKになっても間に合うように。design.md 4.6）
+  useEffect(() => {
+    sound.player.preload();
+  }, [sound]);
+
   // 再描画は subscribe の通知で行う（ここでは再取得しない）。共有モードは保存の完了を待たずに通知が来る（design.md 9.13・Q16）。
   // 効果音・シートは、自分のタップで画面が変わるとき（onApplied）に出す（design.md 4.6）。保存に失敗したら画面は元に戻り、エラーを出す。
   // iOS ではタップの処理の中で同期的に prime する
