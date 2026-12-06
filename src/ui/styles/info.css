@@ -68,6 +68,14 @@
 }
 
 /* S8 アドバイスの作り直し */
+/*
+ * S8 のアドバイスの節の「読み込み中…」と「まだ作っていません（準備OKになると作ります）」は同じ高さ（2行分）にする。
+ * 後者は iPhone の幅では2行に折り返すので、読み込んだときに下の「登録した資料」がずれないように（design-advice.md 5.5）
+ */
+.regen-status {
+  min-height: 2lh;
+}
+
 .info-hint {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-small);

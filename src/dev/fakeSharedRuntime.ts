@@ -273,6 +273,8 @@ export function createFakeAppRuntime(): AppRuntime {
         const repository = new SupabaseChecklistRepository(api, m.householdId, { lifecycle });
         const serial = new SerialExecutor();
         const member = new FixedCurrentMemberProvider(m.member.id);
+        // 本物の save_info_source と同じく、登録・更新した人は呼び出した本人（世帯に入った自分）にする
+        infoApi.memberId = m.member.id;
         return {
           checklistService: new ChecklistService(repository, clock, ids, serial, member),
           backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),

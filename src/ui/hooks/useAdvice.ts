@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AdviceChecklistRef, AdviceProgress, AdviceResult } from '../../application/advice/AdviceService';
+import type { AdviceSettingsService } from '../../application/advice/AdviceSettingsService';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { useServices } from '../ServiceContext';
-import { loadAdviceSettings, peekAdviceSettings } from './adviceSettingsCache';
+import { LastLoaded } from './lastLoaded';
+
+/** 最後に読めたアドバイスの設定（設定のサービスごと。design-advice.md 5.2） */
+const lastSettings = new LastLoaded<AdviceSettingsService, AdviceSettings>();
 
 export type AdviceState =
   /** progress: 作っている途中の段階（まだ届いていなければ null）。since: その段階になった時刻（ミリ秒） */
@@ -65,12 +69,12 @@ export function useAdvice(checklist: AdviceChecklistRef, active: boolean): { sta
  */
 export function useAdviceSettings(): AdviceSettings | null {
   const { advice } = useServices();
-  const [settings, setSettings] = useState<AdviceSettings | null>(() => peekAdviceSettings(advice.settings));
+  const [settings, setSettings] = useState<AdviceSettings | null>(() => lastSettings.peek(advice.settings));
 
   useEffect(() => {
     let alive = true;
     const load = () => {
-      loadAdviceSettings(advice.settings).then(
+      lastSettings.load(advice.settings, () => advice.settings.load()).then(
         (s) => {
           if (alive) setSettings(s);
         },
@@ -97,6 +101,6 @@ export function useAdviceSettings(): AdviceSettings | null {
 export function usePrefetchAdviceSettings(): void {
   const { advice } = useServices();
   useEffect(() => {
-    loadAdviceSettings(advice.settings).catch(() => {});
+    lastSettings.load(advice.settings, () => advice.settings.load()).catch(() => {});
   }, [advice]);
 }

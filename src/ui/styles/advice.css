@@ -675,9 +675,12 @@
 .sky__ground .parade__credit {
   position: absolute;
   z-index: 3;
-  top: 4px;
-  /* 右上はシートの × と重なるので、その左に置く */
-  right: 52px;
+  /*
+   * 右上はシートの × が空の中まで（上から約 20px）重なるので、その下に置く。× の左に並べると、
+   * × にも、幅の狭い iPhone では左上の天気の文字にもかかる
+   */
+  top: 24px;
+  right: var(--space-3);
   padding: 0;
   color: #2a3440;
   text-shadow: 0 0 3px rgb(255 255 255 / 0.9);
@@ -768,7 +771,7 @@
 
 /* 電車と一緒のときは、天気の文字・出典の下に置く */
 .sky--with-ground .sky__when {
-  top: 36px;
+  top: 46px;
 }
 
 /* 電車と一緒のときは、太陽を天気の文字の下に出す（文字に隠れないように） */
