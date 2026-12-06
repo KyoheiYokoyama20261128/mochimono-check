@@ -5,7 +5,12 @@ import { createAppRuntime } from './composition';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import { readSupabaseConfig } from './infrastructure/supabase/config';
 import { requestPersistentStorage } from './infrastructure/persistentStorage';
+import { installStaleVersionReload } from './ui/staleVersion';
 import './ui/styles/index.css';
+
+// 新しい版の公開で古い版の分割ファイルが無くなっていたら、一度だけ読み込み直す（design.md 4.5）。
+// 起動中の読み込み（共有モードの組み立て）も対象にするため、最初に入れる
+installStaleVersionReload(window);
 
 // データが消されにくくなるよう永続化を頼む（対応していなければ何もしない）
 void requestPersistentStorage(typeof navigator === 'undefined' ? undefined : navigator.storage);
