@@ -14,8 +14,10 @@
   --color-on-accent: #ffffff;
   --color-header: #2f7d5b;
   --color-on-header: #ffffff;
-  --color-checked-text: #7d8883;
+  /* チェック済みの文字。薄くするが、チェック済みの背景（accent-soft）に対して 4.5:1 以上（2026-12-06 点検） */
+  --color-checked-text: #606c66;
   --color-danger: #c4382f;
+  --color-on-danger: #ffffff;
   --color-danger-soft: #fdecea;
   --color-warning: #9a5b00;
   --color-warning-soft: #fff3dc;
@@ -57,8 +59,10 @@
     --color-on-accent: #0b1a13;
     --color-header: #1d4d38;
     --color-on-header: #f2f7f4;
-    --color-checked-text: #7c8983;
+    --color-checked-text: #95a29b;
     --color-danger: #f07167;
+    /* 明るい赤の上は白では 2.9:1 しかないので、濃い色の文字にする（4.5:1 以上。2026-12-06 点検） */
+    --color-on-danger: #1a0c0b;
     --color-danger-soft: #3a1f1d;
     --color-warning: #f2b552;
     --color-warning-soft: #3a2c12;
