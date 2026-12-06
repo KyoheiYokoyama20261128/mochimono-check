@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AdviceChecklistRef, AdviceProgress, AdviceResult } from '../../application/advice/AdviceService';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { useServices } from '../ServiceContext';
+import { loadAdviceSettings, peekAdviceSettings } from './adviceSettingsCache';
 
 export type AdviceState =
   /** progress: 作っている途中の段階（まだ届いていなければ null）。since: その段階になった時刻（ミリ秒） */
@@ -58,15 +59,18 @@ export function useAdvice(checklist: AdviceChecklistRef, active: boolean): { sta
   return { state, retry };
 }
 
-/** アドバイスの設定（相手の変更も受ける）。読み込み中・読めないときは null */
+/**
+ * アドバイスの設定（相手の変更も受ける）。まだ一度も読めていないとき（読み込み中・読めない）は null。
+ * 前に読めた設定があれば、開いた直後からそれを返し、読み直したら差し替える（design-advice.md 5.2）
+ */
 export function useAdviceSettings(): AdviceSettings | null {
   const { advice } = useServices();
-  const [settings, setSettings] = useState<AdviceSettings | null>(null);
+  const [settings, setSettings] = useState<AdviceSettings | null>(() => peekAdviceSettings(advice.settings));
 
   useEffect(() => {
     let alive = true;
     const load = () => {
-      advice.settings.load().then(
+      loadAdviceSettings(advice.settings).then(
         (s) => {
           if (alive) setSettings(s);
         },
@@ -84,4 +88,15 @@ export function useAdviceSettings(): AdviceSettings | null {
   }, [advice]);
 
   return settings;
+}
+
+/**
+ * アドバイスの設定を先に読んでおく（一覧で呼ぶ）。チェック画面を開いた直後から設定がそろい、
+ * 「アドバイス」ボタンが遅れて出ないようにする（design-advice.md 5.2）。読めなくても何もしない
+ */
+export function usePrefetchAdviceSettings(): void {
+  const { advice } = useServices();
+  useEffect(() => {
+    loadAdviceSettings(advice.settings).catch(() => {});
+  }, [advice]);
 }
