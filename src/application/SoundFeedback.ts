@@ -8,6 +8,11 @@ export type SoundKind = 'check' | 'ready';
 
 export interface SoundPlayer {
   /**
+   * チェック画面を開いたときに呼ぶ。準備OKの音声ファイルを先に読み込んでおく（ユーザー操作は要らない）。
+   * 効果音が OFF・使えない環境では何もしない。例外は投げない
+   */
+  preload(): void;
+  /**
    * タップの処理の中で同期的に呼ぶ（iOS は AudioContext をユーザー操作の中でしか開始できない）。
    * 保存を待つ前に呼び、保存に成功したら play する。効果音が OFF・使えない環境では何もしない。例外は投げない
    */
