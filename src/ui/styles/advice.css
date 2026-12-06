@@ -54,6 +54,11 @@
   transform: translateY(-50%) scale(0.98);
 }
 
+/* 設定を読むまでの「アドバイス」ボタンの場所取り（見えない。design-advice.md 5.2） */
+.ready-banner__action--pending {
+  visibility: hidden;
+}
+
 /* シート: 最大で画面の 85% の高さ。中はスクロール */
 .modal--sheet .modal__body:has(.advice-sheet) {
   max-height: 85dvh;

@@ -87,7 +87,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   useEffect(() => {
     dayRef.current = day;
   }, [day]);
-  // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない
+  // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない（前に読めた設定があればそれを使う）
   const adviceSettings = useAdviceSettings();
   const adviceEnabled = adviceSettings?.isAdviceEnabledFor(id) ?? false;
   const adviceEnabledRef = useRef(adviceEnabled);
@@ -202,10 +202,16 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         <ReadyBanner
           ready={ready}
           action={
-            adviceEnabled && (
-              <button type="button" className="button button--secondary ready-banner__action" onClick={() => setAdviceOpen(true)}>
-                アドバイス
-              </button>
+            adviceSettings === null ? (
+              // 設定を読むまでは「アドバイス」ボタンの場所を空けておく（既定はすべてのリストで出すため。
+              // 読み込んでから「準備OK」が横にずれないように。出さないリストなら読んだあとで詰める。design-advice.md 5.2）
+              <span className="ready-banner__action ready-banner__action--pending" aria-hidden="true" />
+            ) : (
+              adviceEnabled && (
+                <button type="button" className="button button--secondary ready-banner__action" onClick={() => setAdviceOpen(true)}>
+                  アドバイス
+                </button>
+              )
             )
           }
         />

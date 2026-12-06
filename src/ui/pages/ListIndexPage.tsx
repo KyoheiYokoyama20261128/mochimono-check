@@ -12,6 +12,7 @@ import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
 import { formatRemainingItems } from '../format/remainingItems';
 import { checklistTargetDay, noItemsOnDayText } from '../format/weekdays';
+import { usePrefetchAdviceSettings } from '../hooks/useAdvice';
 import { useChecklists } from '../hooks/useChecklists';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
@@ -28,6 +29,8 @@ export function ListIndexPage() {
   const [creating, setCreating] = useState(false);
   const location = useLocation();
   const navState = location.state as NavState | null;
+  // リストを開いた直後から「準備OK」の横の「アドバイス」ボタンが出るよう、設定を先に読んでおく（design-advice.md 5.2）
+  usePrefetchAdviceSettings();
   // 復元件数は履歴の state で受け取り、画面の state に移してから履歴からは消す
   // （戻る・再読み込みで「復元しました」がまた出ないように）
   const [restoredCount] = useState(() => navState?.restoredCount);
