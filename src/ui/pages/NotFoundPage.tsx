@@ -1,4 +1,5 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
+import { ErrorDetails } from '../components/ErrorDetails';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { isReloadingForNewVersion } from '../staleVersion';
@@ -19,6 +20,7 @@ export function NotFoundPage() {
           <Link to="/" replace className="button button--secondary">
             リスト一覧へ
           </Link>
+          {!notFound && <ErrorDetails error={error} />}
         </StatusMessage>
       </main>
     </div>
