@@ -324,7 +324,7 @@ function ItemForm({
           type="button"
           className="icon-field"
           onClick={() => setPicking(true)}
-          aria-labelledby={`${iconLabelId} ${iconLabelId}-value`}
+          aria-labelledby={`${iconLabelId} ${iconLabelId}-value ${iconLabelId}-action`}
         >
           {current ? (
             <ItemIconImage iconId={current.id} size="small" />
@@ -334,7 +334,7 @@ function ItemForm({
           <span id={`${iconLabelId}-value`} className="icon-field__value">
             {current ? current.label : 'なし'}
           </span>
-          <span className="icon-field__action">
+          <span id={`${iconLabelId}-action`} className="icon-field__action">
             選ぶ
             <ChevronRightIcon />
           </span>

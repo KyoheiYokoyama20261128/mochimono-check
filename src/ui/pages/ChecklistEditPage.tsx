@@ -110,13 +110,14 @@ function EditView({ checklist }: { checklist: Checklist }) {
                         onlyOn: item.onlyOn,
                       })
                     }
-                    aria-label={`「${item.label}」${mark === null ? '' : `（${mark}）`}を編集`}
                   >
                     <ItemIconImage iconId={item.icon} size="small" />
                     {/* 長い名前は2行までで省略する（全体は編集シートで見る。印は省略しない。design.md 4.1 S3） */}
+                    {/* 読み上げは見えている文字＋「を編集」（「シーツ月曜を編集」）。音声コントロールで見えている文字のまま押せるように（2026-12-06 点検） */}
                     <span className="edit-row__label">
                       <span className="edit-row__name">{item.label}</span>
                       {mark !== null && <span className="weekday-mark">{mark}</span>}
+                      <span className="visually-hidden">を編集</span>
                     </span>
                     <PencilIcon className="edit-row__pencil" />
                   </button>
