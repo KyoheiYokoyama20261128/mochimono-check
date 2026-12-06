@@ -21,6 +21,14 @@ describe('prompts', () => {
     expect(adviceSystemInstruction({ listName: '保育園', dayLabel: 'today', date: '2026-12-08', weekday: '火' })).toContain('「今日は」');
   });
 
+  it('今月のお知らせを対象日の予定として書かせず、天気予報と食い違う文を書かせない', () => {
+    const text = adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow', date: '2026-12-07', weekday: '月' });
+    expect(text).toContain('notices は月全体の目標やお知らせで、対象日の予定ではありません');
+    expect(text).toContain('天気予報と食い違うことは書かないでください');
+    expect(text).toContain('文と文の内容が矛盾しないように');
+    expect(text).toContain('1文で終えてください');
+  });
+
   it('responseSchema はテンプレートの欄から組み立てる', () => {
     const schema = adviceResponseSchema([
       { id: 'note', label: 'ひとこと', instruction: 'x', maxLength: 100 },
