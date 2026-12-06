@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { execSync } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { defineConfig, loadEnv, type Plugin, type UserConfig } from 'vite';
@@ -60,8 +61,20 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+/** エラーの画面の「詳しい内容」に出すアプリの版（コミットの短い ID。design.md 4.4）。GitHub Actions では GITHUB_SHA */
+function buildId(): string {
+  const sha = process.env.GITHUB_SHA?.trim();
+  if (sha) return sha.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'local';
+  } catch {
+    return 'local';
+  }
+}
+
 const config = {
   base: BASE,
+  define: { __APP_BUILD_ID__: JSON.stringify(buildId()) },
   plugins: [
     react(),
     pdfjsAssets(),

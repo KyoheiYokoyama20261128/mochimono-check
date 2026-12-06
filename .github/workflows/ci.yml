@@ -1,0 +1,30 @@
+name: Checks
+
+# プルリクエストで、公開（deploy.yml）と同じ確認をマージ前に行う。公開はしない（design.md 1章）
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # 中継サーバー（worker/）の型チェックとテスト
+      - run: npm --prefix worker ci && npm --prefix worker run typecheck && npm --prefix worker test
+      # 型チェック（tsc -b）とビルド。Supabase の変数は渡さず、ローカルモードでビルドする
+      - run: npm run build
