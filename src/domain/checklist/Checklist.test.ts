@@ -496,6 +496,40 @@ describe('hasItemNamed（design.md 2.2・4.1 D2）', () => {
   });
 });
 
+describe('hasItemNeededOn（design.md 5.10「AI の候補から追加」）', () => {
+  // 2026-12-10 は木曜、2026-12-11 は金曜
+  const THU = LocalDate.of(2026, 12, 10);
+  const FRI = LocalDate.of(2026, 12, 11);
+  const list = () =>
+    withItems()
+      .addItem({ id: 'd', name: '水筒' }, at(4))
+      .addItem({ id: 'e', name: '体操服', weekdays: [5] }, at(5))
+      .addItem({ id: 'f', name: 'お弁当', onlyOn: FRI }, at(6));
+
+  it('毎日の持ち物は、どの日でもある（表記ゆれは hasItemNamed と同じく吸収する）', () => {
+    expect(list().hasItemNeededOn('水筒', THU)).toBe(true);
+    expect(list().hasItemNeededOn(' 水 筒 ', THU)).toBe(true);
+    expect(list().hasItemNeededOn('ﾀｵﾙ', THU)).toBe(true);
+  });
+
+  it('曜日の持ち物は、その曜日だけ', () => {
+    expect(list().hasItemNeededOn('体操服', FRI)).toBe(true);
+    expect(list().hasItemNeededOn('体操服', THU)).toBe(false);
+  });
+
+  it('今回だけの持ち物は、その日付だけ（終わったもの・先の日のものは数えない）', () => {
+    expect(list().hasItemNeededOn('お弁当', FRI)).toBe(true);
+    expect(list().hasItemNeededOn('お弁当', THU)).toBe(false);
+    expect(list().hasItemNeededOn('お弁当', FRI.plusDays(7))).toBe(false);
+  });
+
+  it('無い名前・空の名前は false', () => {
+    expect(list().hasItemNeededOn('帽子', THU)).toBe(false);
+    expect(list().hasItemNeededOn('', THU)).toBe(false);
+    expect(list().hasItemNeededOn('  ', THU)).toBe(false);
+  });
+});
+
 describe('lastCheckedAt', () => {
   it('チェックがなければ null', () => {
     expect(withItems().lastCheckedAt()).toBeNull();

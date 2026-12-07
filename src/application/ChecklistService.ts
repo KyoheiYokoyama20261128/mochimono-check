@@ -13,6 +13,17 @@ import type { LocalDate } from '../domain/shared/LocalDate';
 import { NO_CURRENT_MEMBER, type CurrentMemberProvider } from './CurrentMemberProvider';
 import { SerialExecutor } from './SerialExecutor';
 
+/** まとめて足す持ち物1件（addItems。design.md 5.10「AI の候補から追加」） */
+export interface ItemDraft {
+  name: string;
+  quantity: number;
+  icon: ItemIconId | null;
+  /** 使う曜日（0=日〜6=土）。毎日・日付のときは null */
+  weekdays: readonly number[] | null;
+  /** 今回だけの持ち物の日付。毎日・曜日のときは null */
+  onlyOn: LocalDate | null;
+}
+
 /**
  * UI から呼ぶユースケース。「取得 → ドメインのメソッドを呼ぶ → 保存」の段取りだけを行い、業務ルールは書かない。
  * 存在しないリスト ID を指定したときは ChecklistNotFoundError。
@@ -86,6 +97,23 @@ export class ChecklistService {
   ): Promise<Checklist> {
     return this.modify(id, (c, now) =>
       c.addItem({ id: this.ids.generate(), name, quantity, icon, weekdays, onlyOn }, now),
+    );
+  }
+
+  /**
+   * 持ち物をまとめて足し、1回で保存する（design.md 5.10「AI の候補から追加」）。並びは drafts の順で末尾に。
+   * 1件でも不正な値があれば ValidationError で、何も保存しない。0件なら保存せずに今のリストを返す
+   */
+  addItems(id: ChecklistId, drafts: readonly ItemDraft[]): Promise<Checklist> {
+    return this.modify(id, (c, now) =>
+      drafts.reduce(
+        (acc, d) =>
+          acc.addItem(
+            { id: this.ids.generate(), name: d.name, quantity: d.quantity, icon: d.icon, weekdays: d.weekdays, onlyOn: d.onlyOn },
+            now,
+          ),
+        c,
+      ),
     );
   }
 

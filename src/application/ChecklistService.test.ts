@@ -125,6 +125,42 @@ describe('ChecklistService', () => {
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
+  describe('addItems（design.md 5.10「AI の候補から追加」）', () => {
+    const d10 = LocalDate.of(2026, 12, 10);
+    const draft = (name: string, quantity = 1) => ({ name, quantity, icon: null, weekdays: null, onlyOn: d10 });
+
+    it('並びの順に末尾へ足し、1回で保存する', async () => {
+      const { id } = await service.createChecklist('保育園');
+      await service.addItem(id, '連絡帳', 1);
+      const saveSpy = vi.spyOn(repo, 'save');
+      const c = await service.addItems(id, [draft('お弁当'), { ...draft('着替え', 2), icon: 'tshirt' }]);
+      expect(c.items.map((i) => [i.name, i.quantity, i.icon, i.onlyOn])).toEqual([
+        ['連絡帳', 1, null, null],
+        ['お弁当', 1, null, d10],
+        ['着替え', 2, 'tshirt', d10],
+      ]);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(await service.get(id)).toBe(c);
+    });
+
+    it('1件でも不正なら ValidationError で何も足さない', async () => {
+      const { id } = await service.createChecklist('保育園');
+      const saveSpy = vi.spyOn(repo, 'save');
+      await expect(service.addItems(id, [draft('お弁当'), draft(' ')])).rejects.toBeInstanceOf(ValidationError);
+      await expect(service.addItems(id, [draft('お弁当', 0)])).rejects.toBeInstanceOf(ValidationError);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect((await service.get(id))?.items).toEqual([]);
+    });
+
+    it('0件なら保存しない。リストが無ければ ChecklistNotFoundError', async () => {
+      const { id } = await service.createChecklist('保育園');
+      const saveSpy = vi.spyOn(repo, 'save');
+      expect((await service.addItems(id, [])).items).toEqual([]);
+      expect(saveSpy).not.toHaveBeenCalled();
+      await expect(service.addItems('none', [draft('お弁当')])).rejects.toBeInstanceOf(ChecklistNotFoundError);
+    });
+  });
+
   it('addItem / updateItem で今回だけの日付を保存する（5.10）', async () => {
     const { id } = await service.createChecklist('保育園');
     const d10 = LocalDate.of(2026, 12, 10);

@@ -44,7 +44,7 @@ export class RelayClient {
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  async post(path: '/v1/advice' | '/v1/extract', body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  async post(path: '/v1/advice' | '/v1/extract' | '/v1/items', body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
