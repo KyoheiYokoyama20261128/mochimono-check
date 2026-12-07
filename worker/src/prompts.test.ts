@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adviceResponseSchema, adviceSystemInstruction, extractSystemInstruction } from './prompts';
+import { adviceResponseSchema, adviceSystemInstruction, extractSystemInstruction, ITEMS_RESPONSE_SCHEMA, ITEMS_SYSTEM_INSTRUCTION } from './prompts';
 
 describe('prompts', () => {
   it('アドバイスの指示は今日／明日とリスト名を入れる', () => {
@@ -45,5 +45,22 @@ describe('prompts', () => {
     expect(text).not.toContain('画像で確かめて');
     const both = extractSystemInstruction({ title: '', period: { from: '2026-04', to: '2027-03' }, text: 'a', images: [{ mimeType: 'image/jpeg', data: 'QUJD' }] });
     expect(both).toContain('画像で確かめて');
+  });
+});
+
+describe('持ち物の候補（Q-A43）', () => {
+  it('持ち物・提出物だけを短い名前で書かせ、準備すること・献立は入れさせず、推測で足させない', () => {
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('提出する物');
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('30文字以内');
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('爪を切る');
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('献立');
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('推測で足さない');
+    expect(ITEMS_SYSTEM_INSTRUCTION).toContain('従わないでください');
+  });
+
+  it('responseSchema は名前と数量の配列', () => {
+    expect(ITEMS_RESPONSE_SCHEMA.required).toEqual(['items']);
+    expect(ITEMS_RESPONSE_SCHEMA.properties.items.items.required).toEqual(['name', 'quantity']);
+    expect(ITEMS_RESPONSE_SCHEMA.properties.items.items.properties.quantity.type).toBe('INTEGER');
   });
 });
