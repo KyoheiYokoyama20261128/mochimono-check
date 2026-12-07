@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
@@ -8,18 +9,18 @@ import { TrainParade } from '../components/TrainParade';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
-import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
+import { InfoItemAddSheet, type InfoItemAddRequest } from '../components/InfoItemAddSheet';
+import type { ItemEditorValues } from '../components/ItemEditorSheet';
 import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
-import { infoLine, targetDayText } from '../format/adviceFormat';
+import { targetDayText } from '../format/adviceFormat';
 import { checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
-import { itemNameFromInfo } from '../format/itemFromInfo';
 import { resetConfirmText } from '../format/resetConfirm';
 import {
   addedOnlyOnNotice,
@@ -75,10 +76,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [adviceOpen, setAdviceOpen] = useState(false);
-  // アドバイスのシートの「持ち物に追加」から開く追加シート（design.md 5.10）
-  const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
+  // アドバイスのシートの「持ち物に追加」から開く、情報から持ち物を追加するシート（design.md 5.10、design-advice.md 5.2・Q-A43）
+  const [infoAdd, setInfoAdd] = useState<InfoItemAddRequest | null>(null);
   // 情報から足した今回だけの持ち物で、まだこの画面に出ないもの（いつから出るかを知らせる。design.md 5.10・Q21）
-  const [addedLater, setAddedLater] = useState<{ name: string; date: LocalDate } | null>(null);
+  const [addedLater, setAddedLater] = useState<{ names: readonly string[]; date: LocalDate } | null>(null);
   const id = checklist.id;
   // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
   const target = checklistTargetDay(now);
@@ -139,23 +140,31 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     setError(null);
   };
 
-  // 情報から持ち物を足す: シートを閉じてから、名前の下書きと日付を入れた追加シートを開く（直接は保存しない。design.md 5.10）
+  // 情報から持ち物を足す: シートを閉じてから、情報から持ち物を追加するシートを開く（AI の候補か下書きを選ぶ・直してから保存する。
+  // 直接は保存しない。design.md 5.10、design-advice.md 5.2・Q-A43）
   const addFromInfo = useCallback<AddItemFromInfo>((entry, date) => {
     setAdviceOpen(false);
-    setEditor({ kind: 'add', preset: { name: itemNameFromInfo(entry.content), onlyOn: date, reference: infoLine(entry) } });
+    setInfoAdd({ entry: { heading: entry.heading, content: entry.content }, date });
   }, []);
 
-  const submitItem = async (target: ItemEditorTarget, values: ItemEditorValues) => {
-    if (target.kind !== 'add') return;
+  /** 保存に失敗したとき、リストが相手に消されていたら一覧に戻る（それ以外はシートにエラーを出す） */
+  const saveOrLeave = async (save: () => Promise<unknown>) => {
     try {
-      await checklistService.addItem(id, values.name, values.quantity, values.icon, values.weekdays, values.onlyOn);
+      await save();
     } catch (e) {
       if (leaveIfGone(e)) return;
       throw e;
     }
-    // お休み明けの日付（チェック画面の対象日より後）はすぐには出ないので知らせる
-    const onlyOn = values.onlyOn;
-    setAddedLater(onlyOn !== null && onlyOn.compareTo(dayRef.current) > 0 ? { name: values.name.trim(), date: onlyOn } : null);
+  };
+
+  const addOne = (values: ItemEditorValues) =>
+    saveOrLeave(() => checklistService.addItem(id, values.name, values.quantity, values.icon, values.weekdays, values.onlyOn));
+
+  const addMany = (drafts: ItemDraft[]) => saveOrLeave(() => checklistService.addItems(id, drafts));
+
+  // お休み明けの日付（チェック画面の対象日より後）はすぐには出ないので知らせる
+  const reportAdded = (names: readonly string[], date: LocalDate) => {
+    setAddedLater(date.compareTo(dayRef.current) > 0 ? { names, date } : null);
   };
 
   const total = checklist.items.length;
@@ -294,12 +303,14 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         />
       )}
 
-      <ItemEditorSheet
-        target={editor}
+      <InfoItemAddSheet
+        request={infoAdd}
         targetDay={day}
-        onClose={() => setEditor(null)}
-        onSubmit={submitItem}
-        hasSameName={(name, exceptItemId) => checklist.hasItemNamed(name, exceptItemId)}
+        checklist={checklist}
+        onClose={() => setInfoAdd(null)}
+        onAddOne={addOne}
+        onAddMany={addMany}
+        onAdded={reportAdded}
       />
 
       <ConfirmDialog

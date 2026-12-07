@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { base64Bytes, parseAdviceResponse, parseExtractResponse, relayErrorDetail, validateAdviceRequest, validateExtractRequest } from './relay';
+import {
+  base64Bytes,
+  parseAdviceResponse,
+  parseExtractResponse,
+  parseItemsResponse,
+  relayErrorDetail,
+  validateAdviceRequest,
+  validateExtractRequest,
+  validateItemsRequest,
+} from './relay';
 
 describe('relayErrorDetail', () => {
   it('原因の印は英数字と _ の 40文字までだけ受け取る', () => {
@@ -135,5 +144,90 @@ describe('validateExtractRequest', () => {
     expect(base64Bytes('QUJD')).toBe(3);
     expect(base64Bytes('QUI=')).toBe(2);
     expect(base64Bytes('QQ==')).toBe(1);
+  });
+});
+
+describe('parseItemsResponse', () => {
+  it('名前の前後の空白を除き、数量が範囲外なら 1 にする', () => {
+    expect(
+      parseItemsResponse({
+        items: [
+          { name: ' お弁当 ', quantity: 1 },
+          { name: '着替え', quantity: 2 },
+          { name: '水筒', quantity: 0 },
+          { name: 'タオル', quantity: 100 },
+          { name: '帽子', quantity: 1.5 },
+          { name: 'ハンカチ' },
+        ],
+      }),
+    ).toEqual({
+      items: [
+        { name: 'お弁当', quantity: 1 },
+        { name: '着替え', quantity: 2 },
+        { name: '水筒', quantity: 1 },
+        { name: 'タオル', quantity: 1 },
+        { name: '帽子', quantity: 1 },
+        { name: 'ハンカチ', quantity: 1 },
+      ],
+    });
+  });
+
+  it('空・改行・30文字を超える名前・形の違う行は捨て、同じ名前は最初の1つだけ', () => {
+    expect(
+      parseItemsResponse({
+        items: [
+          { name: ' ', quantity: 1 },
+          { name: 'お弁当\nと水筒', quantity: 1 },
+          { name: 'あ'.repeat(31), quantity: 1 },
+          { name: 'あ'.repeat(30), quantity: 1 },
+          { name: 1, quantity: 1 },
+          'お弁当',
+          { name: '水筒', quantity: 1 },
+          { name: ' 水筒', quantity: 2 },
+        ],
+      }),
+    ).toEqual({
+      items: [
+        { name: 'あ'.repeat(30), quantity: 1 },
+        { name: '水筒', quantity: 1 },
+      ],
+    });
+  });
+
+  it('10件まで', () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ name: `持ち物${i}`, quantity: 1 }));
+    expect(parseItemsResponse({ items })?.items).toHaveLength(10);
+  });
+
+  it('持ち物が無ければ空。items が配列でなければ null', () => {
+    expect(parseItemsResponse({ items: [] })).toEqual({ items: [] });
+    expect(parseItemsResponse({})).toBeNull();
+    expect(parseItemsResponse({ items: 'お弁当' })).toBeNull();
+    expect(parseItemsResponse(null)).toBeNull();
+  });
+});
+
+describe('validateItemsRequest', () => {
+  it('見出しと内容だけを取り出す（ほかの値は捨てる）', () => {
+    expect(validateItemsRequest({ heading: '遠足', content: 'お弁当を持たせてください', id: 'x' })).toEqual({
+      heading: '遠足',
+      content: 'お弁当を持たせてください',
+    });
+    expect(validateItemsRequest({ heading: '', content: 'お弁当' })).toEqual({ heading: '', content: 'お弁当' });
+  });
+
+  it.each([
+    ['形が違う', null],
+    ['見出しがない', { content: 'お弁当' }],
+    ['内容が空', { heading: '', content: '' }],
+    ['内容が空白だけ', { heading: '', content: '  ' }],
+    ['見出しが長すぎ', { heading: 'あ'.repeat(31), content: 'お弁当' }],
+    ['内容が長すぎ', { heading: '', content: 'あ'.repeat(301) }],
+  ])('%s は null', (_, v) => {
+    expect(validateItemsRequest(v)).toBeNull();
+  });
+
+  it('上限ちょうどは通す', () => {
+    expect(validateItemsRequest({ heading: 'あ'.repeat(30), content: 'あ'.repeat(300) })).not.toBeNull();
   });
 });

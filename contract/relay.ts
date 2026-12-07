@@ -94,6 +94,33 @@ export const EXTRACT_LIMITS = {
   entriesMax: 400,
 } as const;
 
+/** POST /v1/items の本文（3.4a。Q-A43）。情報1件の見出しと内容だけ（GeminiItemSuggestionGateway の toItemsRequest が作る） */
+export interface ItemsRequestPayload {
+  heading: string;
+  content: string;
+}
+
+/** 持ち物の候補1件（名前は 1〜30文字・改行なし、数量は 1〜99） */
+export interface SuggestedItemPayload {
+  name: string;
+  quantity: number;
+}
+
+/** POST /v1/items の応答。持ち物が書かれていなければ items は空 */
+export interface ItemsResponsePayload {
+  items: SuggestedItemPayload[];
+}
+
+/** 上限（3.4a）。見出し・内容は登録情報の項目の上限と同じ。名前・数量は持ち物の上限と同じ */
+export const ITEMS_LIMITS = {
+  headingMaxLength: 30,
+  contentMaxLength: 300,
+  itemsMax: 10,
+  nameMaxLength: 30,
+  quantityMax: 99,
+  bodyMaxBytes: 8 * 1024,
+} as const;
+
 /** エラー応答 */
 export interface RelayErrorPayload {
   /** detail: 原因の短い印（gemini_404・gemini_timeout など。英数字と _ だけ。中身・Gemini のエラー本文は入れない） */
@@ -176,6 +203,28 @@ export function parseExtractResponse(value: unknown): ExtractResponsePayload | n
     entries,
     notes: typeof value.notes === 'string' && value.notes.trim().length > 0 ? value.notes : null,
   };
+}
+
+/**
+ * /v1/items の応答を検証する（3.4a）。items が配列でなければ null。
+ * 名前は前後の空白を除いて 1〜30文字・改行なしでなければその行を捨てる。数量は 1〜99 の整数でなければ 1。
+ * 同じ名前（前後の空白を除いて一致）は最初の1つだけ。10件まで
+ */
+export function parseItemsResponse(value: unknown): ItemsResponsePayload | null {
+  const L = ITEMS_LIMITS;
+  if (!isRecord(value) || !Array.isArray(value.items)) return null;
+  const items: SuggestedItemPayload[] = [];
+  for (const raw of value.items) {
+    if (items.length >= L.itemsMax) break;
+    if (!isRecord(raw) || typeof raw.name !== 'string') continue;
+    const name = raw.name.trim();
+    if (name.length === 0 || /[\r\n]/.test(name) || [...name].length > L.nameMaxLength) continue;
+    if (items.some((i) => i.name === name)) continue;
+    const q = raw.quantity;
+    const quantity = typeof q === 'number' && Number.isInteger(q) && q >= 1 && q <= L.quantityMax ? q : 1;
+    items.push({ name, quantity });
+  }
+  return { items };
 }
 
 // ---- リクエストの検証（中継サーバーが使う。フロントは自分で作った値を送るので使わない） ----
@@ -271,4 +320,13 @@ export function validateExtractRequest(value: unknown): ExtractRequestPayload | 
     text: hasText ? (v.text as string) : null,
     images: hasImages ? (v.images as ExtractRequestPayload['images']) : null,
   };
+}
+
+/** POST /v1/items の本文を検証する（3.4a の上限）。見出しは 0〜30文字、内容は 1〜300文字。不正なら null */
+export function validateItemsRequest(value: unknown): ItemsRequestPayload | null {
+  const L = ITEMS_LIMITS;
+  if (!isRecord(value)) return null;
+  if (!isStr(value.heading, L.headingMaxLength) || !isStr(value.content, L.contentMaxLength, 1)) return null;
+  if (value.content.trim().length === 0) return null;
+  return { heading: value.heading, content: value.content };
 }

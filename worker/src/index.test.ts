@@ -324,3 +324,108 @@ describe('POST /v1/extract', () => {
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', upstreamStatus: 200, reason: 'bad_shape', finishReason: null }));
   });
 });
+
+describe('POST /v1/items（Q-A43）', () => {
+  const itemsBody = { heading: '遠足', content: 'お弁当・水筒を持たせてください。着替えを2組' };
+  const ok = () =>
+    geminiResponse({
+      items: [
+        { name: ' お弁当 ', quantity: 1 },
+        { name: '水筒', quantity: 1 },
+        { name: '着替え', quantity: 2 },
+        { name: 'お弁当を持たせてください。'.repeat(3), quantity: 1 },
+      ],
+    });
+
+  it('見出しと内容だけを送り、検証した候補を返す。回数は持ち物の候補で数える', async () => {
+    const { env, deps, fetch, counters } = setup([ok()]);
+    const res = await handle(request('/v1/items', { body: { ...itemsBody, extra: 'x' } }), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      items: [
+        { name: 'お弁当', quantity: 1 },
+        { name: '水筒', quantity: 1 },
+        { name: '着替え', quantity: 2 },
+      ],
+    });
+    expect(counters.values.get(counterKey('items', NOW))).toBe('1');
+    expect(counters.values.get(counterKey('advice', NOW))).toBeUndefined();
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(JSON.parse(body.contents[0].parts[0].text)).toEqual(itemsBody);
+    expect(body.generationConfig.temperature).toBe(0);
+    expect(body.generationConfig.maxOutputTokens).toBe(2_048);
+    expect(body.generationConfig.responseSchema.required).toEqual(['items']);
+    expect(body.systemInstruction.parts[0].text).toContain('持ち物');
+  });
+
+  it('持ち物が無ければ空の候補', async () => {
+    const { env, deps } = setup([geminiResponse({ items: [] })]);
+    const res = await handle(request('/v1/items', { body: { heading: '給食', content: 'カレーライス' } }), env, deps);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [] });
+  });
+
+  it('本文の形が違えば 400（回数を使わず Gemini も呼ばない）', async () => {
+    const { env, deps, fetch, counters } = setup();
+    const res = await handle(request('/v1/items', { body: { heading: '遠足', content: '' } }), env, deps);
+    expect(res.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(counters.values.size).toBe(0);
+  });
+
+  it('本文が 8KB を超えたら 413', async () => {
+    const { env, deps } = setup();
+    const res = await handle(request('/v1/items', { body: { ...itemsBody, pad: 'a'.repeat(9 * 1024) } }), env, deps);
+    expect(res.status).toBe(413);
+  });
+
+  it('1日の上限は持ち物の候補ごと。上限に達したら 429、未設定なら使わせない', async () => {
+    const { env, deps, counters, fetch } = setup();
+    counters.values.set(counterKey('items', NOW), '2');
+    const res = await handle(request('/v1/items', { body: itemsBody }), env, deps);
+    expect(res.status).toBe(429);
+    expect(await errorCode(res)).toBe('daily_limit');
+    const unset = await handle(request('/v1/items', { body: itemsBody }), testEnv({ DAILY_LIMIT_ITEMS: undefined }), deps);
+    expect(unset.status).toBe(429);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('Gemini の応答の形が違えば 502', async () => {
+    const { env, deps } = setup([geminiResponse({ names: ['お弁当'] })]);
+    const res = await handle(request('/v1/items', { body: itemsBody }), env, deps);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_bad_shape');
+  });
+
+  it('軽いモデルで頼み、6秒で答えが無ければ打ち切って、すぐもう一度頼む', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const { deps, sleeps } = setup();
+      const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+      const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        if (fetch.mock.calls.length === 1) {
+          return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+        }
+        return ok();
+      });
+      const pending = handle(request('/v1/items', { body: itemsBody }), env, { ...deps, fetch });
+      await vi.advanceTimersByTimeAsync(5_999);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      const models = (fetch.mock.calls as unknown as [string][]).map(([url]) => url.split('/models/')[1]?.split(':')[0]);
+      expect(models).toEqual(['gemini-flash-lite-latest', 'gemini-flash-lite-latest']);
+      expect(sleeps).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('成功したときのログに中身を出さない', async () => {
+    const { env, deps, logs } = setup([ok()]);
+    await handle(request('/v1/items', { body: itemsBody }), env, deps);
+    expect(logs).toEqual([JSON.stringify({ endpoint: 'items', method: 'POST', status: 200 })]);
+  });
+});
+

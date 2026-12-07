@@ -12,6 +12,8 @@ export interface Env {
   GEMINI_FALLBACK_MODEL?: string;
   DAILY_LIMIT_ADVICE: string;
   DAILY_LIMIT_EXTRACT: string;
+  /** 持ち物の候補（/v1/items。Q-A43）の1日の上限。未設定なら 0 回（いつも 429。アプリは今までどおりの下書き） */
+  DAILY_LIMIT_ITEMS?: string;
   /** `wrangler secret put GEMINI_API_KEY` で登録する。ログ・応答には絶対に出さない */
   GEMINI_API_KEY: string;
   COUNTERS: CounterStore;

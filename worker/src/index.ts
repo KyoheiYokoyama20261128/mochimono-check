@@ -1,10 +1,13 @@
 import {
   ADVICE_LIMITS,
   EXTRACT_LIMITS,
+  ITEMS_LIMITS,
   parseAdviceResponse,
   parseExtractResponse,
+  parseItemsResponse,
   validateAdviceRequest,
   validateExtractRequest,
+  validateItemsRequest,
   type RelayErrorCode,
 } from '../../contract/relay';
 import { readJsonBody } from './body';
@@ -12,12 +15,19 @@ import { parseLimit, tryConsume, type Endpoint } from './dailyLimit';
 import type { Env } from './env';
 import { callGemini, isRetryable, UpstreamError, type FetchLike, type GeminiPart, type GeminiRequest } from './gemini';
 import { allowedOrigin, corsHeaders, preflightHeaders } from './origin';
-import { adviceResponseSchema, adviceSystemInstruction, EXTRACT_RESPONSE_SCHEMA, extractSystemInstruction } from './prompts';
+import {
+  adviceResponseSchema,
+  adviceSystemInstruction,
+  EXTRACT_RESPONSE_SCHEMA,
+  extractSystemInstruction,
+  ITEMS_RESPONSE_SCHEMA,
+  ITEMS_SYSTEM_INSTRUCTION,
+} from './prompts';
 
-/** 中継サーバーの時間切れ（フロントの時間切れ 25秒・90秒より少し短く） */
-export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000 } as const;
+/** 中継サーバーの時間切れ（フロントの時間切れ 25秒・90秒・15秒より少し短く） */
+export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000, items: 12_000 } as const;
 /** 出力の上限（考えた分も含まれるので、欲しい出力より大きめに） */
-export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536 } as const;
+export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536, items: 2_048 } as const;
 /** やり直しの前に待つ時間（読み取りの2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
 export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 /**
@@ -25,6 +35,8 @@ export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
  * アドバイスは最初から GEMINI_FALLBACK_MODEL（軽いモデル）を使う（通常のモデルが 20秒以内に答えないことがあったため。2026-12-03）
  */
 export const ADVICE_FIRST_ATTEMPT_MS = 10_000;
+/** 持ち物の候補の1回目に待つ時間（Q-A43）。過ぎたら打ち切り、残りの時間（約6秒）でもう一度頼む */
+export const ITEMS_FIRST_ATTEMPT_MS = 6_000;
 /** 残り時間がこれより短ければ、やり直さない */
 const MIN_ATTEMPT_MS = 5_000;
 
@@ -40,6 +52,7 @@ interface Attempt {
  * 呼び方の計画（'fallback' は GEMINI_FALLBACK_MODEL＝軽いモデル。未設定なら GEMINI_MODEL）。
  * - アドバイス: 最初から軽いモデル。10秒まで待ち、時間切れ・混雑なら、すぐ軽いモデルでもう一度（残りの約10秒）
  * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。3回目は軽いモデル（時間切れはやり直さない。85秒まるごと待つ）
+ * - 持ち物の候補: アドバイスと同じく最初から軽いモデル。6秒まで待ち、時間切れ・混雑なら、すぐもう一度（残りの約6秒）
  */
 const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
   advice: [
@@ -50,6 +63,10 @@ const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
     { model: 'main', delayMs: 0 },
     { model: 'main', delayMs: GEMINI_RETRY_DELAYS_MS[0] },
     { model: 'fallback', delayMs: GEMINI_RETRY_DELAYS_MS[1] },
+  ],
+  items: [
+    { model: 'fallback', delayMs: 0, maxMs: ITEMS_FIRST_ATTEMPT_MS },
+    { model: 'fallback', delayMs: 0 },
   ],
 };
 
@@ -132,7 +149,13 @@ async function callGeminiWithRetry(
   }
 }
 
-const ROUTES: Record<string, Endpoint> = { '/v1/advice': 'advice', '/v1/extract': 'extract' };
+const ROUTES: Record<string, Endpoint> = { '/v1/advice': 'advice', '/v1/extract': 'extract', '/v1/items': 'items' };
+
+const HANDLERS: Record<Endpoint, (request: Request, env: Env, deps: Deps) => Promise<unknown>> = {
+  advice: (request, env, deps) => advice(request, env, deps),
+  extract: (request, env, deps) => extract(request, env, deps),
+  items: (request, env, deps) => items(request, env, deps),
+};
 
 function json(status: number, body: unknown, headers: Record<string, string>): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
@@ -162,7 +185,7 @@ async function route(request: Request, env: Env, deps: Deps, endpoint: Endpoint 
   if (endpoint === undefined) return errorResponse('not_found', cors);
   if (request.method !== 'POST') return errorResponse('method_not_allowed', { ...cors, Allow: 'POST, OPTIONS' });
   try {
-    const result = endpoint === 'advice' ? await advice(request, env, deps) : await extract(request, env, deps);
+    const result = await HANDLERS[endpoint](request, env, deps);
     return json(200, result, cors);
   } catch (e) {
     if (e instanceof RelayError) {
@@ -187,7 +210,12 @@ async function readBody(request: Request, maxBytes: number): Promise<unknown> {
 }
 
 async function consume(env: Env, endpoint: Endpoint, deps: Deps): Promise<void> {
-  const limit = parseLimit(endpoint === 'advice' ? env.DAILY_LIMIT_ADVICE : env.DAILY_LIMIT_EXTRACT);
+  const limits: Record<Endpoint, string | undefined> = {
+    advice: env.DAILY_LIMIT_ADVICE,
+    extract: env.DAILY_LIMIT_EXTRACT,
+    items: env.DAILY_LIMIT_ITEMS,
+  };
+  const limit = parseLimit(limits[endpoint]);
   if (!(await tryConsume(env.COUNTERS, endpoint, limit, deps.now()))) throw new RelayError('daily_limit');
 }
 
@@ -246,6 +274,30 @@ async function extract(request: Request, env: Env, deps: Deps) {
   const parsed = parseExtractResponse(raw);
   if (parsed === null) throw new UpstreamError(200, 'bad_shape');
   return { ...parsed, title: parsed.title.trim().length > 0 ? parsed.title.trim() : req.title };
+}
+
+/** 情報1件から持ち物の候補を出す（3.4a。Q-A43）。送るのは見出しと内容だけ */
+async function items(request: Request, env: Env, deps: Deps) {
+  const req = validateItemsRequest(await readBody(request, ITEMS_LIMITS.bodyMaxBytes));
+  if (req === null) throw new RelayError('bad_request');
+  assertConfigured(env);
+  await consume(env, 'items', deps);
+  const raw = await callGeminiWithRetry(
+    'items',
+    {
+      systemInstruction: ITEMS_SYSTEM_INSTRUCTION,
+      parts: [{ text: JSON.stringify(req) }],
+      responseSchema: ITEMS_RESPONSE_SCHEMA,
+      temperature: 0,
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.items,
+    },
+    GEMINI_TIMEOUT_MS.items,
+    env,
+    deps,
+  );
+  const parsed = parseItemsResponse(raw);
+  if (parsed === null) throw new UpstreamError(200, 'bad_shape');
+  return parsed;
 }
 
 export default {

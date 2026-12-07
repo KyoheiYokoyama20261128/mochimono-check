@@ -401,6 +401,17 @@ export class Checklist {
   }
 
   /**
+   * 同じ名前（hasItemNamed と同じ比べ方）で、対象日 day に使う持ち物があるか（design.md 5.10「AI の候補から追加」）。
+   * 曜日が違う持ち物・ほかの日の今回だけの持ち物は数えない。空の名前は false。
+   * AI の候補のうち、その日の持ち物にもうあるものの印に使う（追加は止めない）
+   */
+  hasItemNeededOn(name: string, day: LocalDate): boolean {
+    const key = normalizeForMatching(name);
+    if (key === '') return false;
+    return this.items.some((i) => i.isNeededOn(day) && normalizeForMatching(i.name) === key);
+  }
+
+  /**
    * 最後のチェック（いつ・誰が）。チェック済みの持ち物のうち checkedAt が最大のもの。
    * 同時刻なら並び順で先の持ち物。1件もなければ null
    */

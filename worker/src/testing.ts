@@ -24,6 +24,7 @@ export function testEnv(overrides: Partial<Env> = {}): Env {
     GEMINI_MODEL: 'gemini-flash-latest',
     DAILY_LIMIT_ADVICE: '3',
     DAILY_LIMIT_EXTRACT: '2',
+    DAILY_LIMIT_ITEMS: '2',
     GEMINI_API_KEY: SECRET,
     COUNTERS: new FakeCounterStore(),
     ...overrides,

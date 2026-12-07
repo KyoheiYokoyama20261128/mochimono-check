@@ -21,6 +21,8 @@ GEMINI_MODEL = "gemini-flash-latest"
 GEMINI_FALLBACK_MODEL = "gemini-flash-lite-latest"
 DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"
+# 「持ち物に追加」で AI が出す持ち物の候補（/v1/items。docs/design-advice.md 3.4a）
+DAILY_LIMIT_ITEMS = "100"
 
 [[kv_namespaces]]
 binding = "COUNTERS"

@@ -1,6 +1,6 @@
 import type { CounterStore } from './env';
 
-export type Endpoint = 'advice' | 'extract';
+export type Endpoint = 'advice' | 'extract' | 'items';
 
 /** カウンターの有効期限（2日） */
 export const COUNTER_TTL_SECONDS = 2 * 24 * 60 * 60;

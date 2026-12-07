@@ -87,18 +87,29 @@ export function shownFromText(date: LocalDate, now: Date): string {
   return `${day} ${start.hour}時`;
 }
 
+/** 知らせに並べる名前の数（これより多ければ「ほか n件」。design-advice.md 5.2） */
+const NOTICE_NAMES_MAX = 3;
+
+/** 「「お弁当」「水筒」」。4件以上は「「お弁当」「水筒」「帽子」ほか1件」 */
+export function quotedNames(names: readonly string[]): string {
+  const shown = names.slice(0, NOTICE_NAMES_MAX).map((n) => `「${n}」`).join('');
+  const rest = names.length - NOTICE_NAMES_MAX;
+  return rest > 0 ? `${shown}ほか${rest}件` : shown;
+}
+
 /**
- * 今回だけの持ち物を足したあとの知らせ（design.md 5.10・Q21）。
+ * 今回だけの持ち物を足したあとの知らせ（design.md 5.10・Q21。names は追加シートで足した持ち物の名前。Q-A43）。
  * チェック画面（listName なし）「「お弁当」を 12/7(月) の持ち物に追加しました。今日 12時からこの画面に出ます」、
  * 資料の中身（listName あり）「「お弁当」を「保育園」の 12/15(火) の持ち物に追加しました。12/14(月) 12時からチェック画面に出ます」。
  * 日付がもうチェック画面に出ている（対象日より後でない）なら後半は付けない
  */
-export function addedOnlyOnNotice(added: { name: string; date: LocalDate; listName?: string }, now: Date): string {
+export function addedOnlyOnNotice(added: { names: readonly string[]; date: LocalDate; listName?: string }, now: Date): string {
   const date = shortDateText(added.date);
+  const names = quotedNames(added.names);
   const head =
     added.listName === undefined
-      ? `「${added.name}」を ${date} の持ち物に追加しました`
-      : `「${added.name}」を「${added.listName}」の ${date} の持ち物に追加しました`;
+      ? `${names}を ${date} の持ち物に追加しました`
+      : `${names}を「${added.listName}」の ${date} の持ち物に追加しました`;
   if (!isShownLater(added.date, now)) return head;
   const screen = added.listName === undefined ? 'この画面' : 'チェック画面';
   return `${head}。${shownFromText(added.date, now)}から${screen}に出ます`;

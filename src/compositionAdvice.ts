@@ -6,6 +6,7 @@ import type { WeatherGateway } from './application/advice/WeatherGateway';
 import type { CurrentMemberProvider } from './application/CurrentMemberProvider';
 import { InfoImportService, type InfoImportServiceDeps } from './application/info/InfoImportService';
 import { InfoLibraryService } from './application/info/InfoLibraryService';
+import { ItemSuggestionService, type ItemSuggestionGateway } from './application/info/ItemSuggestionService';
 import { LibraryAdviceInfoQuery } from './application/info/LibraryAdviceInfoQuery';
 import {
   ADVICE_LOCATION,
@@ -28,6 +29,7 @@ import { CanvasImagePreparer } from './infrastructure/image/CanvasImagePreparer'
 import { PdfJsReader } from './infrastructure/pdf/PdfJsReader';
 import { GeminiAdvisor } from './infrastructure/relay/GeminiAdvisor';
 import { GeminiEntryExtractionGateway } from './infrastructure/relay/GeminiEntryExtractionGateway';
+import { GeminiItemSuggestionGateway } from './infrastructure/relay/GeminiItemSuggestionGateway';
 import { RelayClient } from './infrastructure/relay/RelayClient';
 import { OpenMeteoWeatherGateway } from './infrastructure/weather/OpenMeteoWeatherGateway';
 
@@ -39,6 +41,8 @@ export interface AdviceServices {
   library: InfoLibraryService;
   /** 登録情報の登録（S9） */
   importer: InfoImportService;
+  /** 「持ち物に追加」の候補（design-advice.md Q-A43）。中継サーバーが無ければ available が false */
+  itemSuggestions: ItemSuggestionService;
   /** 中継サーバーがある（資料の読み取りと AI のアドバイスが使える） */
   relayAvailable: boolean;
 }
@@ -60,6 +64,8 @@ export interface AdviceServicesDeps {
 export interface AdviceRelay {
   advisor: WeatherAdvisor;
   reading: NonNullable<InfoImportServiceDeps['reading']>;
+  /** 持ち物の候補（Q-A43） */
+  items: ItemSuggestionGateway;
 }
 
 /** 中継サーバーの URL として使えるか（https、開発時の localhost だけ http も可） */
@@ -88,6 +94,7 @@ export function relayFromUrl(url: string | undefined): AdviceRelay | null {
       pdf: new PdfJsReader(`${import.meta.env.BASE_URL}pdfjs/`),
       images: new CanvasImagePreparer(),
     },
+    items: new GeminiItemSuggestionGateway(client),
   };
 }
 
@@ -125,6 +132,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
       member: deps.member,
       reading: relay?.reading ?? null,
     }),
+    itemSuggestions: new ItemSuggestionService(relay?.items ?? null),
     relayAvailable: primary !== null,
   };
 }

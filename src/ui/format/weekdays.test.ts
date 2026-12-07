@@ -8,6 +8,7 @@ import {
   noItemsOnDayText,
   notNeededText,
   onlyOnHint,
+  quotedNames,
   scheduleMark,
   shownFromText,
   WEEKDAY_CHOICES,
@@ -98,20 +99,29 @@ describe('shownFromText / isShownLater / addedOnlyOnNotice（design.md 5.10・Q2
 
   it('チェック画面の知らせ（まだ出ないときだけ「いつから」を付ける）', () => {
     const date = LocalDate.of(2026, 12, 7);
-    expect(addedOnlyOnNotice({ name: 'お弁当', date }, sundayMorning)).toBe(
+    expect(addedOnlyOnNotice({ names: ['お弁当'], date }, sundayMorning)).toBe(
       '「お弁当」を 12/7(月) の持ち物に追加しました。今日 12時からこの画面に出ます',
     );
-    expect(addedOnlyOnNotice({ name: 'お弁当', date }, new Date('2026-12-06T20:00:00+09:00'))).toBe(
+    expect(addedOnlyOnNotice({ names: ['お弁当'], date }, new Date('2026-12-06T20:00:00+09:00'))).toBe(
       '「お弁当」を 12/7(月) の持ち物に追加しました',
     );
   });
 
   it('資料の中身の知らせ（リスト名と「チェック画面に出ます」）', () => {
     expect(
-      addedOnlyOnNotice({ name: 'お弁当', date: LocalDate.of(2026, 12, 15), listName: '保育園' }, sundayMorning),
+      addedOnlyOnNotice({ names: ['お弁当'], date: LocalDate.of(2026, 12, 15), listName: '保育園' }, sundayMorning),
     ).toBe('「お弁当」を「保育園」の 12/15(火) の持ち物に追加しました。12/14(月) 12時からチェック画面に出ます');
     expect(
-      addedOnlyOnNotice({ name: '上履き', date: LocalDate.of(2026, 12, 6), listName: '保育園' }, sundayMorning),
+      addedOnlyOnNotice({ names: ['上履き'], date: LocalDate.of(2026, 12, 6), listName: '保育園' }, sundayMorning),
     ).toBe('「上履き」を「保育園」の 12/6(日) の持ち物に追加しました');
+  });
+
+  it('まとめて足したときは名前を並べる。4件以上は3件と「ほか n件」（design-advice.md Q-A43）', () => {
+    const date = LocalDate.of(2026, 12, 7);
+    expect(addedOnlyOnNotice({ names: ['お弁当', '水筒'], date }, sundayMorning)).toBe(
+      '「お弁当」「水筒」を 12/7(月) の持ち物に追加しました。今日 12時からこの画面に出ます',
+    );
+    expect(quotedNames(['お弁当', '水筒', '帽子'])).toBe('「お弁当」「水筒」「帽子」');
+    expect(quotedNames(['お弁当', '水筒', '帽子', '着替え', 'タオル'])).toBe('「お弁当」「水筒」「帽子」ほか2件');
   });
 });
