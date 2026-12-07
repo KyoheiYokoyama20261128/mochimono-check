@@ -8,13 +8,14 @@ import type { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PencilIcon, TrashIcon } from '../components/icons';
-import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
+import type { ItemDraft } from '../../application/ChecklistService';
+import { InfoItemAddSheet, type InfoItemAddRequest } from '../components/InfoItemAddSheet';
+import type { ItemEditorValues } from '../components/ItemEditorSheet';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { infoLine } from '../format/adviceFormat';
 import { errorMessage } from '../format/errorMessage';
 import { entryCountText, METHOD_LABELS, periodText, shortDateText, sourceByText, undatedLabel } from '../format/infoFormat';
-import { itemNameFromInfo } from '../format/itemFromInfo';
 import { addedOnlyOnNotice, checklistTargetDay } from '../format/weekdays';
 import { ListToggles } from '../components/ListToggles';
 import { useAdviceSettings } from '../hooks/useAdvice';
@@ -112,10 +113,11 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
   const now = useNow();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 前もって今回だけの持ち物に足す（design.md 5.10・Q21）。追加シートと追加先のリスト、足したあとの知らせ
-  const [editor, setEditor] = useState<ItemEditorTarget | null>(null);
+  // 前もって今回だけの持ち物に足す（design.md 5.10・Q21）。情報から持ち物を追加するシート（design-advice.md 5.2・Q-A43）と
+  // 追加先のリスト、足したあとの知らせ
+  const [infoAdd, setInfoAdd] = useState<InfoItemAddRequest | null>(null);
   const [addListId, setAddListId] = useState<string | null>(null);
-  const [added, setAdded] = useState<{ name: string; date: LocalDate; listName: string } | null>(null);
+  const [added, setAdded] = useState<{ names: readonly string[]; date: LocalDate; listName: string } | null>(null);
   const source = library.source(sourceId);
   if (source === null) return null;
   const entries = library.entriesOf(sourceId);
@@ -132,16 +134,22 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
     if (first === undefined) return;
     setAddListId(first.id);
     setAdded(null);
-    setEditor({ kind: 'add', preset: { name: itemNameFromInfo(entry.content), onlyOn: date, reference: infoLine(entry) } });
+    setInfoAdd({ entry: { heading: entry.heading, content: entry.content }, date });
   };
 
-  const submitItem = async (target: ItemEditorTarget, values: ItemEditorValues) => {
-    if (target.kind !== 'add') return;
-    const list = addList;
-    // リストが1つも無くなっていたら、見つからないエラーをシートに出す
-    const listId = list?.id ?? addListId ?? '';
-    await checklistService.addItem(listId, values.name, values.quantity, values.icon, values.weekdays, values.onlyOn);
-    if (list !== null && values.onlyOn !== null) setAdded({ name: values.name.trim(), date: values.onlyOn, listName: list.name });
+  // リストが1つも無くなっていたら、見つからないエラーをシートに出す
+  const addListIdNow = () => addList?.id ?? addListId ?? '';
+
+  const addOne = async (values: ItemEditorValues) => {
+    await checklistService.addItem(addListIdNow(), values.name, values.quantity, values.icon, values.weekdays, values.onlyOn);
+  };
+
+  const addMany = async (drafts: ItemDraft[]) => {
+    await checklistService.addItems(addListIdNow(), drafts);
+  };
+
+  const reportAdded = (names: readonly string[], date: LocalDate) => {
+    if (addList !== null) setAdded({ names, date, listName: addList.name });
   };
 
   return (
@@ -237,12 +245,14 @@ function SourceView({ library, sourceId }: { library: InfoLibrary; sourceId: str
         onCancel={() => setConfirming(false)}
       />
 
-      <ItemEditorSheet
-        target={editor}
+      <InfoItemAddSheet
+        request={infoAdd}
         targetDay={day}
-        onClose={() => setEditor(null)}
-        onSubmit={submitItem}
-        hasSameName={(name) => addList?.hasItemNamed(name) ?? false}
+        checklist={addList}
+        onClose={() => setInfoAdd(null)}
+        onAddOne={addOne}
+        onAddMany={addMany}
+        onAdded={reportAdded}
         listChoice={
           addList === null
             ? undefined

@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { Weekday } from '../../domain/checklist/Item';
+import type { ItemIconId, Weekday } from '../../domain/checklist/Item';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { onlyOnHint, WEEKDAY_CHOICES, weekdaysMark } from '../format/weekdays';
@@ -20,6 +20,10 @@ export interface ItemEditorPreset {
   onlyOn: LocalDate;
   /** 元の情報「給食：カレー」 */
   reference: string;
+  /** 数量（AI の候補から直すとき。design-advice.md Q-A43）。省略時は 1 */
+  quantity?: number;
+  /** アイコン（AI の候補から直すとき）。省略時はなし */
+  icon?: ItemIconId | null;
 }
 
 export type ItemEditorTarget =
@@ -107,6 +111,35 @@ export function ItemEditorSheet({ target, targetDay, onClose, onSubmit, hasSameN
   );
 }
 
+/**
+ * 追加するリストの選択（リストが2つ以上のときだけ出す。design.md 5.10・Q21）。
+ * 持ち物の入力欄と、情報から持ち物を追加するシートの候補の一覧（design-advice.md 5.2）で使う
+ */
+export function AddListSelect({ listChoice, disabled }: { listChoice: ItemEditorListChoice | undefined; disabled: boolean }) {
+  const id = useId();
+  if (listChoice === undefined || listChoice.lists.length < 2) return null;
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field__label">
+        追加するリスト
+      </label>
+      <select
+        id={id}
+        className="field__input"
+        value={listChoice.selectedId}
+        onChange={(e) => listChoice.onChange(e.target.value)}
+        disabled={disabled}
+      >
+        {listChoice.lists.map((list) => (
+          <option key={list.id} value={list.id}>
+            {list.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** 開いたときの使う日（編集は今の値、アドバイスから開いた追加は日付、それ以外は毎日） */
 function initialSchedule(target: ItemEditorTarget): { mode: ScheduleMode; date: LocalDate | null } {
   if (target.kind === 'add') return target.preset ? { mode: 'date', date: target.preset.onlyOn } : { mode: 'daily', date: null };
@@ -123,7 +156,17 @@ function parseDateInput(value: string): LocalDate | null {
   }
 }
 
-function ItemForm({
+export type ItemFormProps = Omit<Props, 'target'> & {
+  titleId: string;
+  target: ItemEditorTarget;
+  /** 左のボタンの文言（既定は編集「キャンセル」・追加「閉じる」）。情報から持ち物を追加するシートの中では「戻る」 */
+  cancelLabel?: string;
+  /** 元の情報の下に出す知らせ（AI で持ち物を探せなかった など。design-advice.md 5.2） */
+  notice?: string | null;
+};
+
+/** D2 の入力欄（ItemEditorSheet と、情報から持ち物を追加するシート InfoItemAddSheet の中で使う） */
+export function ItemForm({
   titleId,
   target,
   targetDay,
@@ -131,13 +174,15 @@ function ItemForm({
   onSubmit,
   hasSameName,
   listChoice,
-}: Omit<Props, 'target'> & { titleId: string; target: ItemEditorTarget }) {
+  cancelLabel,
+  notice,
+}: ItemFormProps) {
   const isEdit = target.kind === 'edit';
   const preset = target.kind === 'add' ? target.preset : undefined;
   const initial = initialSchedule(target);
   const [name, setName] = useState(isEdit ? target.name : (preset?.name ?? ''));
-  const [quantity, setQuantity] = useState(isEdit ? target.quantity : 1);
-  const [icon, setIcon] = useState<string | null>(isEdit ? target.icon : null);
+  const [quantity, setQuantity] = useState(isEdit ? target.quantity : (preset?.quantity ?? 1));
+  const [icon, setIcon] = useState<string | null>(isEdit ? target.icon : (preset?.icon ?? null));
   // 追加のとき、利用者が自分でアイコンを選んだら、名前からの自動選択をやめる（5.7）
   const [iconChosen, setIconChosen] = useState(isEdit);
   const [weekdays, setWeekdays] = useState<Weekday[]>(isEdit && target.weekdays !== null ? [...target.weekdays] : []);
@@ -162,7 +207,6 @@ function ItemForm({
   const scheduleLabelId = useId();
   const weekdaysLabelId = useId();
   const dateHintId = useId();
-  const listSelectId = useId();
 
   const toggleWeekday = (day: Weekday) => {
     setWeekdays((current) =>
@@ -275,26 +319,12 @@ function ItemForm({
           {preset.reference}
         </p>
       )}
-      {!isEdit && listChoice !== undefined && listChoice.lists.length >= 2 && (
-        <div className="field">
-          <label htmlFor={listSelectId} className="field__label">
-            追加するリスト
-          </label>
-          <select
-            id={listSelectId}
-            className="field__input"
-            value={listChoice.selectedId}
-            onChange={(e) => listChoice.onChange(e.target.value)}
-            disabled={busy}
-          >
-            {listChoice.lists.map((list) => (
-              <option key={list.id} value={list.id}>
-                {list.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      {notice && (
+        <p className="item-editor__notice" role="status">
+          {notice}
+        </p>
       )}
+      {!isEdit && <AddListSelect listChoice={listChoice} disabled={busy} />}
       <TextField
         label="名前"
         value={name}
@@ -430,7 +460,7 @@ function ItemForm({
       )}
       <div className="modal__actions">
         <button type="button" className="button button--secondary" onClick={onClose} disabled={busy}>
-          {isEdit ? 'キャンセル' : '閉じる'}
+          {cancelLabel ?? (isEdit ? 'キャンセル' : '閉じる')}
         </button>
         <button type="submit" className="button button--primary" disabled={busy}>
           {isEdit ? '保存' : '追加'}
