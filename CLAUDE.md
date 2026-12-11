@@ -14,7 +14,8 @@
 - ルーティング: HashRouter（GitHub Pages 対策）
 - PWA: vite-plugin-pwa
 - PDF: pdfjs-dist（登録画面でだけ動的 import）
-- 天気: Open-Meteo（JMA モデル、API キー不要、フロントから直接）
+- 天気: Open-Meteo（JMA モデル、API キー不要、フロントから直接）。UV 指数・日の入りはモデル指定なしの別リクエスト（失敗しても天気は止めない）
+- 祝日: holidays-jp（`holidays-jp.github.io`、フロントから直接、端末に1日キャッシュ）。取れない年は `isJapaneseHoliday` の計算
 - AI: Gemini（無料枠）を Cloudflare Workers の中継サーバー（`worker/`）経由で呼ぶ
 - 状態管理ライブラリは使わない（Context + フック + リポジトリの購読）
 
@@ -74,6 +75,8 @@
 - 資料は資料単位で保存・削除する（後勝ち）。管理画面（S8・S10）で一覧の参照・登録・削除を夫婦のどちらでもできる。誰が登録・更新したか（`createdBy` / `updatedBy`）を記録・表示する
 - 対象の絞り込み（`AudienceKeywords.isTargetOf`）: 「自分向けとみなす語」（例 さくら・幼児・各クラス・全体）を設定に登録する。項目の対象が空、または語が未登録なら表示。対象のどれかに語のどれかが含まれれば表示。比較は表記ゆれを吸収（NFKC・カタカナ→ひらがな・空白除去・語の末尾の「組」「ぐみ」を外す）。日付のない項目は「今月のお知らせ」。語は「、」などで区切ると複数の語になる
 - 自分向けの語は語ごとに、資料は資料ごとに「使うリスト」を選べる（既定はすべてのリスト。`AdviceSettings` に「使わないリスト」として持つ。`audienceFor` / `usesSource`。design-advice.md Q-A29）。そのリストで使う語が無ければ絞り込まない
+- 祝日（design-advice.md Q-A44）: `isJapaneseHoliday(date, table)` は、holidays-jp の一覧（`HolidayTable`。`HolidayCalendar` / `HolidaysJpCalendar` で取る）がその年を含めば一覧で、含まない年・取れないときは祝日法の決まりの計算で判定する。一覧の取得は失敗しても例外にしない
+- UV 指数（`uvIndexMax`）・日の入り（`sunset`）は Gemini に渡すだけ（`toExternalPayload` の `weather`）。画面・ルール判定・保存する `basis` には入れない
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する
@@ -88,7 +91,7 @@
 - 準備OKになったら、パレード・アドバイス・情報はポップアップ（`<dialog>` の下から出るシート `AdviceSheet`）で出す。チェック画面には領域を足さない（持ち物の行を動かさない）。自動で開くのは利用者のタップで準備OKになった瞬間だけ。バナーの「アドバイス」ボタンで開き直せる（バナーは準備OKのあいだ画面上部に固定）
 - 電車パレード: 車両データ（名前・種類 train/bus・画像パス・ラインカラー）は `src/config/vehicles.ts`、画像は `public/vehicles/`。色は各路線のラインカラーに合わせる。電車は線路、バスは道路の上を**左から右へ**走らせる（画像は先頭が左向きなので表示で左右反転。線路・道路は CSS で描く。Q-A36）。画像はいらすとやのイラストを実物の色に近づける加工をして `public/vehicles/<id>.png` に入れる（出典・加工は `docs/vehicles.md`）。**会社のロゴ・マーク・実在の写真は使わない**。電車パレードを表示するかは「準備OKのときに電車パレードを表示する」（既定オン。オフならシートにパレードを出さない。Q-A31）。空模様（`WeatherSky`。シートのパレードの下、アドバイスの上。天気と風の強さを動く CSS の絵で出す。何を描くかはドメインの `skySceneOf`。電車パレードと両方出すときは空の中を電車が走る1枚の景色にする。Q-A34。朝と夕方で天気の種類が違う日は左（朝）・右（夕方）に分ける `skyViewOf`。Q-A35）も同じく表示の有無・視差効果を減らす設定でも動かすかを選べる（Q-A32）。**表示の有無はアドバイスの設定（`AdviceSettings.showParade` / `showSky`）として世帯で共有**し、視差効果を減らす設定でも動かすかは端末ごと（Q-A37）。`prefers-reduced-motion` ではアニメーションを止める（ただし端末ごとの設定「視差効果を減らす設定でも電車を走らせる」がオン（既定）なら電車だけ走らせる。design-advice.md Q-A30）
 - 実物の資料（PDF・写真）・そこから作った期待値は `tests/fixtures/` に置き、**コミットしない**（.gitignore 済み）。使うテストはファイルが無ければ `skipIf` でスキップする
-- テストで Open-Meteo・中継サーバー・Gemini・Supabase に実際に接続しない（`fetch` や Gateway を偽物に差し替える）
+- テストで Open-Meteo・holidays-jp・中継サーバー・Gemini・Supabase に実際に接続しない（`fetch` や Gateway を偽物に差し替える）
 
 ## テスト方針
 - ドメイン層のロジックには**必ずテストを書く**（新しいルール・メソッドを追加したら同時にテストも追加）

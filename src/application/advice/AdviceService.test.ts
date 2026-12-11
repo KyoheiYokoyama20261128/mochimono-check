@@ -5,12 +5,14 @@ import { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { AdviceTemplate } from '../../domain/advice/AdviceTemplate';
 import { RuleBasedAdvisor } from '../../domain/advice/RuleBasedAdvisor';
 import { entry, forecast } from '../../domain/advice/testHelpers';
+import { HolidayTable } from '../../domain/shared/japaneseHolidays';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { InMemoryAdviceRepository, InMemoryAdviceSettingsRepository } from '../../infrastructure/repository/InMemoryAdviceRepository';
 import { FixedClock } from '../../testing/fakes';
 import type { AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } from './AdviceInfoQuery';
 import { AdviceService } from './AdviceService';
 import { FallbackAdvisor } from './FallbackAdvisor';
+import type { HolidayCalendar } from './HolidayCalendar';
 import { WeatherUnavailableError, type WeatherGateway } from './WeatherGateway';
 
 const list = { id: 'list-1', name: '保育園' };
@@ -19,7 +21,9 @@ const now = new Date('2026-12-01T21:30:00+09:00'); // 21時 → 明日 12/2(水)
 /** 偽の登録情報（upcomingFor を省くと、この先の情報は無し） */
 type InfoFake = Pick<AdviceInfoQuery, 'infoFor'> & Partial<Pick<AdviceInfoQuery, 'upcomingFor'>>;
 
-function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: InfoFake; settings?: AdviceSettings; clock?: Date } = {}) {
+function setup(
+  options: { weather?: WeatherGateway['fetchDaily']; info?: InfoFake; settings?: AdviceSettings; clock?: Date; holidays?: HolidayCalendar } = {},
+) {
   const repository = new InMemoryAdviceRepository();
   const settings = new InMemoryAdviceSettingsRepository(options.settings);
   const fetchDaily = vi.fn(options.weather ?? (async (_: unknown, date: LocalDate) => forecast({ date })));
@@ -41,6 +45,7 @@ function setup(options: { weather?: WeatherGateway['fetchDaily']; info?: InfoFak
     switchHour: 12,
     regenerationLimit: 3,
     upcomingDays: 7,
+    holidays: options.holidays,
   });
   return { service, repository, settings, fetchDaily, adviseSpy, clock };
 }
@@ -185,6 +190,18 @@ describe('AdviceService.getOrCreate', () => {
     it('祝日も飛ばす（2026-11-21(土)〜23(月・祝) → 24(火)）', async () => {
       const r = await setup({ clock: new Date('2026-11-20T20:00:00+09:00'), info: infoOn() }).service.getOrCreate(list);
       expect(r.status === 'ready' && r.date.toString()).toBe('2026-11-24');
+    });
+
+    it('祝日の一覧（Q-A44）があればその年は一覧で判定する。取れない・失敗なら計算', async () => {
+      const clock = new Date('2026-11-20T20:00:00+09:00');
+      // 一覧に 11/23 が無い（仮）→ 23(月) は普通の日
+      const table = HolidayTable.of([LocalDate.of(2026, 1, 1)]);
+      const r = await setup({ clock, info: infoOn(), holidays: { load: async () => table } }).service.getOrCreate(list);
+      expect(r.status === 'ready' && r.date.toString()).toBe('2026-11-23');
+      const none = await setup({ clock, info: infoOn(), holidays: { load: async () => null } }).service.getOrCreate(list);
+      expect(none.status === 'ready' && none.date.toString()).toBe('2026-11-24');
+      const failing = await setup({ clock, info: infoOn(), holidays: { load: () => Promise.reject(new Error('x')) } }).service.getOrCreate(list);
+      expect(failing.status === 'ready' && failing.date.toString()).toBe('2026-11-24');
     });
 
     it('年末年始も飛ばす（12/28(月)夜 → 12/29〜1/3(日) を飛ばして 1/4(月)。12/28 は普通の日。Q-A39）', async () => {

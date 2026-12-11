@@ -1,4 +1,4 @@
-import { isJapaneseHoliday } from '../shared/japaneseHolidays';
+import { isJapaneseHoliday, type HolidayTable } from '../shared/japaneseHolidays';
 import { LocalDate } from '../shared/LocalDate';
 
 /** 対象日の呼び方。afterDayOff は今日・明日がお休みの日で、その先の最初の普通の日（Q-A38） */
@@ -41,11 +41,11 @@ export function isYearEndHolidays(date: LocalDate): boolean {
 
 /**
  * お休みの日（Q-A8・Q-A38・Q-A39）。「土日祝日はお休み」がオンのリストで、対象日が土日・祝日（設定がオンなら年末年始も）で、
- * その日の情報が1件も無ければ true。祝日は japaneseHolidays の計算で決める（一覧は持たない）
+ * その日の情報が1件も無ければ true。祝日は holidays の一覧がその年を含めば一覧で、無ければ計算で決める（Q-A44）
  */
-export function isDayOff(date: LocalDate, entriesCount: number, rule: DayOffRule): boolean {
+export function isDayOff(date: LocalDate, entriesCount: number, rule: DayOffRule, holidays: HolidayTable | null = null): boolean {
   if (!rule.weekendAndHolidays || entriesCount > 0) return false;
-  return date.isWeekend() || isJapaneseHoliday(date) || (rule.yearEnd && isYearEndHolidays(date));
+  return date.isWeekend() || isJapaneseHoliday(date, holidays) || (rule.yearEnd && isYearEndHolidays(date));
 }
 
 /** お休みの日を飛ばして先へ進める日数の上限（年末年始と土日がつながっても届く日数。これを超えて続くときは飛ばさない） */

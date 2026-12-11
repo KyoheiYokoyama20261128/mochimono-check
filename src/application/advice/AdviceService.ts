@@ -9,6 +9,7 @@ import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { AdviceInfo, AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } from './AdviceInfoQuery';
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 import type { FallbackAdvisor } from './FallbackAdvisor';
+import type { HolidayCalendar } from './HolidayCalendar';
 import { WeatherUnavailableError, type GeoPoint, type WeatherGateway } from './WeatherGateway';
 
 export interface AdviceChecklistRef {
@@ -86,6 +87,8 @@ export interface AdviceServiceDeps {
   regenerationLimit: number;
   /** 「この先1週間の情報」の日数（7。対象日の次の日から） */
   upcomingDays: number;
+  /** 祝日の一覧（Q-A44）。省略・取れないときは祝日を計算で判定する */
+  holidays?: HolidayCalendar;
 }
 
 /**
@@ -218,9 +221,10 @@ export class AdviceService {
     // リストごとの設定で、使う語・使う資料を絞る（Q-A29）
     const filter = this.filterFor(checklist, settings);
     const rule = settings.dayOffRuleFor(checklist.id);
+    const holidays = (await this.deps.holidays?.load().catch(() => null)) ?? null;
     const r = await skipDaysOff(this.target(), async (date) => {
       const info = await this.deps.info.infoFor(date, filter);
-      return { off: isDayOff(date, info.entries.length, rule), value: info };
+      return { off: isDayOff(date, info.entries.length, rule, holidays), value: info };
     });
     return { date: r.date, dayLabel: r.dayLabel, isDayOff: r.isDayOff, info: r.value };
   }

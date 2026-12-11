@@ -29,6 +29,13 @@ describe('prompts', () => {
     expect(text).toContain('1文で終えてください');
   });
 
+  it('UV 指数・日の入りに触れてよいが、一般的な持ち物は情報に書かれているときだけ（Q-A44）', () => {
+    const text = adviceSystemInstruction({ listName: '保育園', dayLabel: 'tomorrow', date: '2026-12-07', weekday: '月' });
+    expect(text).toContain('weather.uvIndexMax');
+    expect(text).toContain('weather.sunset');
+    expect(text).toContain('entries・notices に書かれているときだけ');
+  });
+
   it('responseSchema はテンプレートの欄から組み立てる', () => {
     const schema = adviceResponseSchema([
       { id: 'note', label: 'ひとこと', instruction: 'x', maxLength: 100 },

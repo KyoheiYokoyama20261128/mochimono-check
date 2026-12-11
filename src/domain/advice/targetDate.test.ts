@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HolidayTable } from '../shared/japaneseHolidays';
 import { LocalDate } from '../shared/LocalDate';
 import {
   adviceTargetDate,
@@ -92,6 +93,15 @@ describe('isDayOff', () => {
     expect(isDayOff(dec29, 1, on)).toBe(false);
     // 土日祝日がオフのリストには効かない
     expect(isDayOff(dec29, 0, off)).toBe(false);
+  });
+  it('祝日の一覧（Q-A44）があればその年は一覧で判定する', () => {
+    // 2026 年の一覧に、計算では出ない日（仮の祝日 12/2 水）を入れ、勤労感謝の日を外す
+    const table = HolidayTable.of([LocalDate.of(2026, 1, 1), wed]);
+    expect(isDayOff(wed, 0, on, table)).toBe(true);
+    expect(isDayOff(wed, 0, on)).toBe(false);
+    expect(isDayOff(LocalDate.of(2026, 11, 23), 0, on, table)).toBe(false);
+    // 土日は一覧に関係なくお休み
+    expect(isDayOff(sat, 0, on, table)).toBe(true);
   });
 });
 

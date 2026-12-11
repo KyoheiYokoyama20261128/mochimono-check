@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
-import { mapOpenMeteoResponse, OpenMeteoFormatError } from './OpenMeteoMapper';
+import { mapOpenMeteoResponse, mapOpenMeteoSun, OpenMeteoFormatError } from './OpenMeteoMapper';
 
 const date = LocalDate.of(2026, 12, 2);
 const fetchedAt = new Date('2026-12-01T12:00:00Z');
@@ -70,5 +70,43 @@ describe('mapOpenMeteoResponse', () => {
 
   it('daily が無い応答', () => {
     expect(() => mapOpenMeteoResponse({ error: true, reason: 'x' }, opts)).toThrow(OpenMeteoFormatError);
+  });
+});
+
+describe('mapOpenMeteoSun（Q-A44）', () => {
+  const sun = (daily: Record<string, unknown>) => ({ daily: { time: ['2026-12-02'], ...daily } });
+
+  it('UV 指数（小数1桁）と日の入りの時刻 HH:MM', () => {
+    expect(mapOpenMeteoSun(sun({ uv_index_max: [3.25], sunset: ['2026-12-02T16:29'] }), date)).toEqual({
+      uvIndexMax: 3.3,
+      sunset: '16:29',
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ['daily が無い', {}],
+    ['JSON でない値', 'x'],
+    ['対象日が無い', { daily: { time: ['2026-12-03'], uv_index_max: [3], sunset: ['2026-12-03T16:29'] } }],
+  ])('%s → どちらも null', (_, json) => {
+    expect(mapOpenMeteoSun(json, date)).toEqual({ uvIndexMax: null, sunset: null });
+  });
+
+  it('片方だけ欠けても、もう片方は使う（JMA に UV が無いときなど）', () => {
+    expect(mapOpenMeteoSun(sun({ uv_index_max: [null], sunset: ['2026-12-02T16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: '16:29' });
+    expect(mapOpenMeteoSun(sun({ uv_index_max: [5] }), date)).toEqual({ uvIndexMax: 5, sunset: null });
+  });
+
+  it('不正な値は null（負の UV・別の日の日の入り・時刻でない）', () => {
+    expect(mapOpenMeteoSun(sun({ uv_index_max: [-1], sunset: ['2026-12-03T16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: null });
+    expect(mapOpenMeteoSun(sun({ uv_index_max: ['5'], sunset: ['16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: null });
+  });
+});
+
+describe('mapOpenMeteoResponse の sun（Q-A44）', () => {
+  it('sun を渡せば入れ、省けば null', () => {
+    const f = mapOpenMeteoResponse(response(), { ...opts, sun: { uvIndexMax: 1.2, sunset: '16:29' } });
+    expect([f.uvIndexMax, f.sunset]).toEqual([1.2, '16:29']);
+    const g = mapOpenMeteoResponse(response(), opts);
+    expect([g.uvIndexMax, g.sunset]).toEqual([null, null]);
   });
 });

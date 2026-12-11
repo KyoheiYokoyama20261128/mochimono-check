@@ -37,6 +37,7 @@
 - 更新: 2026-12-06 準備OKのリストを開いた直後に「アドバイス」ボタンが一瞬出ず、「準備OK」が真ん中に出てから横にずれるのを直す（5.2）。最後に読めたアドバイスの設定を覚えて開いた直後から使い（`adviceSettingsCache`）、一覧で先に読んでおき（`usePrefetchAdviceSettings`）、それでも読み込み中ならボタンの場所を空けておく
 - 更新: 2026-12-06 共有モードの表示のずれ・ちらつきを点検して直す。登録情報（S8）でアドバイスの節が遅れて出て「登録した資料」がずれるのを、読み込み中も枠を出して防ぐ（5.5）。S8・S10 を開き直すたびにいったん空になるのを、前に読めた一覧をすぐ出して防ぐ（`LastLoaded`。5.2 の設定と共通）。準備OKのシートで「イラスト：いらすとや」が × や（幅の狭い iPhone で）天気の文字に重なるのを、× の下に移して直す（Q-A34）
 - 更新: 2026-12-07 Q-A43 の回答を反映。**「持ち物に追加」で、AI が情報1件から持ち物の名前（と数量）の候補を出し、選んでまとめて追加できる**ようにした。中継サーバーに `POST /v1/items`（3.4a。1日の上限 `DAILY_LIMIT_ITEMS`。**中継サーバーの再デプロイが必要**）。追加シートで候補を一覧にし、利用者がチェックして「n件を追加」で保存する（直接は保存しない）。使う日は AI に決めさせず、項目の日付のまま。準備すること（爪を切る・名前を書く）や給食の献立は候補に出さない。中継サーバーが無い・失敗・上限・候補なしのときは、今までどおり内容の先頭30文字の下書きで1件ずつ追加する（1.0・1.2・1.3・1.4・1.5・3.1・3.2・3.4a・3.6・5.2・5.5・6章・8章、`docs/design.md` 5.10）
+- 更新: 2026-12-11 Q-A44 の要望を反映。**UV 指数（最大）と日の入りの時刻を Open-Meteo から取り、Gemini のアドバイスに渡す**（`DailyForecast.uvIndexMax` / `sunset`、`weather.uvIndexMax` / `weather.sunset`。JMA モデルに UV が無いことがあるので、モデル指定なしの別リクエストで取り、失敗しても天気は止めない。画面・ルール判定・保存するアドバイスの `basis` には入れない。**中継サーバーの再デプロイが必要**）。**祝日の判定に holidays-jp（祝日の一覧 JSON）を使う**: 一覧が取れた年は一覧を正とし、取れない・一覧に無い年は今までどおり計算で判定する（`HolidayTable`・`HolidayCalendar`・`HolidaysJpCalendar`。端末に1日キャッシュ `mochimono-check:holidays-jp:v1`）（1.1・1.2・1.3・3.3・3.5・6章・8章）
 - 用語: 本書の「明日のアドバイス」「明日の情報」の「明日」は、**アドバイスの対象日**（`adviceTargetDate(now)`：12時前は今日、12時以降は明日）を指す。画面の文言は対象日に合わせて「今日の〜」「明日の〜」と出し分ける
 - 対象: 既存の持ち物チェックアプリ（`docs/design.md`）に追加する3つの機能
   1. 情報の登録（園のおたより・年間行事予定・献立表など、種類を問わない資料）
@@ -284,6 +285,8 @@ export interface InfoRepository {
 | `precipitationSum` | number | mm（1日） |
 | `precipitationProbabilityMax` | `number \| null` | % 。JMA モデルで取れない場合があるので `null` を許す（8章 Q-A5） |
 | `windSpeedMax` | number | m/s |
+| `uvIndexMax` | `number \| null` | UV 指数（1日の最大）。取れなければ `null`（Q-A44） |
+| `sunset` | `string \| null` | 日の入りの時刻 `HH:MM`（端末ローカル＝`Asia/Tokyo`）。取れなければ `null`（Q-A44） |
 | `morning` / `evening` | `{ temp: number; precipitation: number; weather } \| null` | 登園（既定 7〜9時）・お迎え（既定 16〜18時）の時間帯の平均気温・合計降水量・最も悪い天気 |
 | `fetchedAt` | Date | 取得時刻 |
 
@@ -328,7 +331,7 @@ export class AdviceContext {
   toExternalPayload(template: AdviceTemplate): AdviceRequestPayload;
 }
 ```
-- 登録した情報はすべて Gemini に渡してよい（Q-A19 回答）ので、`toExternalPayload` はリスト名、明日の情報（見出し・対象・内容）、今月のお知らせ、自分向けの語、天気、お休みの日か、テンプレートをそのまま入れる。内部の ID・作成者・日時は送らない（アドバイスに不要なため）。
+- 登録した情報はすべて Gemini に渡してよい（Q-A19 回答）ので、`toExternalPayload` はリスト名、明日の情報（見出し・対象・内容）、今月のお知らせ、自分向けの語、天気（UV 指数・日の入りの時刻を含む。Q-A44）、お休みの日か、テンプレートをそのまま入れる。内部の ID・作成者・日時は送らない（アドバイスに不要なため）。
 - 送る形を1か所で作るのは、何を外部に送っているかをこのメソッドとテストで確かめられるようにするため。
 
 **`Advice`（エンティティ）**
@@ -364,7 +367,7 @@ export class AdvisorError extends Error { constructor(readonly reason: 'unavaila
 **`targetDate.ts`**（Q-A7・Q-A8 回答）
 - `adviceTargetDate(now, switchHour = 12): { date: LocalDate; dayLabel: 'today' | 'tomorrow' }`: 端末ローカルの時刻が **0時0分〜11時59分なら今日**、**12時0分以降なら明日**。切り替えの時刻 12 は `src/config/adviceDefaults.ts` の設定値で、引数で渡す。
 - `isDayOff(date, entries, weekendIsDayOff: boolean): boolean`: **`weekendIsDayOff` が true のリストで、対象日が土日か祝日で、その日の情報（自分向けの語で絞り込んだ後）が1件も無ければ true**。`weekendIsDayOff` が false のリスト（スイミングなど土日に使うリスト）は常に false（普通の日として扱う）。土日・祝日でも情報があれば（行事・土曜保育など）普通の日として扱う。年末年始（12/29〜1/3）は、設定「年末年始もお休みの日とみなす」（`yearEndIsDayOff`。世帯で共通、既定はオン。Q-A39）がオンなら、土日祝日と同じくお休みの日（情報があれば普通の日）。引数はリストごとの決め方 `DayOffRule`（`{ weekendAndHolidays, yearEnd }`。`AdviceSettings.dayOffRuleFor(リスト)`）。
-- 祝日（Q-A38）: `src/domain/shared/japaneseHolidays.ts` の `isJapaneseHoliday(date)`。一覧は持たず、現行の祝日法の決まり（固定の日・ハッピーマンデー・春分／秋分の日の近似式（1980〜2099年）・振替休日・国民の休日）で計算する。特例の年（2019〜2021年）は扱わない。法改正があればここを直す。
+- 祝日（Q-A38・Q-A44）: `src/domain/shared/japaneseHolidays.ts` の `isJapaneseHoliday(date, table)`。`table`（`HolidayTable`。holidays-jp の一覧から作る）がその年を含めば一覧で判定し、含まない年・`null` のときは計算で判定する。計算は一覧を持たず、現行の祝日法の決まり（固定の日・ハッピーマンデー・春分／秋分の日の近似式（1980〜2099年）・振替休日・国民の休日）で計算する。特例の年（2019〜2021年）は扱わない。法改正があればここを直す。
 - `skipDaysOff(base, check)`（Q-A38）: 基準の対象日（`adviceTargetDate`）がお休みの日なら、1日ずつ先へ進めて**最初のお休みでない日**を対象日にする。呼び方は `dayLabel: 'afterDayOff'`（画面は「お休み明け 12/7(月) のアドバイス」「お休み明けの情報」）。最大 `MAX_DAYS_OFF_TO_SKIP`（14日。年末年始と土日がつながる最長 9日に届く。Q-A39）まで。それを超えてお休みが続くときは基準の日のまま、お休みの日として出す（`isDayOff` = true。N2）。その日の情報の件数で判定するので、`AdviceService` がリストの設定・使う語・使う資料で日ごとに情報を集めて渡す。対象日はリストごとに決まる（「土日はお休み」がオフのリストは飛ばさない）。
 - 例: 金曜 20時 → 基準は明日 12/5(土)。土日に情報が無ければ 12/7(月) の天気予報と情報でアドバイスを作り、`date` = 12/7 で保存する。土曜の朝に開いても同じ 12/7 の保存済みを出す。
 - 朝に開いたとき、前の日の12時以降に同じ対象日のアドバイスが作られていれば、それを表示する（作り直さない。天気予報が変わっていれば管理画面から作り直せる）。
@@ -407,6 +410,8 @@ export interface WeatherGateway {
   fetchDaily(location: GeoPoint, date: LocalDate): Promise<DailyForecast>;
 }
 ```
+
+**`HolidayCalendar`**（Q-A44）: 祝日の一覧の取得先（実装は `HolidaysJpCalendar`）。`load(): Promise<HolidayTable | null>`。例外は投げない。`AdviceService` は対象日を決めるとき（`resolveTarget`）に1回呼び、`isDayOff` に渡す。省略・`null` なら祝日は計算だけで判定する。
 
 **`FallbackAdvisor`**
 ```ts
@@ -496,6 +501,7 @@ export class ItemSuggestionService {
 | クラス | 責務 |
 |---|---|
 | `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 8秒 |
+| `HolidaysJpCalendar` | `HolidayCalendar` の実装（Q-A44）。`https://holidays-jp.github.io/api/v1/date.json`（前年〜翌年の祝日。キー不要・CORS 可）を `fetch` して `HolidayTable` に。端末の localStorage `mochimono-check:holidays-jp:v1`（`{ schemaVersion: 1, fetchedAt, dates }`。ただのキャッシュなので形が違えば捨てて取り直す。migrations は持たない）に保存し、24時間以内なら取りに行かない。取れない・不正なら古いキャッシュ、それも無ければ `null`（計算で判定）。タイムアウト 5秒。例外は投げない |
 | `PdfJsReader` | `pdfjs-dist` でページ数・文字（`getTextContent()` を行ごとに並べ直す）・ページ画像（`page.render()` → JPEG）を返す |
 | `CanvasImagePreparer` | 写真を縮小して JPEG にする（向きの補正を含む） |
 | `RelayClient` | 中継サーバーへの `fetch`。タイムアウト（アドバイス 25秒、読み取り 90秒。中継サーバー側は 20秒・85秒）、HTTP ステータス → エラーの理由に変換（429→`limit`、その他→`unavailable`）、応答の検証は `contract/relay.ts` |
@@ -871,6 +877,7 @@ id = "…"
   "weather": {
     "summary": "晴れ時々くもり", "tempMax": 12.3, "tempMin": 4.8,
     "precipitationSum": 0, "precipitationProbabilityMax": 10, "windSpeedMax": 3.2,
+    "uvIndexMax": 2.1, "sunset": "16:29",
     "morning": { "temp": 5.1, "precipitation": 0, "summary": "晴れ" },
     "evening": { "temp": 9.0, "precipitation": 0, "summary": "くもり" }
   },
@@ -907,6 +914,7 @@ Gemini への指示（`prompts.ts`。システム指示として渡す）
 - relatedEntries には、リスト名に関連する entries の番号をすべて入れてください。判断に迷うものは入れてください。
 - isDayOff が true のときはお休みの日です。登園の準備ではなく、天気から言えることを中心にしてください。
 - 入力の weather は対象日の天気予報です。気温・雨・風から言える服装や雨具の注意も、必ず検討してください。
+- weather.uvIndexMax（UV 指数の最大。無ければ null）が 6 以上の日は日差しの強さに、weather.sunset（日の入りの時刻。無ければ null）がお迎えの頃（16〜18時）より前の日は帰り道の暗さに、触れてもかまいません。帽子・日焼け止め・反射材などの持ち物を勧めるのは、entries・notices に書かれているときだけにしてください。
 - 天気予報と食い違うことは書かないでください（例 雨の予報なのに「外で元気に遊びます」と書く）。文と文の内容が矛盾しないようにしてください。
 - template の欄ごとに、instruction に沿った文を書いてください。各欄は改行なし・maxLength 文字以内。
   書くことが少ないときは、文を増やすために関係の薄い情報を足さず、1文で終えてください。
@@ -1008,6 +1016,14 @@ GET https://api.open-meteo.com/v1/forecast
   &start_date=2026-12-02&end_date=2026-12-02
 ```
 - `precipitation_probability_max` が null・欠けていても失敗にしない（`DailyForecast` で `null`）。それ以外の必須値が欠けたら `WeatherUnavailableError`。
+- UV 指数・日の入り（Q-A44）は、上と並行してモデル指定なし（`best_match`。JMA モデルには UV が無いことがあるため）で取る。
+```
+GET https://api.open-meteo.com/v1/forecast
+  ?latitude=35.65&longitude=139.54&timezone=Asia%2FTokyo
+  &daily=uv_index_max,sunset
+  &start_date=2026-12-02&end_date=2026-12-02
+```
+  こちらが失敗・欠けても天気は失敗にしない（`uvIndexMax` / `sunset` が `null`）。`sunset` は `2026-12-02T16:29` の時刻部分 `16:29` を使う。
 - 無料・非商用での利用。出典「天気データ：Open-Meteo（気象庁のデータをもとに作成）」を表示し、「Open-Meteo」を `https://open-meteo.com/` へリンクする（CC BY 4.0。Q-A6 回答により気象庁のデータが元である旨も併記）。
 
 ### 3.6 セキュリティ対策
@@ -1276,7 +1292,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - `InfoImportService`: 偽の `PdfReader` / `ImagePreparer` / `EntryExtractionGateway`。文字のある PDF は文字と画像で（10ページ超は文字だけ、描画に失敗したら文字だけ）・無い PDF は画像で送る、枚数・文字数の上限、差し替えで `id` が保たれる。
 
 ### 6.3 インフラ
-- `OpenMeteoMapper`: 保存しておいた応答 JSON（自分で作った例）からの変換、`precipitation_probability_max` が無い応答、欠けた値。**テストで実際の Open-Meteo には接続しない**（`fetch` を差し替える）。
+- `OpenMeteoMapper`: 保存しておいた応答 JSON（自分で作った例）からの変換、`precipitation_probability_max` が無い応答、欠けた値。UV 指数・日の入り（`mapOpenMeteoSun`。片方・両方が欠けても失敗にしない）。`HolidaysJpCalendar`: 取得・キャッシュ（24時間）・古いキャッシュへの切り替え・壊れたキャッシュ・タイムアウト。`isJapaneseHoliday` は一覧が含む年は一覧、含まない年は計算。**テストで実際の holidays-jp には接続しない**。**テストで実際の Open-Meteo には接続しない**（`fetch` を差し替える）。
 - `RelayClient`: ステータスごとのエラー変換、タイムアウト、応答の検証。**実際の中継サーバー・Gemini には接続しない**。
 - `GeminiItemSuggestionGateway`（Q-A43）: 送る形が見出しと内容だけであること、`/v1/items` に送ること、応答の検証（不正な行を捨てる・形が違えば失敗）、失敗の理由の変換（429→`limit`）。`contract/relay.ts` の `validateItemsRequest` / `parseItemsResponse` の境界値。
 - LocalStorage の各リポジトリ: 往復変換・壊れたデータ・未来の schemaVersion。
@@ -1377,6 +1393,9 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - **Q-A18. 車両の色と走る場所** → **各路線のラインカラーに合わせる**（実装時に色を確認）。電車は**線路**、バスは**道路**の上を走らせる（5.3）。
 - **Q-A26. リスト名との関連の決め方** → **いったん Gemini に任せる**。外れが気になったら、資料の登録時に「どのリスト向けか」を選ばせる方法を検討する。
 - **Q-A27. 作り直しの回数** → **いったん1日3回**（リスト・対象日ごと）。
+- **Q-A44. 天気・UV・日の入り（Open-Meteo）、祝日判定（holidays-jp）を取り入れたい**（2026-12-11）→ 回答:
+  - UV・日の入り → **Gemini のアドバイスに渡すだけ**（日差しの強さ・お迎えの頃の暗さに触れられるように）。画面の天気の表示・ルール判定・保存する `basis` には入れない。JMA モデルに UV が無いことがあるので、UV と日の入りはモデル指定なしの別リクエストで取り、失敗しても天気は止めない（3.5）。システム指示に「UV 指数が高い日は日差し、日の入りがお迎えの頃より早い日は暗さに触れてよい。一般的な持ち物（帽子・日焼け止め）を勧めるのは情報に書かれているときだけ」を足す（3.3。中継サーバーの再デプロイが必要。古い中継サーバーは知らない項目を無視するので、先にフロントを出しても動く）。
+  - 祝日 → **計算＋一覧で補正**。holidays-jp の一覧が取れた年はそれを正とし（特例の年・将来の法改正に追従するため）、取れない年・オフラインは今までの計算で判定する（`HolidayTable`・`HolidayCalendar`・`HolidaysJpCalendar`。1日キャッシュ）。
 - **Q-A43. 「持ち物に追加」で、追加する内容を AI に判断してほしい**（2026-12-07。連絡事項から持ち物を足したときにうまく働くように）→ **押したときに AI が情報1件から持ち物の候補（名前・数量）を出し、選んでまとめて追加する**。これまでは内容の先頭30文字を名前の下書きにしていたため、「お弁当・水筒・レジャーシートを持たせてください」が1つの長い名前になり、給食の献立のような持ち物でない情報も下書きになっていた。回答:
   - Q1 呼ぶタイミング → **押したときに呼ぶ**（`/v1/items`、3.4a。アドバイスと一緒に作る案・読み取りのときに作る案は見送り。8.1）。
   - Q2 持ち物が複数あるとき → **選んでまとめて追加**（候補の一覧にチェック欄。「n件を追加」で1回の保存。5.2）。

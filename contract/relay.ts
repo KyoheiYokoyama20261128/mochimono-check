@@ -34,6 +34,10 @@ export interface AdviceRequestPayload {
     precipitationSum: number;
     precipitationProbabilityMax: number | null;
     windSpeedMax: number;
+    /** UV 指数（1日の最大）。取れなければ null。古いフロントは送らない（Q-A44） */
+    uvIndexMax?: number | null;
+    /** 日の入りの時刻 HH:MM。取れなければ null。古いフロントは送らない（Q-A44） */
+    sunset?: string | null;
     morning: PeriodWeatherPayload | null;
     evening: PeriodWeatherPayload | null;
   };
@@ -232,6 +236,7 @@ export function parseItemsResponse(value: unknown): ItemsResponsePayload | null 
 const SECTION_ID = /^[a-z0-9-]{1,20}$/;
 const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const chars = (s: string) => [...s].length;
 const isStr = (v: unknown, max: number, min = 0): v is string => typeof v === 'string' && chars(v) >= min && chars(v) <= max;
@@ -269,7 +274,9 @@ export function validateAdviceRequest(value: unknown): AdviceRequestPayload | nu
     ![w.tempMax, w.tempMin, w.precipitationSum, w.windSpeedMax].every(isNum) ||
     !(w.precipitationProbabilityMax === null || isNum(w.precipitationProbabilityMax)) ||
     !isPeriodWeather(w.morning) ||
-    !isPeriodWeather(w.evening)
+    !isPeriodWeather(w.evening) ||
+    !(w.uvIndexMax === undefined || w.uvIndexMax === null || (isNum(w.uvIndexMax) && w.uvIndexMax >= 0 && w.uvIndexMax <= 30)) ||
+    !(w.sunset === undefined || w.sunset === null || (typeof w.sunset === 'string' && HH_MM.test(w.sunset)))
   ) {
     return null;
   }

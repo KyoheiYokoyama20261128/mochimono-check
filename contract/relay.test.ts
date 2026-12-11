@@ -102,6 +102,14 @@ describe('validateAdviceRequest', () => {
     expect(validateAdviceRequest(afterDayOff)).toEqual(afterDayOff);
   });
 
+  it('UV 指数・日の入りは無くても null でもよい（Q-A44。古いフロント）', () => {
+    const r = adviceRequest();
+    const withUv = { ...r, weather: { ...r.weather, uvIndexMax: 6.2, sunset: '16:29' } };
+    expect(validateAdviceRequest(withUv)).toEqual(withUv);
+    const nulls = { ...r, weather: { ...r.weather, uvIndexMax: null, sunset: null } };
+    expect(validateAdviceRequest(nulls)).toEqual(nulls);
+  });
+
   it.each<[string, (r: ReturnType<typeof adviceRequest>) => unknown]>([
     ['欄なし', (r) => ({ ...r, template: [] })],
     ['欄が多すぎ', (r) => ({ ...r, template: Array.from({ length: 6 }, (_, i) => ({ ...r.template[0], id: `s${i}` })) })],
@@ -111,6 +119,9 @@ describe('validateAdviceRequest', () => {
     ['項目が多すぎ', (r) => ({ ...r, entries: Array.from({ length: 31 }, () => r.entries[0]) })],
     ['内容が長すぎ', (r) => ({ ...r, entries: [{ ...r.entries[0], content: 'あ'.repeat(301) }] })],
     ['天気の数値が文字', (r) => ({ ...r, weather: { ...r.weather, tempMax: '12' } })],
+    ['UV 指数が負', (r) => ({ ...r, weather: { ...r.weather, uvIndexMax: -1 } })],
+    ['UV 指数が文字', (r) => ({ ...r, weather: { ...r.weather, uvIndexMax: '6' } })],
+    ['日の入りが時刻でない', (r) => ({ ...r, weather: { ...r.weather, sunset: '2026-12-02T16:29' } })],
     ['dayLabel', (r) => ({ ...r, dayLabel: 'yesterday' })],
     ['リスト名が空', (r) => ({ ...r, listName: '' })],
   ])('%s は null', (_, change) => {

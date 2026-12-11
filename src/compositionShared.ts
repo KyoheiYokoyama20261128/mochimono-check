@@ -99,6 +99,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
           ids,
           member,
           weather: options.weather,
+          holidays: options.holidays,
         }),
         shared: { membership, household, auth, session, connection, share },
       };

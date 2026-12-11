@@ -13,6 +13,8 @@ export function forecast(overrides: Partial<DailyForecastParams> = {}): DailyFor
     precipitationSum: 0,
     precipitationProbabilityMax: 10,
     windSpeedMax: 3,
+    uvIndexMax: 2.5,
+    sunset: '16:29',
     morning: { temp: 11, precipitation: 0, weatherCode: 1 },
     evening: { temp: 13, precipitation: 0, weatherCode: 2 },
     fetchedAt: new Date('2026-12-01T12:00:00Z'),
