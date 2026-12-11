@@ -99,6 +99,39 @@ describe('LocalStorageAdviceRepository', () => {
     expect(await repo.findByDate(d)).toEqual([]);
   });
 
+  it('UV 指数・日の入りも往復で同じになる。無い（取れなかった）ときは null（Q-A45）', async () => {
+    const storage = new MemoryStorage();
+    const a = advice('list-1', d);
+    await new LocalStorageAdviceRepository(storage).saveIfAbsent(a);
+    const read = await new LocalStorageAdviceRepository(storage).find('list-1', d);
+    expect([read?.basis.weather.uvIndexMax, read?.basis.weather.sunset]).toEqual([2.5, '16:29']);
+    expect(JSON.parse(storage.getItem(ADVICE_STORAGE_KEY)!).schemaVersion).toBe(2);
+  });
+
+  it('v1（UV 指数・日の入りの無い形）を v2 に移行して読む（Q-A45）', async () => {
+    const storage = new MemoryStorage();
+    await new LocalStorageAdviceRepository(storage).saveIfAbsent(advice('list-1', d));
+    const root = JSON.parse(storage.getItem(ADVICE_STORAGE_KEY)!);
+    delete root.advices[0].basis.weather.uvIndexMax;
+    delete root.advices[0].basis.weather.sunset;
+    root.schemaVersion = 1;
+    root.advices.push('bad');
+    storage.setItem(ADVICE_STORAGE_KEY, JSON.stringify(root));
+    const read = await new LocalStorageAdviceRepository(storage, { logger: quiet }).find('list-1', d);
+    expect(read?.basis.weather.uvIndexMax).toBeNull();
+    expect(read?.basis.weather.sunset).toBeNull();
+    expect(read?.basis.weather.tempMax).toBe(15);
+  });
+
+  it('日の入りが時刻でない行は読み飛ばす', async () => {
+    const storage = new MemoryStorage();
+    await new LocalStorageAdviceRepository(storage).saveIfAbsent(advice('list-1', d));
+    const root = JSON.parse(storage.getItem(ADVICE_STORAGE_KEY)!);
+    root.advices[0].basis.weather.sunset = '2026-12-02T16:29';
+    storage.setItem(ADVICE_STORAGE_KEY, JSON.stringify(root));
+    expect(await new LocalStorageAdviceRepository(storage, { logger: quiet }).find('list-1', d)).toBeNull();
+  });
+
   it('新しい schemaVersion は NewerDataVersionError', async () => {
     const storage = new MemoryStorage();
     storage.setItem(ADVICE_STORAGE_KEY, JSON.stringify({ schemaVersion: 99, advices: [] }));

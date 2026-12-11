@@ -50,6 +50,15 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.fromRow(JSON.parse(JSON.stringify(row)))).toEqual(a);
   });
 
+  it('UV 指数・日の入りの無い古い行（Q-A45 より前）は null として読む', () => {
+    const row = JSON.parse(JSON.stringify({ ...SupabaseAdviceRowMapper.toPayload(advice()), regeneration_count: 0 }));
+    expect([row.basis.weather.uvIndexMax, row.basis.weather.sunset]).toEqual([2.5, '16:29']);
+    delete row.basis.weather.uvIndexMax;
+    delete row.basis.weather.sunset;
+    const read = SupabaseAdviceRowMapper.fromRow(row);
+    expect([read.basis.weather.uvIndexMax, read.basis.weather.sunset]).toEqual([null, null]);
+  });
+
   it('設定の行 ⇔ AdviceSettings の往復', () => {
     const at = new Date('2026-12-01T10:00:00.000Z');
     const s = AdviceSettings.defaults()

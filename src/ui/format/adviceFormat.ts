@@ -1,6 +1,7 @@
 import type { AdviceBasisWeather } from '../../domain/advice/Advice';
 import { dayLabelText, weekdayText, type DayLabel } from '../../domain/advice/targetDate';
 import type { LocalDate } from '../../domain/shared/LocalDate';
+import { uvIndexLevel, uvIndexLevelLabel } from '../../domain/weather/uvIndex';
 import { classifyWeatherCode, weatherLabel } from '../../domain/weather/weatherCode';
 
 /** 「明日 12/2(水)」 */
@@ -13,10 +14,12 @@ export function adviceHeading(date: LocalDate, dayLabel: DayLabel): string {
   return `${targetDayText(date, dayLabel)} のアドバイス`;
 }
 
-/** 天気の要約「晴れ 最高12℃ 最低5℃ 降水確率10%」 */
+/** 天気の要約「晴れ 最高12℃ 最低5℃ 降水確率10% UV 2（弱い） 日の入り 16:29」。取れなかった値は出さない（Q-A45） */
 export function weatherSummary(w: AdviceBasisWeather): string {
   const parts = [weatherLabel(classifyWeatherCode(w.weatherCode)), `最高${Math.round(w.tempMax)}℃`, `最低${Math.round(w.tempMin)}℃`];
   if (w.precipitationProbabilityMax !== null) parts.push(`降水確率${Math.round(w.precipitationProbabilityMax)}%`);
+  if (w.uvIndexMax !== null) parts.push(`UV ${Math.round(w.uvIndexMax)}（${uvIndexLevelLabel(uvIndexLevel(w.uvIndexMax))}）`);
+  if (w.sunset !== null) parts.push(`日の入り ${w.sunset}`);
   return parts.join(' ');
 }
 

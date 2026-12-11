@@ -15,8 +15,21 @@ import { isRecord, parseDate, requireNumber, requireString } from '../fieldReade
 import { migrateRoot, type RootMigration } from '../versionedRoot';
 
 /** mochimono-check:advice:v1 の形式（design-advice.md 2.4） */
-export const ADVICE_SCHEMA_VERSION = 1;
-export const ADVICE_MIGRATIONS: Readonly<Record<number, RootMigration>> = {};
+export const ADVICE_SCHEMA_VERSION = 2;
+export const ADVICE_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
+  // v1 → v2: 元の天気に UV 指数・日の入りを足す（Q-A45。それより前のアドバイスは取っていないので null）
+  1: (root) => ({
+    ...root,
+    schemaVersion: 2,
+    advices: Array.isArray(root.advices) ? root.advices.map(withSunWeather) : root.advices,
+  }),
+};
+
+/** 1件のアドバイスの basis.weather に uvIndexMax / sunset（null）を足す。形が違う行はそのまま（読むときに読み飛ばす） */
+function withSunWeather(advice: unknown): unknown {
+  if (!isRecord(advice) || !isRecord(advice.basis) || !isRecord(advice.basis.weather)) return advice;
+  return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
+}
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
 export const ADVICE_SETTINGS_SCHEMA_VERSION = 5;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
@@ -106,6 +119,15 @@ function numberOrNull(obj: Record<string, unknown>, key: string, path: string): 
   return obj[key] === null || obj[key] === undefined ? null : requireNumber(obj, key, path);
 }
 
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function sunsetOrNull(obj: Record<string, unknown>, path: string): string | null {
+  const v = obj.sunset;
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string' || !HH_MM.test(v)) throw new CorruptDataError(`${path}.sunset が不正です`);
+  return v;
+}
+
 function periodFrom(v: unknown, path: string): PeriodDto {
   if (v === null || v === undefined) return null;
   const o = rec(v, path);
@@ -125,6 +147,9 @@ function weatherFrom(v: unknown, path: string): AdviceBasisWeather {
     precipitationSum: requireNumber(o, 'precipitationSum', path),
     precipitationProbabilityMax: numberOrNull(o, 'precipitationProbabilityMax', path),
     windSpeedMax: requireNumber(o, 'windSpeedMax', path),
+    // 共有モードの Q-A45 より前の行には無いので、無ければ null
+    uvIndexMax: numberOrNull(o, 'uvIndexMax', path),
+    sunset: sunsetOrNull(o, path),
     morning: periodFrom(o.morning, `${path}.morning`),
     evening: periodFrom(o.evening, `${path}.evening`),
     fetchedAt: parseDate(o, 'fetchedAt', path).toISOString(),

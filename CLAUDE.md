@@ -76,7 +76,7 @@
 - 対象の絞り込み（`AudienceKeywords.isTargetOf`）: 「自分向けとみなす語」（例 さくら・幼児・各クラス・全体）を設定に登録する。項目の対象が空、または語が未登録なら表示。対象のどれかに語のどれかが含まれれば表示。比較は表記ゆれを吸収（NFKC・カタカナ→ひらがな・空白除去・語の末尾の「組」「ぐみ」を外す）。日付のない項目は「今月のお知らせ」。語は「、」などで区切ると複数の語になる
 - 自分向けの語は語ごとに、資料は資料ごとに「使うリスト」を選べる（既定はすべてのリスト。`AdviceSettings` に「使わないリスト」として持つ。`audienceFor` / `usesSource`。design-advice.md Q-A29）。そのリストで使う語が無ければ絞り込まない
 - 祝日（design-advice.md Q-A44）: `isJapaneseHoliday(date, table)` は、holidays-jp の一覧（`HolidayTable`。`HolidayCalendar` / `HolidaysJpCalendar` で取る）がその年を含めば一覧で、含まない年・取れないときは祝日法の決まりの計算で判定する。一覧の取得は失敗しても例外にしない
-- UV 指数（`uvIndexMax`）・日の入り（`sunset`）は Gemini に渡すだけ（`toExternalPayload` の `weather`）。画面・ルール判定・保存する `basis` には入れない
+- UV 指数（`uvIndexMax`）・日の入り（`sunset`）は Gemini に渡し（`toExternalPayload` の `weather`）、保存する `basis.weather` に写して天気の要約（天気の行）に出す（取れなかった値は出さない。design-advice.md Q-A45）。ルール判定には使わない
 - アドバイスは `WeatherAdvisor` で作る。`RuleBasedAdvisor`（ルール判定、design-advice.md 4章）と `GeminiAdvisor`。Gemini の失敗・上限・不正な応答は `FallbackAdvisor` でルールに自動で戻す。中継サーバーの URL（`VITE_ADVICE_RELAY_URL`）が無いビルドはルールのアドバイスと手入力の登録だけ
 - アドバイスを出すリストは設定で「すべてのリスト」か「選んだリストだけ」を選ぶ（`AdviceSettings.isAdviceEnabledFor`）。アドバイスは**リストごと**に作り、リスト名を Gemini に渡して、リスト名に関連する情報を中心にする。関連する項目は Gemini が選び（`relatedEntries`）、ルール判定のときは全部を関連ありとする。関連しない項目も隠しきらずにたたんで出す
 - アドバイスは**リスト・対象日ごとに1回だけ**生成して保存し（共有モードは世帯で1件。`saveIfAbsent` で先に保存された方を使う）、再表示では保存済みを使う。作り直しは管理画面 S8 から利用者が明示的に行い、リスト・対象日ごとに1日3回まで。元になった天気・項目の写し（`basis`）も保存して小さく表示する
