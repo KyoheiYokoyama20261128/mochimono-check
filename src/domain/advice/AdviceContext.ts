@@ -92,6 +92,8 @@ export class AdviceContext {
         precipitationSum: f.precipitationSum,
         precipitationProbabilityMax: f.precipitationProbabilityMax,
         windSpeedMax: f.windSpeedMax,
+        uvIndexMax: f.uvIndexMax,
+        sunset: f.sunset,
         morning: periodPayload(f.morning),
         evening: periodPayload(f.evening),
       },

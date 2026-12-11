@@ -2,6 +2,7 @@ import { AdviceService } from './application/advice/AdviceService';
 import { AdviceSettingsService } from './application/advice/AdviceSettingsService';
 import type { AdviceSettingsRepository } from './application/advice/AdviceSettingsRepository';
 import { FallbackAdvisor } from './application/advice/FallbackAdvisor';
+import type { HolidayCalendar } from './application/advice/HolidayCalendar';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import type { CurrentMemberProvider } from './application/CurrentMemberProvider';
 import { InfoImportService, type InfoImportServiceDeps } from './application/info/InfoImportService';
@@ -25,6 +26,7 @@ import type { WeatherAdvisor } from './domain/advice/WeatherAdvisor';
 import type { InfoRepository } from './domain/info/InfoRepository';
 import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
+import { HolidaysJpCalendar } from './infrastructure/holidays/HolidaysJpCalendar';
 import { CanvasImagePreparer } from './infrastructure/image/CanvasImagePreparer';
 import { PdfJsReader } from './infrastructure/pdf/PdfJsReader';
 import { GeminiAdvisor } from './infrastructure/relay/GeminiAdvisor';
@@ -56,6 +58,8 @@ export interface AdviceServicesDeps {
   member: CurrentMemberProvider;
   /** 既定は Open-Meteo（テストでは偽物を渡す） */
   weather?: WeatherGateway;
+  /** 祝日の一覧（Q-A44）。既定は holidays-jp（端末の localStorage にキャッシュ）。null なら祝日は計算だけで判定する */
+  holidays?: HolidayCalendar | null;
   /** 中継サーバー（AI のアドバイスと資料の読み取り）。省略時は VITE_ADVICE_RELAY_URL から作る。無ければ null */
   relay?: AdviceRelay | null;
 }
@@ -98,6 +102,15 @@ export function relayFromUrl(url: string | undefined): AdviceRelay | null {
   };
 }
 
+/** window.localStorage。使えない環境（テスト・アクセスが拒否された）では null */
+function holidayCacheStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** テンプレートは設定ファイルから作る（ドメインは config を読まない） */
 export const ADVICE_TEMPLATE_INSTANCE = AdviceTemplate.of(ADVICE_TEMPLATE);
 
@@ -106,6 +119,8 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
   const weather =
     deps.weather ??
     new OpenMeteoWeatherGateway({ clock: deps.clock, timezone: WEATHER_TIMEZONE, morning: MORNING_HOURS, evening: EVENING_HOURS });
+  const holidays =
+    deps.holidays === undefined ? new HolidaysJpCalendar({ clock: deps.clock, storage: holidayCacheStorage() }) : deps.holidays;
   const relay = deps.relay === undefined ? relayFromUrl(import.meta.env.VITE_ADVICE_RELAY_URL) : deps.relay;
   const primary = relay?.advisor ?? null;
   const settings = new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member);
@@ -122,6 +137,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
       switchHour: ADVICE_SWITCH_HOUR,
       regenerationLimit: ADVICE_REGENERATION_LIMIT,
       upcomingDays: UPCOMING_INFO_DAYS,
+      holidays: holidays ?? undefined,
     }),
     settings,
     library: new InfoLibraryService(deps.infoRepository, settings),

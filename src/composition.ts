@@ -1,3 +1,4 @@
+import type { HolidayCalendar } from './application/advice/HolidayCalendar';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
@@ -102,6 +103,8 @@ export interface CreateServicesOptions {
   sound?: SoundServices;
   /** 天気の取得先（既定は Open-Meteo。テストでは偽物を渡す） */
   weather?: WeatherGateway;
+  /** 祝日の一覧（既定は holidays-jp。テストでは偽物か null を渡す。Q-A44） */
+  holidays?: HolidayCalendar | null;
   /** 文章のコピー・共有シート（既定はブラウザの実装） */
   share?: TextShareGateway;
 }
@@ -157,6 +160,7 @@ export function createLocalAdviceServices(options: CreateServicesOptions, clock:
     ids,
     member: NO_CURRENT_MEMBER,
     weather: options.weather,
+    holidays: options.holidays,
   });
 }
 

@@ -1,11 +1,42 @@
 import { LocalDate } from './LocalDate';
 
 /**
- * 日本の祝日（国民の祝日・振替休日・国民の休日）を現行の祝日法の決まりで計算する（design-advice.md Q-A38）。
- * 一覧（表）は持たない。春分・秋分の日は 1980〜2099 年に使える近似式で求める。
- * 特例の年（2019 年の即位関連、2020・2021 年の五輪による移動）は扱わない。法改正があればここを直す
+ * 祝日の一覧（holidays-jp などの外部の一覧から作る。Q-A44）。一覧に入っている年だけを「含む年」とし、
+ * その年は一覧を正とする（特例の年・法改正に追従できる）。含まない年は計算で判定する
  */
-export function isJapaneseHoliday(date: LocalDate): boolean {
+export class HolidayTable {
+  private constructor(
+    private readonly dates: ReadonlySet<string>,
+    private readonly years: ReadonlySet<number>,
+  ) {
+    Object.freeze(this);
+  }
+
+  /** 祝日の日付の並びから作る。日付が1つも無ければ、どの年も含まない */
+  static of(dates: Iterable<LocalDate>): HolidayTable {
+    const list = [...dates];
+    return new HolidayTable(new Set(list.map((d) => d.toString())), new Set(list.map((d) => d.year)));
+  }
+
+  /** この年の一覧を持っているか */
+  covers(year: number): boolean {
+    return this.years.has(year);
+  }
+
+  /** 一覧で祝日か（含まない年は false） */
+  has(date: LocalDate): boolean {
+    return this.dates.has(date.toString());
+  }
+}
+
+/**
+ * 日本の祝日（国民の祝日・振替休日・国民の休日）か（design-advice.md Q-A38・Q-A44）。
+ * table がその年を含めば一覧で判定する。含まない年・table が null なら、現行の祝日法の決まりで計算する。
+ * 計算は一覧（表）を持たず、春分・秋分の日は 1980〜2099 年に使える近似式で求める。
+ * 特例の年（2019 年の即位関連、2020・2021 年の五輪による移動）は計算では扱わない（一覧があれば一覧で正しくなる）
+ */
+export function isJapaneseHoliday(date: LocalDate, table: HolidayTable | null = null): boolean {
+  if (table?.covers(date.year)) return table.has(date);
   if (isNamedHoliday(date)) return true;
   // 振替休日: 日曜の祝日の後、最初の祝日でない日
   if (date.dayOfWeek() !== 0) {

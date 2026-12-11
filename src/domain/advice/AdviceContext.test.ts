@@ -30,6 +30,8 @@ describe('AdviceContext.toExternalPayload', () => {
         precipitationSum: 0,
         precipitationProbabilityMax: 10,
         windSpeedMax: 3,
+        uvIndexMax: 2.5,
+        sunset: '16:29',
         morning: { temp: 9, precipitation: 1.2, summary: '雨' },
         evening: null,
       },

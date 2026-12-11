@@ -19,9 +19,20 @@ describe('DailyForecast', () => {
     ['降水量が負', { precipitationSum: -1 }],
     ['確率が100超', { precipitationProbabilityMax: 101 }],
     ['風速が負', { windSpeedMax: -1 }],
+    ['UV 指数が負', { uvIndexMax: -0.1 }],
+    ['UV 指数が NaN', { uvIndexMax: Number.NaN }],
+    ['日の入りが時刻でない', { sunset: '2026-12-02T16:29' }],
+    ['日の入りが 24 時', { sunset: '24:00' }],
     ['取得日時が不正', { fetchedAt: new Date('x') }],
   ])('%s は InvalidForecastError', (_, o) => {
     expect(() => forecast(o)).toThrow(InvalidForecastError);
+  });
+
+  it('UV 指数・日の入りは null でもよい（Q-A44）', () => {
+    const f = forecast({ uvIndexMax: null, sunset: null });
+    expect(f.uvIndexMax).toBeNull();
+    expect(f.sunset).toBeNull();
+    expect(forecast({ uvIndexMax: 0, sunset: '04:05' }).sunset).toBe('04:05');
   });
 
   it('降水確率は null でもよい', () => {

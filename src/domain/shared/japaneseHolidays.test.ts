@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from './LocalDate';
-import { isJapaneseHoliday } from './japaneseHolidays';
+import { HolidayTable, isJapaneseHoliday } from './japaneseHolidays';
 
 /** その年の祝日をすべて列挙する */
 function holidaysOf(year: number): string[] {
@@ -36,5 +36,36 @@ describe('isJapaneseHoliday', () => {
   it('普通の平日・土日は祝日ではない', () => {
     expect(isJapaneseHoliday(LocalDate.of(2026, 12, 4))).toBe(false);
     expect(isJapaneseHoliday(LocalDate.of(2026, 12, 5))).toBe(false);
+  });
+});
+
+describe('isJapaneseHoliday と HolidayTable（Q-A44）', () => {
+  // 2021 年は五輪で海の日・スポーツの日・山の日が移動した（計算では扱えない特例の年）
+  const table = HolidayTable.of([
+    LocalDate.of(2021, 1, 1),
+    LocalDate.of(2021, 7, 22),
+    LocalDate.of(2021, 7, 23),
+    LocalDate.of(2021, 8, 8),
+    LocalDate.of(2021, 8, 9),
+  ]);
+
+  it('一覧が含む年は一覧で判定する（計算より優先）', () => {
+    expect(isJapaneseHoliday(LocalDate.of(2021, 7, 22), table)).toBe(true);
+    expect(isJapaneseHoliday(LocalDate.of(2021, 7, 22))).toBe(false);
+    // 計算では海の日（7月第3月曜）だが、その年は移動していた
+    expect(isJapaneseHoliday(LocalDate.of(2021, 7, 19))).toBe(true);
+    expect(isJapaneseHoliday(LocalDate.of(2021, 7, 19), table)).toBe(false);
+  });
+
+  it('一覧が含まない年は計算で判定する', () => {
+    expect(table.covers(2026)).toBe(false);
+    expect(isJapaneseHoliday(LocalDate.of(2026, 5, 6), table)).toBe(true);
+    expect(isJapaneseHoliday(LocalDate.of(2026, 5, 7), table)).toBe(false);
+  });
+
+  it('空の一覧はどの年も含まない', () => {
+    const empty = HolidayTable.of([]);
+    expect(empty.covers(2026)).toBe(false);
+    expect(isJapaneseHoliday(LocalDate.of(2026, 1, 1), empty)).toBe(true);
   });
 });

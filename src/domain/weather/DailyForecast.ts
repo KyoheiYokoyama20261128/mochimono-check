@@ -21,6 +21,10 @@ export interface DailyForecastParams {
   /** JMA モデルでは取れないことがあるので null を許す（Q-A5） */
   precipitationProbabilityMax: number | null;
   windSpeedMax: number;
+  /** UV 指数（1日の最大）。取れなければ null（Q-A44） */
+  uvIndexMax: number | null;
+  /** 日の入りの時刻 HH:MM（端末ローカル）。取れなければ null（Q-A44） */
+  sunset: string | null;
   morning: PeriodWeather | null;
   evening: PeriodWeather | null;
   fetchedAt: Date;
@@ -43,6 +47,14 @@ function probability(v: number): number {
   return v;
 }
 
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function sunsetTime(v: string | null): string | null {
+  if (v === null) return null;
+  if (typeof v !== 'string' || !HH_MM.test(v)) throw new InvalidForecastError('sunset が不正です');
+  return v;
+}
+
 function period(name: string, p: PeriodWeather | null): PeriodWeather | null {
   if (p === null) return null;
   return Object.freeze({
@@ -61,6 +73,8 @@ export class DailyForecast {
   readonly precipitationSum: number;
   readonly precipitationProbabilityMax: number | null;
   readonly windSpeedMax: number;
+  readonly uvIndexMax: number | null;
+  readonly sunset: string | null;
   readonly morning: PeriodWeather | null;
   readonly evening: PeriodWeather | null;
   private readonly fetchedAtMs: number;
@@ -74,6 +88,8 @@ export class DailyForecast {
     this.precipitationProbabilityMax =
       p.precipitationProbabilityMax === null ? null : probability(p.precipitationProbabilityMax);
     this.windSpeedMax = nonNegative('windSpeedMax', p.windSpeedMax);
+    this.uvIndexMax = p.uvIndexMax === null ? null : nonNegative('uvIndexMax', p.uvIndexMax);
+    this.sunset = sunsetTime(p.sunset);
     this.morning = period('morning', p.morning);
     this.evening = period('evening', p.evening);
     this.fetchedAtMs = p.fetchedAt.getTime();
