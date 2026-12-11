@@ -38,6 +38,7 @@
 - 更新: 2026-12-06 共有モードの表示のずれ・ちらつきを点検して直す。登録情報（S8）でアドバイスの節が遅れて出て「登録した資料」がずれるのを、読み込み中も枠を出して防ぐ（5.5）。S8・S10 を開き直すたびにいったん空になるのを、前に読めた一覧をすぐ出して防ぐ（`LastLoaded`。5.2 の設定と共通）。準備OKのシートで「イラスト：いらすとや」が × や（幅の狭い iPhone で）天気の文字に重なるのを、× の下に移して直す（Q-A34）
 - 更新: 2026-12-07 Q-A43 の回答を反映。**「持ち物に追加」で、AI が情報1件から持ち物の名前（と数量）の候補を出し、選んでまとめて追加できる**ようにした。中継サーバーに `POST /v1/items`（3.4a。1日の上限 `DAILY_LIMIT_ITEMS`。**中継サーバーの再デプロイが必要**）。追加シートで候補を一覧にし、利用者がチェックして「n件を追加」で保存する（直接は保存しない）。使う日は AI に決めさせず、項目の日付のまま。準備すること（爪を切る・名前を書く）や給食の献立は候補に出さない。中継サーバーが無い・失敗・上限・候補なしのときは、今までどおり内容の先頭30文字の下書きで1件ずつ追加する（1.0・1.2・1.3・1.4・1.5・3.1・3.2・3.4a・3.6・5.2・5.5・6章・8章、`docs/design.md` 5.10）
 - 更新: 2026-12-11 Q-A44 の要望を反映。**UV 指数（最大）と日の入りの時刻を Open-Meteo から取り、Gemini のアドバイスに渡す**（`DailyForecast.uvIndexMax` / `sunset`、`weather.uvIndexMax` / `weather.sunset`。JMA モデルに UV が無いことがあるので、モデル指定なしの別リクエストで取り、失敗しても天気は止めない。画面・ルール判定・保存するアドバイスの `basis` には入れない。**中継サーバーの再デプロイが必要**）。**祝日の判定に holidays-jp（祝日の一覧 JSON）を使う**: 一覧が取れた年は一覧を正とし、取れない・一覧に無い年は今までどおり計算で判定する（`HolidayTable`・`HolidayCalendar`・`HolidaysJpCalendar`。端末に1日キャッシュ `mochimono-check:holidays-jp:v1`）（1.1・1.2・1.3・3.3・3.5・6章・8章）
+- 更新: 2026-12-12 Q-A44 のあと「天気を取得できませんでした」が出やすくなったと報告があった（楽天モバイル 4G）。天気本体と UV・日の入りのリクエストが8秒の制限時間を共有して同時に走り、弱い回線で天気本体が時間切れになりやすくなっていたと考えられる（断定はできていない）。**天気本体は専用の制限時間 12秒**にし、**UV・日の入りは天気本体が届いてから最大 1.5秒だけ待ち、間に合わなければ中止して `null`**（天気本体の邪魔をしない）。**失敗の種類（`timeout` / `network` / `http`（ステータス）/ `format`）を開発者向けに `console.warn` で残す**（応答の中身は出さない）（1.3・3.5）
 - 用語: 本書の「明日のアドバイス」「明日の情報」の「明日」は、**アドバイスの対象日**（`adviceTargetDate(now)`：12時前は今日、12時以降は明日）を指す。画面の文言は対象日に合わせて「今日の〜」「明日の〜」と出し分ける
 - 対象: 既存の持ち物チェックアプリ（`docs/design.md`）に追加する3つの機能
   1. 情報の登録（園のおたより・年間行事予定・献立表など、種類を問わない資料）
@@ -500,7 +501,7 @@ export class ItemSuggestionService {
 
 | クラス | 責務 |
 |---|---|
-| `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 8秒 |
+| `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 12秒（天気本体だけの制限時間）。UV・日の入りは同時に送り、天気本体が届いてから最大 1.5秒だけ待つ（間に合わなければ中止して `null`）。失敗したときは種類（`timeout` / `network` / `http`（ステータス）/ `format`）を `console.warn` に出す（応答の中身は出さない） |
 | `HolidaysJpCalendar` | `HolidayCalendar` の実装（Q-A44）。`https://holidays-jp.github.io/api/v1/date.json`（前年〜翌年の祝日。キー不要・CORS 可）を `fetch` して `HolidayTable` に。端末の localStorage `mochimono-check:holidays-jp:v1`（`{ schemaVersion: 1, fetchedAt, dates }`。ただのキャッシュなので形が違えば捨てて取り直す。migrations は持たない）に保存し、24時間以内なら取りに行かない。取れない・不正なら古いキャッシュ、それも無ければ `null`（計算で判定）。タイムアウト 5秒。例外は投げない |
 | `PdfJsReader` | `pdfjs-dist` でページ数・文字（`getTextContent()` を行ごとに並べ直す）・ページ画像（`page.render()` → JPEG）を返す |
 | `CanvasImagePreparer` | 写真を縮小して JPEG にする（向きの補正を含む） |
@@ -1023,7 +1024,7 @@ GET https://api.open-meteo.com/v1/forecast
   &daily=uv_index_max,sunset
   &start_date=2026-12-02&end_date=2026-12-02
 ```
-  こちらが失敗・欠けても天気は失敗にしない（`uvIndexMax` / `sunset` が `null`）。`sunset` は `2026-12-02T16:29` の時刻部分 `16:29` を使う。
+  こちらが失敗・欠けても天気は失敗にしない（`uvIndexMax` / `sunset` が `null`）。制限時間は天気本体と共有しない: 天気本体は専用の 12秒、こちらは天気本体が届いてから最大 1.5秒だけ待って、間に合わなければ中止する（弱い回線で天気本体の邪魔をしないため）。`sunset` は `2026-12-02T16:29` の時刻部分 `16:29` を使う。
 - 無料・非商用での利用。出典「天気データ：Open-Meteo（気象庁のデータをもとに作成）」を表示し、「Open-Meteo」を `https://open-meteo.com/` へリンクする（CC BY 4.0。Q-A6 回答により気象庁のデータが元である旨も併記）。
 
 ### 3.6 セキュリティ対策

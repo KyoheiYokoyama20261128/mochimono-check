@@ -1,8 +1,9 @@
 import { WeatherUnavailableError, type GeoPoint, type WeatherGateway } from '../../application/advice/WeatherGateway';
+import { DomainError } from '../../domain/checklist/errors';
 import type { Clock } from '../../domain/shared/Clock';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { DailyForecast } from '../../domain/weather/DailyForecast';
-import { mapOpenMeteoResponse, mapOpenMeteoSun, type HourRange, type SunInfo } from './OpenMeteoMapper';
+import { mapOpenMeteoResponse, mapOpenMeteoSun, OpenMeteoFormatError, type HourRange, type SunInfo } from './OpenMeteoMapper';
 
 export const OPEN_METEO_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 
@@ -13,8 +14,31 @@ export interface OpenMeteoOptions {
   evening: HourRange;
   /** 既定は globalThis.fetch（テストでは偽物を渡す） */
   fetch?: typeof fetch;
-  /** 既定 8000ms */
+  /** 天気本体の制限時間。既定 12000ms */
   timeoutMs?: number;
+  /** 天気本体が届いてから UV・日の入りを待つ時間。既定 1500ms（Q-A44） */
+  sunGraceMs?: number;
+  /** 失敗の種類を残す先（開発者向け）。既定は console */
+  logger?: Pick<Console, 'warn'>;
+}
+
+/** 天気が取れなかった理由の種類（開発者向けの記録用。応答の中身は含めない） */
+export type WeatherFailureKind = 'timeout' | 'network' | 'http' | 'format';
+
+/** 天気本体の HTTP エラー */
+class OpenMeteoHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+    this.name = 'OpenMeteoHttpError';
+  }
+}
+
+/** 失敗の種類を決める。aborted は天気本体の制限時間で中止したか */
+export function weatherFailureKind(e: unknown, aborted: boolean): { kind: WeatherFailureKind; status?: number } {
+  if (aborted) return { kind: 'timeout' };
+  if (e instanceof OpenMeteoHttpError) return { kind: 'http', status: e.status };
+  if (e instanceof OpenMeteoFormatError || e instanceof SyntaxError || e instanceof DomainError) return { kind: 'format' };
+  return { kind: 'network' };
 }
 
 /** 緯度経度は小数2桁に丸めて送る（細かい位置を外に出さない） */
@@ -54,27 +78,34 @@ export function openMeteoSunUrl(location: GeoPoint, date: LocalDate, timezone: s
 }
 
 /**
- * Open-Meteo（JMA モデル。API キー不要）から天気を取る。失敗はすべて WeatherUnavailableError。
- * UV 指数・日の入りは並行して別に取り、こちらの失敗では天気を失敗にしない（null）
+ * Open-Meteo（JMA モデル。API キー不要）から天気を取る。失敗はすべて WeatherUnavailableError（種類は logger に残す）。
+ * UV 指数・日の入りは並行して別に取り、こちらの失敗では天気を失敗にしない（null）。
+ * 制限時間は天気本体だけのもの。UV・日の入りは天気本体が届いてから sunGraceMs だけ待ち、間に合わなければ中止する
  */
 export class OpenMeteoWeatherGateway implements WeatherGateway {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly sunGraceMs: number;
+  private readonly logger: Pick<Console, 'warn'>;
 
   constructor(private readonly options: OpenMeteoOptions) {
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.timeoutMs = options.timeoutMs ?? 8000;
+    this.timeoutMs = options.timeoutMs ?? 12_000;
+    this.sunGraceMs = options.sunGraceMs ?? 1_500;
+    this.logger = options.logger ?? console;
   }
 
   async fetchDaily(location: GeoPoint, date: LocalDate): Promise<DailyForecast> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const main = new AbortController();
+    const sunController = new AbortController();
+    const timer = setTimeout(() => main.abort(), this.timeoutMs);
+    const sunPromise = this.fetchSun(location, date, sunController.signal);
     try {
-      const sunPromise = this.fetchSun(location, date, controller.signal);
-      const res = await this.fetchFn(openMeteoUrl(location, date, this.options.timezone), { signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await this.fetchFn(openMeteoUrl(location, date, this.options.timezone), { signal: main.signal });
+      if (!res.ok) throw new OpenMeteoHttpError(res.status);
       const json: unknown = await res.json();
-      const sun = await sunPromise;
+      clearTimeout(timer);
+      const sun = await this.waitSun(sunPromise, sunController);
       return mapOpenMeteoResponse(json, {
         date,
         morning: this.options.morning,
@@ -83,7 +114,27 @@ export class OpenMeteoWeatherGateway implements WeatherGateway {
         sun,
       });
     } catch (e) {
+      const { kind, status } = weatherFailureKind(e, main.signal.aborted);
+      this.logger.warn(`[mochimono-check] 天気を取得できませんでした: ${kind}${status === undefined ? '' : ` ${status}`}`);
       throw new WeatherUnavailableError({ cause: e });
+    } finally {
+      clearTimeout(timer);
+      // 天気本体が失敗したとき・待ちきれなかったときは UV・日の入りも止める
+      sunController.abort();
+    }
+  }
+
+  /** UV・日の入りを sunGraceMs だけ待つ。間に合わなければ中止して null */
+  private async waitSun(sunPromise: Promise<SunInfo | null>, controller: AbortController): Promise<SunInfo | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const grace = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(null);
+      }, this.sunGraceMs);
+    });
+    try {
+      return await Promise.race([sunPromise, grace]);
     } finally {
       clearTimeout(timer);
     }
