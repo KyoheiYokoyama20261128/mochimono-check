@@ -18,7 +18,13 @@ const body = {
   },
 };
 
-function gateway(fetchFn: typeof fetch, timeoutMs?: number) {
+const silent = { warn: () => {} };
+
+function gateway(
+  fetchFn: typeof fetch,
+  timeoutMs?: number,
+  extra: { sunGraceMs?: number; logger?: Pick<Console, 'warn'> } = {},
+) {
   return new OpenMeteoWeatherGateway({
     clock: new FixedClock(new Date('2026-12-01T12:00:00Z')),
     timezone: 'Asia/Tokyo',
@@ -26,8 +32,23 @@ function gateway(fetchFn: typeof fetch, timeoutMs?: number) {
     evening: { from: 16, to: 18 },
     fetch: fetchFn,
     timeoutMs,
+    logger: silent,
+    ...extra,
   });
 }
+
+/** signal で中止されるまで返らない fetch。中止されたら reject。中止されたかを記録する */
+function hanging(record?: { aborted: boolean }) {
+  return (_: unknown, init?: RequestInit) =>
+    new Promise<Response>((_, reject) =>
+      init?.signal?.addEventListener('abort', () => {
+        if (record) record.aborted = true;
+        reject(new DOMException('aborted', 'AbortError'));
+      }),
+    );
+}
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('openMeteoUrl', () => {
   it('緯度経度を小数2桁に丸め、JMA モデル・対象日だけを指定する', () => {
@@ -108,6 +129,69 @@ describe('OpenMeteoWeatherGateway（fetch は偽物。実際には接続しな�
     await expect(gateway(impl as unknown as typeof fetch).fetchDaily(location, date)).rejects.toBeInstanceOf(
       WeatherUnavailableError,
     );
+  });
+
+  it('天気本体は専用の制限時間を持つ: UV・日の入りが返らなくても、天気が届けば少し待って null で返す', async () => {
+    const sun = { aborted: false };
+    const fetchFn = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('uv_index_max') ? hanging(sun)(input, init) : Promise.resolve(new Response(JSON.stringify(body), { status: 200 })),
+    );
+    const started = Date.now();
+    const f = await gateway(fetchFn as unknown as typeof fetch, 5_000, { sunGraceMs: 20 }).fetchDaily(location, date);
+    expect(f.tempMax).toBe(12);
+    expect(f.uvIndexMax).toBeNull();
+    expect(sun.aborted).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('UV・日の入りが待つ時間内に届けば使う（天気本体より遅くても）', async () => {
+    const fetchFn = routed(
+      async () => new Response(JSON.stringify(body), { status: 200 }),
+      async () => {
+        await delay(10);
+        return new Response(JSON.stringify(sunBody), { status: 200 });
+      },
+    );
+    const f = await gateway(fetchFn as unknown as typeof fetch, 5_000, { sunGraceMs: 500 }).fetchDaily(location, date);
+    expect(f.sunset).toBe('16:29');
+  });
+
+  it('天気本体が遅くても、UV・日の入りの待ち時間では打ち切らない（制限時間までは待つ）', async () => {
+    const fetchFn = routed(
+      async () => {
+        await delay(60);
+        return new Response(JSON.stringify(body), { status: 200 });
+      },
+      async () => new Response(JSON.stringify(sunBody), { status: 200 }),
+    );
+    const f = await gateway(fetchFn as unknown as typeof fetch, 5_000, { sunGraceMs: 10 }).fetchDaily(location, date);
+    expect([f.tempMax, f.uvIndexMax]).toEqual([12, 2.4]);
+  });
+
+  it('天気本体が失敗したら UV・日の入りも中止する', async () => {
+    const sun = { aborted: false };
+    const fetchFn = (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('uv_index_max') ? hanging(sun)(input, init) : Promise.resolve(new Response('{}', { status: 500 }));
+    await expect(gateway(fetchFn as unknown as typeof fetch).fetchDaily(location, date)).rejects.toBeInstanceOf(WeatherUnavailableError);
+    expect(sun.aborted).toBe(true);
+  });
+
+  it.each<[string, (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>, string]>([
+    ['時間切れ', hanging(), 'timeout'],
+    ['HTTP エラー', async () => new Response('{}', { status: 503 }), 'http 503'],
+    ['通信エラー', async () => Promise.reject(new TypeError('Load failed')), 'network'],
+    ['JSON でない', async () => new Response('<html>', { status: 200 }), 'format'],
+    ['形が違う', async () => new Response('{"daily":{}}', { status: 200 }), 'format'],
+    ['値が不正', async () => new Response(JSON.stringify({ daily: { ...body.daily, precipitation_sum: [-1] } }), { status: 200 }), 'format'],
+  ])('%s: 失敗の種類を開発者向けに残す（中身は出さない）', async (_, impl, kind) => {
+    const logger = { warn: vi.fn() };
+    const fetchFn = (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('uv_index_max') ? Promise.resolve(new Response('{}', { status: 200 })) : impl(input, init);
+    await expect(gateway(fetchFn as unknown as typeof fetch, 10, { logger }).fetchDaily(location, date)).rejects.toBeInstanceOf(
+      WeatherUnavailableError,
+    );
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(`[mochimono-check] 天気を取得できませんでした: ${kind}`);
   });
 
   it('タイムアウトで中止する', async () => {
