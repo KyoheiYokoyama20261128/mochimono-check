@@ -21,6 +21,10 @@ export interface AdviceBasisWeather {
   readonly precipitationSum: number;
   readonly precipitationProbabilityMax: number | null;
   readonly windSpeedMax: number;
+  /** UV 指数（1日の最大）。取れなかった・Q-A45 より前に作ったアドバイスは null */
+  readonly uvIndexMax: number | null;
+  /** 日の入りの時刻 HH:MM。取れなかった・Q-A45 より前に作ったアドバイスは null */
+  readonly sunset: string | null;
   readonly morning: { temp: number; precipitation: number; weatherCode: number } | null;
   readonly evening: { temp: number; precipitation: number; weatherCode: number } | null;
   readonly fetchedAt: string;
@@ -105,6 +109,8 @@ export function basisOf(context: AdviceContext, relatedEntryIndexes: readonly nu
       precipitationSum: f.precipitationSum,
       precipitationProbabilityMax: f.precipitationProbabilityMax,
       windSpeedMax: f.windSpeedMax,
+      uvIndexMax: f.uvIndexMax,
+      sunset: f.sunset,
       morning: f.morning ? { ...f.morning } : null,
       evening: f.evening ? { ...f.evening } : null,
       fetchedAt: f.fetchedAt.toISOString(),

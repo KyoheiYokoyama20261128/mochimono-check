@@ -64,6 +64,7 @@ describe('basisOf', () => {
     const b = basisOf(ctx, [1]);
     expect(b.listName).toBe('保育園');
     expect(b.weather.fetchedAt).toBe('2026-12-01T12:00:00.000Z');
+    expect([b.weather.uvIndexMax, b.weather.sunset]).toEqual([2.5, '16:29']);
     expect(b.entries.map((e) => e.related)).toEqual([false, true]);
     expect(b.notices).toEqual([{ heading: 'お知らせ', content: 'n', sourceTitle: '12月の園だより' }]);
   });
