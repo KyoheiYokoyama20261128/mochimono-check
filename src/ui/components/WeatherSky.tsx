@@ -141,11 +141,23 @@ function DecoImage({ name, className, style }: { name: string; className: string
 }
 
 /**
+ * 花火を開く場所（左からの % と、上からの %。電車がある空でも無い空でも同じ割合。Q-A51）。
+ * 左上の天気の文字・右上の出典・吹き流しを避け、続けて開くものどうしは離す
+ */
+const BURST_SPOTS = [
+  { x: 2, y: 22 },
+  { x: 54, y: 0 },
+  { x: 22, y: 24 },
+  { x: 62, y: 26 },
+  { x: 50, y: 34 },
+];
+
+/**
  * 季節の飾り（5.3b・Q-A48）。いらすとやの絵を CSS で動かす。動きは --d（長さ）・--delay（ずらし）で渡し、
  * 視差効果を減らす設定で止めるときは、--x・--y の位置に止めて描く
  */
 function SeasonLayer({ season }: { season: SeasonalDecoration }) {
-  const { ground, flyer, swaying, falling } = SEASONAL_IMAGES[season];
+  const { ground, swaying, hanging, falling, bursting } = SEASONAL_IMAGES[season];
   return (
     <>
       {falling !== undefined &&
@@ -160,10 +172,26 @@ function SeasonLayer({ season }: { season: SeasonalDecoration }) {
               '--delay': `${-spread(i) * falling.seconds}s`,
               '--y': `${Math.round(spread(i + 5) * 70)}px`,
               '--turn': `${Math.round(spread(i + 1) * 360)}deg`,
+              ...(falling.size === undefined ? {} : { height: `${falling.size}px` }),
             }}
           />
         ))}
       {swaying !== undefined && <DecoImage name={swaying} className="sky__kite" style={{ '--d': '3.2s' }} />}
+      {hanging !== undefined && <DecoImage name={hanging} className="sky__hanging" style={{ '--d': '2.6s' }} />}
+      {bursting !== undefined &&
+        bursting.images.map((name, i) => (
+          <DecoImage
+            key={`b${i}`}
+            name={name}
+            className="sky__burst"
+            style={{
+              left: `${BURST_SPOTS[i % BURST_SPOTS.length]!.x}%`,
+              '--y': `${BURST_SPOTS[i % BURST_SPOTS.length]!.y}%`,
+              '--d': `${bursting.seconds * bursting.images.length * 0.5}s`,
+              '--delay': `${-i * bursting.seconds * 0.5}s`,
+            }}
+          />
+        ))}
       {season === 'tanabata' &&
         Array.from({ length: 7 }, (_, i) => (
           <span
@@ -174,9 +202,6 @@ function SeasonLayer({ season }: { season: SeasonalDecoration }) {
             ✦
           </span>
         ))}
-      {flyer !== undefined && (
-        <DecoImage name={flyer.image} className="sky__flyer" style={{ '--d': `${flyer.seconds}s`, '--delay': '-3s', '--at': '0.55' }} />
-      )}
       {ground !== undefined && <DecoImage name={ground} className="sky__ground-deco" />}
     </>
   );

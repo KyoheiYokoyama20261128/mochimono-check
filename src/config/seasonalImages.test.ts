@@ -16,7 +16,7 @@ describe('SEASONAL_IMAGES', () => {
     for (const { decoration } of SEASONAL_PERIODS) {
       const images = SEASONAL_IMAGES[decoration];
       if (decoration === 'koinobori') continue;
-      expect(images.ground ?? images.flyer ?? images.falling ?? images.swaying, decoration).toBeDefined();
+      expect(images.ground ?? images.falling ?? images.swaying ?? images.hanging ?? images.bursting, decoration).toBeDefined();
     }
   });
 });
