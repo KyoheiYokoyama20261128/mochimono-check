@@ -496,7 +496,8 @@ export class NewerDataVersionError extends Error {}
 | 操作 | 音 |
 |---|---|
 | 持ち物をタップしてチェックが付いた | 「ポン」（柔らかい短い音） |
-| そのチェックでリストが準備OKになった（`isReady(対象日)` が false → true。5.9） | 「ピロリン」（音声ファイル `junbi-ok.mp3`。ポンの**代わりに**鳴らす） |
+| そのチェックでリストが準備OKになった（`isReadyThisRound(対象日, 区切り)` が false → true。5.9・5.16） | 「ピロリン」（音声ファイル `junbi-ok.mp3`。ポンの**代わりに**鳴らす） |
+| 長押しの［今回はスキップ］でリストが準備OKになった（5.13） | 「ピロリン」（準備OKにならないスキップでは鳴らさない） |
 | チェックを外した | 鳴らさない |
 | 電車パレードの車両をタップした | 汽笛（在来線・新幹線・バスの3種類。合成音。design-advice.md 5.3・Q-A47） |
 | リセット | 鳴らさない |
@@ -505,9 +506,9 @@ export class NewerDataVersionError extends Error {}
 | 設定で「効果音」が OFF | 鳴らさない |
 
 - **表示がチェック済みに変わったときに鳴らす**（2026-12-04 変更。当初は保存の成功後）。共有モードはタップ直後に表示を変える（楽観的更新、8.2 Q16・9.13）ので、保存の応答を待たずに鳴る。`ChecklistService.toggleItem(id, itemId, onApplied)` の `onApplied(next)` が保存の前に呼ばれ、そこで音を選んで鳴らす（準備OKのシートを開くのも同じ時点）。ローカルモードは保存がすぐ終わるので体感は変わらない。
-- どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId, day): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReady`）だけを使う。
+- どちらの音を鳴らすかは純粋な関数 `checkFeedback(before, after, itemId, day, roundStart): 'check' | 'ready' | null`（`src/ui/format/checkFeedback.ts`）で決める。ドメインの問い合わせ（`isItemChecked` / `isReadyThisRound`）だけを使う。
   - `after.isItemChecked(itemId)` が false（外した）→ `null`
-  - `after.isReady(day)` かつ `!before.isReady(day)` → `'ready'`（`day` はチェック画面の対象日。5.9）
+  - `after` が準備OKで `before` が準備OKでない（`becameReady`。`isReadyThisRound(day, roundStart)` で比べる。前回の準備のまま（5.16）の準備OKは準備OKでないとみなす）→ `'ready'`（`day` はチェック画面の対象日、`roundStart` はその区切り。5.9・5.16）
   - それ以外 → `'check'`
   - `before` は**タップしたときに画面に出ていたリスト**、`after` は `toggleItem` が返した保存後のリスト。共有モードではサービスが保存の前に読み直すので、画面が古い（相手の変更がまだ届いていない）こともあるが、「付いたか外れたか」は保存後の `after` で判定するので、利用者が見ていた状態から「付けた／準備OKになった」ときに鳴る。数量付きの持ち物も1タップで全部チェックなので特別扱いしない。
   - 置き場所の理由: 鳴らすかどうかは「画面にどう反応を返すか」の判断で、業務ルール（チェック・準備OKの定義）はドメインのメソッドに任せている。アプリケーション層は「取得→操作→保存」の段取りだけにする方針（CLAUDE.md）なので、表示専用の判断をまとめている `ui/format` に置く（`formatCheckCaption` や `resendCooldown` と同じ扱い）。
@@ -984,6 +985,7 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 - 指で長押ししたあと離したときのクリックは取り消す（開いたばかりのシートの背景に当たって閉じないように）。キーボードではコンテキストメニューキー・Shift+F10 で開く。
 - 長押しで操作できることに気づけるよう、持ち物の一覧の下に「持ち物を長押しすると「今回はスキップ」できます」と小さく出す。この端末で一度スキップしたら出さない（端末ごと。`mochimono-check:skip-hint-done`）。
 - 子どもモード（5.14）では長押ししてもシートを出さない。
+- スキップで準備OKになったとき（最後に残った持ち物をスキップした）も、チェックで準備OKになったときと同じく「ピロリン」を鳴らし（4.6）、スタンプを押し（5.15）、アドバイスのシートを開く（design-advice.md 5.2）。スキップのシートを閉じてから開く（`<dialog>` を重ねない）。準備OKにならないスキップでは何もしない（2026-12-12 修正。当初はスタンプだけでシートが開かなかった）。
 
 #### ドメイン
 - `Item.skippedAt` / `Item.skippedBy`（スキップした時刻と人。第1段階・ローカルモードの「人」は `null`）。チェックと同じく、`skippedAt > lastResetAt` のときだけスキップ中（6章）。
@@ -1069,11 +1071,13 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
   - 子どもモード（5.14）: リセットのボタンは出さず「リセットは［おとな］に戻ってからできます」と出す（子どもが準備OKと思って持ち物をタップし、チェックを外してしまわないように）。
 - 準備OKでない（途中までの）前回のチェックは今までどおり（最終チェックの注意色だけ。4.3）。持ち物をタップしたら新しい回とみなす（いちばん新しい操作が今になるため）。前回のチェックの1つを外してまたチェックすると、そのタップで準備OKになり、今までどおり効果音・スタンプ・シートが出る（残りは前回のチェックのまま。リセットするかは利用者が決める）。
 - チェックは外さない（自動でリセットしない。Q1）。表示と案内だけを変え、数える系のメソッド（`isReady` など）の意味は変えない。
+- 画面に出す準備OK（バナー・一覧の印・効果音・スタンプ・シートを開く判定）は `isReadyThisRound(day, roundStart)`（準備OKで、前回の準備のままでない）で決める。前回の準備のままの準備OKから、スキップなどの自分のタップで今回の準備OKになったときも、準備OKになった瞬間として扱う。
 - 画面を開いたまま12時（切り替え時刻）になったら、`useNow` で表示が切り替わる（開いていたアドバイスのシートは閉じる）。
 
 #### ドメイン
 - `Checklist.lastActionAt()`: いま有効なチェック・スキップの時刻の最大値。無ければ `null`。
 - `Checklist.isFromEarlierRound(roundStart)`: `lastActionAt()` が `roundStart` より前なら true（無ければ false）。
+- `Checklist.isReadyThisRound(day, roundStart)`: `isReady(day)` で、`isFromEarlierRound(roundStart)` でない。
 - `targetDateStartTime(date, switchHour)`（`src/domain/advice/targetDate.ts`）: `targetDateStartsAt` を端末ローカルの日時（`Date`）にしたもの。UI は `checklistRoundStart(day)`（`src/ui/format/weekdays.ts`）で切り替え時刻を渡す。
 
 #### テスト

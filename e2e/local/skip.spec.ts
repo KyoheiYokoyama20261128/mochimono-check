@@ -58,6 +58,22 @@ test('長押し → 今回はスキップで「今回なし」になり、残り
   await expect(page.getByText('準備OK')).toHaveCount(0);
 });
 
+test('最後に残った持ち物をスキップして準備OKになると、チェックのときと同じくアドバイスのシートが開きスタンプがたまる', async ({ page }) => {
+  await createList(page, ['絵本', 'タオル']);
+  await page.getByRole('checkbox', { name: /^絵本/ }).click();
+  await expect(page.getByText('準備OK')).toHaveCount(0);
+
+  await longPress(page, page.getByRole('checkbox', { name: /^タオル/ }));
+  await page.getByRole('dialog', { name: 'タオル' }).getByRole('button', { name: '今回はスキップ' }).click();
+  await expect(page.getByRole('dialog', { name: 'タオル' })).toHaveCount(0);
+  await expect(page.getByText('準備OK')).toBeVisible();
+  // スキップのシートを閉じてから、アドバイスのシートが開く（ひとつだけ）
+  const advice = page.getByRole('dialog');
+  await expect(advice).toHaveCount(1);
+  await expect(advice.getByText(/明日 12\/11\(金\) のアドバイス/)).toBeVisible();
+  await expect(advice.getByRole('button', { name: /スタンプ 1こ/ })).toBeVisible();
+});
+
 test('スキップ中の持ち物をタップするとチェック済みになり、長押しで「スキップをやめる」もできる', async ({ page }) => {
   await createList(page, ['連絡帳', 'シーツ']);
   const sheets = page.getByRole('checkbox', { name: /^シーツ/ });

@@ -208,9 +208,9 @@ function ChecklistCard({
   const checkedCount = checklist.checkedCount(target.date);
   const lastChecked = checklist.lastChecked();
   // 前回（前の対象日）の準備のまま準備OKなら「準備OK」ではなく「前回のまま」（design.md 5.16・Q27）
-  const earlierRound = checklist.isFromEarlierRound(checklistRoundStart(target.date));
-  const ready = checklist.isReady(target.date) && !earlierRound;
-  const readyFromEarlierRound = checklist.isReady(target.date) && earlierRound;
+  const roundStart = checklistRoundStart(target.date);
+  const ready = checklist.isReadyThisRound(target.date, roundStart);
+  const readyFromEarlierRound = checklist.isReady(target.date) && checklist.isFromEarlierRound(roundStart);
   // 残りが少ないときは名前を出す（開かずに分かるように。design.md 4.1 S1）
   const remaining = formatRemainingItems(
     checklist.uncheckedItems(target.date).map((i) => i.name),

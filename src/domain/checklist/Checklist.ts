@@ -547,6 +547,14 @@ export class Checklist {
     return last !== null && last.getTime() < toTime(roundStart, 'roundStart');
   }
 
+  /**
+   * 画面に出す準備OKか（design.md 5.16）。対象日 day に使う持ち物が全部チェック済み（isReady）で、前回の準備のまま
+   * （isFromEarlierRound(roundStart)）でない。バナー・一覧の印・効果音・スタンプ・シートを開く判定に使う
+   */
+  isReadyThisRound(day: LocalDate, roundStart: Date): boolean {
+    return this.isReady(day) && !this.isFromEarlierRound(roundStart);
+  }
+
   /** 最後のリセット（いつ・誰が）。リセットしていなければ null */
   lastReset(): ActionRecord | null {
     return this.lastResetAtMs === null ? null : { at: new Date(this.lastResetAtMs), by: this.lastResetBy };
