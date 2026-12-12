@@ -30,8 +30,8 @@ export interface PushDeps {
   log: (line: string) => void;
 }
 
-/** 端末に届けられないとき、プッシュサービスが持っておく秒数（相手の準備OKは夜のうちに、テストはすぐ） */
-export const PUSH_TTL_SECONDS = { partnerReady: 6 * 60 * 60, test: 10 * 60 } as const;
+/** 端末に届けられないとき、プッシュサービスが持っておく秒数（相手の準備OKは夜のうちに、準備がまだ・予告は翌朝まで、テストはすぐ） */
+export const PUSH_TTL_SECONDS = { partnerReady: 6 * 60 * 60, scheduled: 12 * 60 * 60, test: 10 * 60 } as const;
 /** 重複を防ぐ印の有効期限（2日） */
 export const SENT_MARK_TTL_SECONDS = 2 * 24 * 60 * 60;
 
@@ -71,7 +71,7 @@ export async function pushContext(env: Env, fetchImpl: FetchLike): Promise<PushC
 }
 
 /** Supabase の失敗を、原因の印（状態番号・種類だけ）の付いた 502 にする */
-async function viaSupabase<T>(run: () => Promise<T>): Promise<T> {
+export async function viaSupabase<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
@@ -106,7 +106,7 @@ async function readBody(request: Request): Promise<unknown> {
 }
 
 /** 何台かに送る。無くなった購読（404・410）はデータベースから消す。戻り値は届けた台数 */
-async function deliver(
+export async function deliver(
   targets: readonly SubscriptionRow[],
   message: PushMessage,
   ttlSeconds: number,

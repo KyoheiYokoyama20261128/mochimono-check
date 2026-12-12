@@ -1,3 +1,6 @@
+import type { LocalDate } from '../../src/domain/shared/LocalDate';
+import { INFO_ENTRY_COLUMNS, INFO_SOURCE_COLUMNS_WITHOUT_ENTRIES } from '../../src/infrastructure/supabase/infoRows';
+import { CHECKLIST_WITH_ITEMS_SELECT } from '../../src/infrastructure/supabase/rows';
 import type { FetchLike } from './gemini';
 import type { PushTarget } from './webPush';
 
@@ -37,6 +40,9 @@ export interface SubscriptionRow extends PushTarget {
 
 export const SUPABASE_TIMEOUT_MS = 8_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** PostgREST の select から空白を除く（supabase-js と同じ） */
+const compact = (select: string) => select.replace(/\s+/gu, '');
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -142,6 +148,31 @@ export class SupabaseAdmin {
   async adviceSettingsRow(householdId: string): Promise<Record<string, unknown> | null> {
     const found = await this.select('household_advice_settings', { select: '*', household_id: `eq.${householdId}`, limit: '1' });
     return found[0] ?? null;
+  }
+
+  /** 通知するリストがある世帯の設定の行（定期実行。読み方は SupabaseAdviceRowMapper） */
+  async notifyingSettingsRows(): Promise<Record<string, unknown>[]> {
+    return this.select('household_advice_settings', { select: '*', notify_checklist_ids: 'neq.{}' });
+  }
+
+  /** 世帯のリスト（持ち物を埋め込んだ行。読み方は SupabaseRowMapper） */
+  async checklistsWithItems(householdId: string, checklistIds: readonly string[]): Promise<Record<string, unknown>[]> {
+    const ids = checklistIds.filter((id) => UUID.test(id));
+    if (ids.length === 0) return [];
+    return this.select('checklists', {
+      select: compact(CHECKLIST_WITH_ITEMS_SELECT),
+      household_id: `eq.${householdId}`,
+      id: `in.(${ids.join(',')})`,
+    });
+  }
+
+  /** 世帯の資料のうち、その日の項目があるもの（項目はその日の分だけ埋め込む。読み方は SupabaseInfoRowMapper） */
+  async infoSourcesOn(householdId: string, date: LocalDate): Promise<Record<string, unknown>[]> {
+    return this.select('info_sources', {
+      select: compact(`${INFO_SOURCE_COLUMNS_WITHOUT_ENTRIES}, info_entries!inner(${INFO_ENTRY_COLUMNS})`),
+      household_id: `eq.${householdId}`,
+      'info_entries.date': `eq.${date.toString()}`,
+    });
   }
 
   /** 世帯のリストの名前（その世帯に無ければ null） */

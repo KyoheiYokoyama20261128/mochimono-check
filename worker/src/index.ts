@@ -25,6 +25,7 @@ import {
   ITEMS_SYSTEM_INSTRUCTION,
 } from './prompts';
 import { RelayError } from './relayError';
+import { runScheduled } from './scheduled';
 
 /** Gemini を呼ぶ端点 */
 type GeminiEndpoint = 'advice' | 'extract' | 'items';
@@ -303,12 +304,36 @@ async function items(request: Request, env: Env, deps: Deps) {
   return parsed;
 }
 
+/** Workers の定期実行の引数のうち使う部分（@cloudflare/workers-types は入れない） */
+interface ScheduledEventLike {
+  /** 実行の予定時刻（UTC のミリ秒） */
+  scheduledTime: number;
+}
+interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+/** 定期実行（通知の「準備がまだ」・予告。design.md 5.17）。ログは件数・状態番号だけ */
+export async function scheduled(event: ScheduledEventLike, env: Env, deps: Deps): Promise<void> {
+  try {
+    const summary = await runScheduled(new Date(event.scheduledTime), env, deps);
+    deps.log(JSON.stringify({ cron: 'push', ...summary }));
+  } catch (e) {
+    deps.log(JSON.stringify({ cron: 'push', internal: e instanceof Error ? e.name : 'unknown' }));
+  }
+}
+
+const productionDeps = (): Deps => ({
+  fetch: (input, init) => fetch(input, init),
+  now: () => new Date(),
+  log: (line) => console.log(line),
+});
+
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
-    return handle(request, env, {
-      fetch: (input, init) => fetch(input, init),
-      now: () => new Date(),
-      log: (line) => console.log(line),
-    });
+    return handle(request, env, productionDeps());
+  },
+  scheduled(event: ScheduledEventLike, env: Env, ctx: ExecutionContextLike): void {
+    ctx.waitUntil(scheduled(event, env, productionDeps()));
   },
 };

@@ -1114,6 +1114,9 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 - **Web Push**（RFC 8030・8291・8292）。鍵は VAPID（P-256）の1組。秘密鍵は中継サーバーのシークレット `VAPID_PRIVATE_KEY`（JWK の JSON）だけに置き、公開鍵は中継サーバーが `POST /v1/push/config` で返す（ビルドの設定を増やさない）。
 - 送るのは中継サーバー（Cloudflare Workers）。通知の中身は端末の鍵で暗号化する（aes128gcm。WebCrypto で作る。外部のライブラリは使わない）。Supabase は中継サーバーから**サービスの鍵**（service role / secret key。シークレット `SUPABASE_SERVICE_ROLE_KEY`）で読む。どちらの鍵もフロント・リポジトリ・ログには書かない。
 - **準備がまだ・予告**: 中継サーバーの定期実行（cron。30分ごと、`0,30 * * * *`）。実行の予定時刻を日本時間にして（Cloudflare は UTC なので、端末ローカルではなく +9時間で計算する）、12:00 なら予告、世帯の「準備がまだ」の時刻と同じなら準備がまだを送る。判定はドメインの `scheduledNotices`（下）で、アプリと同じ規則を使う。祝日は holidays-jp を取り、取れなければ計算（Q-A44）。
+  - 読むのは、まず通知するリストがある世帯の設定（`notify_checklist_ids` が空でない行）だけ。その時刻に送るものがあり得る世帯だけ、通知するリスト（持ち物つき）を読み、「準備がまだ」の時刻なら、その日の項目がある資料（項目はその日の分だけ）と祝日の一覧も読む。端末は送るときだけ読む。
+  - 送り先は世帯の全員の端末。プッシュサービスに持っておいてもらう時間（TTL）は 12時間。世帯ごとに失敗しても、ほかの世帯は続ける。ログは `{"cron":"push","slot":"20:30","households":1,"notices":1,"sent":2,"errors":[]}` のような件数・状態番号だけ。
+  - 中継サーバー（`worker/`）は、ドメイン（`src/domain/`）と、ブラウザ・supabase-js に依存しない行の読み方（`SupabaseRowMapper`・`SupabaseAdviceRowMapper`・`SupabaseInfoRowMapper`・`holidaysJp.ts`）を import して、アプリと同じ判定・読み方を使う。
 - **相手が準備OKにした**: 準備OKにした端末が、保存のあと中継サーバーの `POST /v1/push/ready`（`{ checklistId }`）を呼ぶ。ログインのトークン（Supabase のアクセストークン）を `Authorization: Bearer` で付け、中継サーバーは Supabase の `/auth/v1/user` で本人を確かめ、その人の世帯・表示名・リスト名をデータベースから読む（端末から送られた名前は使わない）。設定でオフ・通知しないリストなら何もしない。失敗してもチェックは止めず、エラーも出さない（スタンプと同じ）。
   - トークンが無い・無効・世帯に入っていない人は 401（`unauthorized`）。その世帯に無いリストは 404。Supabase を読めなければ 502（印 `supabase_<状態番号>`）。
   - 重複の印は、送る相手の端末があるときだけ、送る前に付ける（相手の端末がまだ無ければ印を付けず、あとで相手がオンにしたら届く）。対象日は中継サーバーで日本時間から決める（12時より前は今日、12時からは明日）。
@@ -1126,7 +1129,7 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 
 #### ドメイン（`src/domain/notification/`）
 - `NotificationSettings`（値オブジェクト）: `checklistIds`（通知するリスト。上限 50）・`notReady`・`notReadyAt`（`"HH:00"` か `"HH:30"`）・`upcoming`・`partnerReady`。`defaults()`（リストなし・種類はすべてオン・20:30）・`restore(snapshot)`（値の無い古い設定は既定）・`notifies(checklistId)`・`with(changes)`・`withList(checklistId, on)`。`AdviceSettings.notification` に持ち、`AdviceSettings.withNotificationList(checklistId, on, actor, now)`・`update({ notification })` で変える。
-- `pushNotices.ts`: `notReadyNotice(checklist, { day, dayLabel, roundStart, dayOff })`・`upcomingNotice(checklist, day)`・`partnerReadyNotice(memberName, checklist)`・`testNotice()`。`scheduledNotices({ slot, day, dayLabel, roundStart, settings, checklists, entriesCount, holidays })`（その時刻に送る通知を、リストごとの種類・通知・重複の印の鍵と一緒に返す）。お休みの日は `isDayOff(day, その日の情報の件数（リストで使う語・資料で絞る）, settings.dayOffRuleFor(id), holidays)` で、今回だけの持ち物があれば送る。
+- `pushNotices.ts`: `notReadyNotice(checklist, { day, dayLabel, roundStart })`・`upcomingNotice(checklist, day, dayLabel)`・`partnerReadyNotice(memberName, checklist)`・`testNotice()`（どれも `{ title, body, path, tag }`。送らないときは null）。`scheduledNotices({ slot, day, dayLabel, roundStart, switchHour, settings, checklists, info, holidays })`（その時刻に送る通知を、種類・リスト・対象日と一緒に返す。重複の印の鍵はこの3つで作る）。お休みの日は `isDayOff(day, info.entriesOn(day, settings.audienceFor(id), 資料 → settings.usesSource(資料, id)).length, settings.dayOffRuleFor(id), holidays)`（アプリのアドバイスと同じ数え方）で、今回だけの持ち物があれば送る。
 
 #### アプリケーション
 - `PushService`（`src/application/push/`）: `deviceStatus()`（使えない理由・許可・購読しているか）・`enable()`（タップの中で許可を求め、購読して `save_push_subscription`）・`disable()`・`sync()`（起動時。購読があればサーバーの記録を新しくし、公開鍵が変わっていたら購読し直す）・`sendTest()`・`announceReady(checklist, settings)`（設定でオンのときだけ中継サーバーを呼ぶ）。端末の部品（`PushGateway`。ブラウザの PushManager・Notification）、中継サーバー（`PushRelay`）、購読の保存（`PushSubscriptionRegistry`。Supabase の RPC）はインターフェースで受け取る。

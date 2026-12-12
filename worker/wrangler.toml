@@ -12,6 +12,10 @@ preview_urls = false
 [observability]
 enabled = true
 
+# 通知の定期実行（30分ごと。日本時間の時刻は中継サーバーが +9時間で計算する。docs/design.md 5.17）
+[triggers]
+crons = ["0,30 * * * *"]
+
 [vars]
 # 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
 ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"

@@ -36,7 +36,7 @@ Cloudflare のダッシュボードの Worker（`mochimono-relay`）→「設定
 | `SUPABASE_URL` | 手順2の Project URL（末尾の `/` なし） |
 | `SUPABASE_SERVICE_ROLE_KEY` | 手順2のサービスの鍵 |
 
-`wrangler.toml` の `[vars]` には、通知の上限 `DAILY_LIMIT_PUSH`（「相手が準備OK」と「試しに送る」の合計。既定 100）と、送る元の連絡先 `VAPID_SUBJECT`（アプリの URL）があります。シークレットは再デプロイしても消えません。
+`wrangler.toml` には、30分ごとの定期実行（`[triggers]`。「準備がまだ」と予告を送る）と、`[vars]` に通知の上限 `DAILY_LIMIT_PUSH`（「相手が準備OK」と「試しに送る」の合計。既定 100）と、送る元の連絡先 `VAPID_SUBJECT`（アプリの URL）があります。シークレットは再デプロイしても消えません。
 
 ## 5. デプロイする
 - 中継サーバー: `worker/` の変更が入ったブランチ（main）で自動デプロイ（Workers Builds）されるか、`worker/` で `npx wrangler deploy`。
@@ -59,6 +59,12 @@ Cloudflare のダッシュボードの Worker（`mochimono-relay`）→「設定
   - `{"relayError":"internal","detail":"not_configured"}`: 手順4のシークレットが無い・形が違う
   - `{"relayError":"upstream_error","detail":"supabase_401"}`: `SUPABASE_URL` かサービスの鍵が違う
 - 「相手が準備OKにした」は、同じリスト・同じ日（対象日）には1回だけです。自分のほかの端末には届きません。
+- 「準備がまだ」と「今回だけの持ち物の予告」は、中継サーバーの定期実行（30分ごと。`wrangler.toml` の `[triggers]`）で送ります。ダッシュボードの Worker →「設定」→「トリガー」に `0,30 * * * *` が出ていれば動いています。定期実行のログは次の形です。
+  - `{"cron":"push","slot":"20:30","households":1,"notices":1,"sent":2,"errors":[]}`: 20:30 の回に通知を1つ、端末2台に送った
+  - `"households":0`: その時刻に送るものがある世帯が無かった（時刻が違う・通知するリストが無い）
+  - `"skipped":"not_configured"`: 手順4のシークレットが無い
+  - `"errors":["supabase_401"]`: Supabase を読めなかった（`SUPABASE_URL` かサービスの鍵が違う）
+- 「準備がまだ」は、準備する日（夜の通知なら次の日）がお休みの日（アドバイスの設定の「土日祝日はお休みの日とみなす」がオンのリストで、土日・祝日・年末年始でその日の情報が無い日）には届きません。今回だけの持ち物がある日は届きます。
 
 ## 鍵を替えるとき・止めるとき
 - 通知の鍵が漏れた疑いがあるときは、手順3で新しい鍵を作り `VAPID_PRIVATE_KEY` を登録し直します。各端末はアプリを開いたときに新しい鍵で購読し直します。

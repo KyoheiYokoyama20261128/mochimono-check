@@ -2,30 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { rowString, subscribePostgresChanges } from './realtime';
 import { request as call } from './request';
 import type { RemoteChannelHandlers } from './RemoteChangeNotifier';
+import { INFO_SOURCE_COLUMNS, type InfoEntryPayload, type InfoSourcePayload } from './infoRows';
 
-/** save_info_source の p_source */
-export interface InfoSourcePayload {
-  id: string;
-  title: string;
-  method: string;
-  file_name: string | null;
-  period_from: string;
-  period_to: string;
-  created_at: string;
-  updated_at: string;
-}
-
-/** save_info_source の p_entries の1件（position はサーバーが渡された順に振る） */
-export interface InfoEntryPayload {
-  id: string;
-  date: string | null;
-  month: string | null;
-  heading: string;
-  targets: string[];
-  content: string;
-  created_at: string;
-  updated_at: string;
-}
+export { INFO_SOURCE_COLUMNS } from './infoRows';
+export type { InfoEntryPayload, InfoSourcePayload } from './infoRows';
 
 /** 登録情報の通信部分（失敗は RemoteCallError）。実装は SupabaseInfoRemoteApi、テストでは偽物 */
 export interface InfoRemoteApi {
@@ -41,9 +21,6 @@ export interface InfoRemoteApi {
   subscribeSources(householdId: string, handlers: RemoteChannelHandlers, isKnown: (sourceId: string) => boolean): () => void;
 }
 
-export const INFO_SOURCE_COLUMNS =
-  'id, title, method, file_name, period_from, period_to, created_by, updated_by, created_at, updated_at, ' +
-  'info_entries(id, position, date, month, heading, targets, content, created_at, updated_at)';
 
 /** supabase-js を呼ぶだけの薄い層（既存の SupabaseChecklistRemoteApi と同じく単体テストはしない） */
 export class SupabaseInfoRemoteApi implements InfoRemoteApi {
