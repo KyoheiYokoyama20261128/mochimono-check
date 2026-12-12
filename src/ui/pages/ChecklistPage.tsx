@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
@@ -27,7 +28,7 @@ import { StampSummary } from '../components/StampSummary';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { targetDayText } from '../format/adviceFormat';
-import { checkFeedback } from '../format/checkFeedback';
+import { becameReady, checkFeedback } from '../format/checkFeedback';
 import { errorMessage } from '../format/errorMessage';
 import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
 import { resetConfirmText } from '../format/resetConfirm';
@@ -177,7 +178,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       checklistService
         .toggleItem(id, itemId, (after) => {
           setError(null);
-          const kind = checkFeedback(before, after, itemId, dayRef.current);
+          const kind = checkFeedback(before, after, itemId, dayRef.current, checklistRoundStart(dayRef.current));
           if (kind !== null) sound.player.play(kind);
           if (kind === 'ready') stamp();
           // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
@@ -198,28 +199,38 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     setSkipTarget({ itemId, label: item.name, skipped: current.isItemSkipped(itemId) });
   }, []);
 
-  // スキップ・やめる（design.md 5.13）。失敗したらシートにエラーを出す（リストが消されていたら一覧に戻る）
-  const changeSkip = async (action: () => Promise<unknown>) => {
+  // スキップ・やめる（design.md 5.13）。保存できたらスキップのシートを閉じて保存後のリストを返す。失敗したらシートにエラーを
+  // 出す（リストが消されていたら一覧に戻り undefined）。シートは同期的に閉じる（このあとアドバイスのシートを開くとき <dialog> を重ねない）
+  const changeSkip = async (action: () => Promise<Checklist>): Promise<Checklist | undefined> => {
     setResetUndo(null);
+    let after: Checklist;
     try {
-      await action();
+      after = await action();
     } catch (e) {
-      if (leaveIfGone(e)) return;
+      if (leaveIfGone(e)) return undefined;
       throw e;
     }
-    setSkipTarget(null);
+    flushSync(() => setSkipTarget(null));
     setError(null);
+    return after;
   };
-  const skip = (itemId: string) =>
-    changeSkip(async () => {
-      const before = shownRef.current;
-      const after = await checklistService.skipItem(id, itemId);
-      // スキップで準備OKになったときもスタンプを押す（design.md 5.15）
-      if (!before.isReady(dayRef.current) && after.isReady(dayRef.current)) stamp();
-      device.markSkipHintDone();
-      setSkipHintDone(true);
-    });
-  const unskip = (itemId: string) => changeSkip(() => checklistService.unskipItem(id, itemId));
+  const skip = async (itemId: string) => {
+    // 準備OKになったら「ピロリン」を鳴らすので、iOS ではタップの処理の中で同期的に prime する（design.md 4.6）
+    sound.player.prime();
+    const before = shownRef.current;
+    const after = await changeSkip(() => checklistService.skipItem(id, itemId));
+    if (after === undefined) return;
+    device.markSkipHintDone();
+    setSkipHintDone(true);
+    // スキップで準備OKになったときも、チェックと同じく音・スタンプ・アドバイスのシート（design.md 5.13・5.15、design-advice.md 5.2）
+    if (!becameReady(before, after, dayRef.current, checklistRoundStart(dayRef.current))) return;
+    sound.player.play('ready');
+    stamp();
+    if (adviceEnabledRef.current) setAdviceOpen(true);
+  };
+  const unskip = async (itemId: string) => {
+    await changeSkip(() => checklistService.unskipItem(id, itemId));
+  };
 
   // 終わった今回だけの持ち物（日付が対象日より前）も、確認に出した個数と同じ日で削除する（design.md 5.10）
   const reset = async () => {
@@ -295,10 +306,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount, allSkippedCount);
   // 前回（前の対象日）の準備のまま準備OKなら、「準備OK」とアドバイスの代わりに「前回の準備のままです」を出す（design.md 5.16・Q27。
   // チェックは外さない）。持ち物をタップしたら今回の準備になる
-  const earlierRound = checklist.isFromEarlierRound(checklistRoundStart(day));
+  const roundStart = checklistRoundStart(day);
   const lastActionAt = checklist.lastActionAt();
-  const ready = checklist.isReady(day) && !earlierRound;
-  const readyFromEarlierRound = checklist.isReady(day) && earlierRound && lastActionAt !== null;
+  const ready = checklist.isReadyThisRound(day, roundStart);
+  const readyFromEarlierRound = checklist.isReady(day) && checklist.isFromEarlierRound(roundStart) && lastActionAt !== null;
   // 曜日・日付の付いた持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9・5.10）
   const showDay = checklist.hasScheduledItems();
   const dayText = targetDayText(day, target.dayLabel);

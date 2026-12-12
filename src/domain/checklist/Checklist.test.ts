@@ -1406,6 +1406,16 @@ describe('前回の準備のまま（5.16・Q27）', () => {
     expect(retapped.checkOf('b')?.at).toEqual(at(11));
   });
 
+  it('isReadyThisRound は準備OKで前回の準備のままでないときだけ true', () => {
+    const earlier = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
+    expect(earlier.isReady(DAY)).toBe(true);
+    expect(earlier.isReadyThisRound(DAY, roundStart)).toBe(false);
+    // 今回スキップして準備OKのまま今回の準備になる
+    expect(earlier.skipItem('c', at(30)).isReadyThisRound(DAY, roundStart)).toBe(true);
+    // 今回の準備でも、全部そろっていなければ false
+    expect(withItems().toggleItem('a', at(30)).isReadyThisRound(DAY, roundStart)).toBe(false);
+  });
+
   it('区切りが不正な日時なら ValidationError', () => {
     expect(() => withItems().toggleItem('a', at(10)).isFromEarlierRound(new Date(Number.NaN))).toThrow(ValidationError);
   });
