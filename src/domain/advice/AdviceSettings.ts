@@ -1,6 +1,7 @@
 import { ValidationError } from '../checklist/errors';
 import type { MemberId } from '../household/Member';
 import { AudienceKeywords } from '../info/AudienceKeywords';
+import { normalizeBirthdays, type Birthday } from './birthdays';
 import type { DayOffRule } from './targetDate';
 
 export type AdviceTarget = 'all' | 'selected';
@@ -40,6 +41,8 @@ export interface AdviceSettingsSnapshot {
   yearEndIsDayOff: boolean;
   /** 「この先1週間の情報」に出す資料（世帯で共有。既定は空＝どれも出さない。Q-A41） */
   upcomingSourceIds: string[];
+  /** 誕生日（世帯で共有。既定は空。5.3b・Q-A46） */
+  birthdays: Birthday[];
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -118,6 +121,7 @@ export class AdviceSettings {
     readonly showSky: boolean,
     readonly yearEndIsDayOff: boolean,
     readonly upcomingSourceIds: readonly string[],
+    readonly birthdays: readonly Birthday[],
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
@@ -130,7 +134,7 @@ export class AdviceSettings {
    */
   static defaults(): AdviceSettings {
     return new AdviceSettings(
-      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), null, null,
+      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), null, null,
     );
   }
 
@@ -155,6 +159,7 @@ export class AdviceSettings {
       s.showSky !== false,
       s.yearEndIsDayOff !== false,
       upcomingSourcesOf(s.upcomingSourceIds),
+      normalizeBirthdays(s.birthdays),
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -216,6 +221,7 @@ export class AdviceSettings {
         | 'showSky'
         | 'yearEndIsDayOff'
         | 'upcomingSourceIds'
+        | 'birthdays'
       >
     >,
     actor: MemberId | null,
@@ -257,6 +263,17 @@ export class AdviceSettings {
     return this.update({ upcomingSourceIds: shown ? [...rest, sourceId] : rest }, actor, now);
   }
 
+  /** 誕生日を末尾に足す（BIRTHDAYS_MAX 人まで。5.3b） */
+  withBirthdayAdded(birthday: Birthday, actor: MemberId | null, now: Date): AdviceSettings {
+    return this.update({ birthdays: [...this.birthdays, birthday] }, actor, now);
+  }
+
+  /** index 番目の誕生日を消す（範囲外なら同じインスタンス） */
+  withBirthdayRemoved(index: number, actor: MemberId | null, now: Date): AdviceSettings {
+    if (!Number.isInteger(index) || index < 0 || index >= this.birthdays.length) return this;
+    return this.update({ birthdays: this.birthdays.filter((_, i) => i !== index) }, actor, now);
+  }
+
   /** 削除した資料の行（使わないリスト・この先1週間の情報）を消す（どちらにも無ければ同じインスタンス） */
   withoutSource(sourceId: string, actor: MemberId | null, now: Date): AdviceSettings {
     const excluded = this.sourceExclusionMap.has(sourceId);
@@ -287,6 +304,7 @@ export class AdviceSettings {
       showSky: this.showSky,
       yearEndIsDayOff: this.yearEndIsDayOff,
       upcomingSourceIds: [...this.upcomingSourceIds],
+      birthdays: this.birthdays.map((b) => ({ ...b })),
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };
