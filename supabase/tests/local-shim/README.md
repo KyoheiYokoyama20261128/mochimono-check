@@ -12,7 +12,7 @@ npx supabase test db
 
 | ファイル | 内容 |
 |---|---|
-| `shim.psql` | Supabase が用意しているもののうち、migrations とテストが使う部分の代用品。`anon` / `authenticated` / `service_role` ロール、public スキーマの既定の権限（API ロールに全権限）、`extensions` スキーマ、`auth.users`（`id` / `email` / `created_at` だけ）、`auth.uid()`（Supabase と同じく `request.jwt.claim.sub` か `request.jwt.claims` の `sub` を読む）、空の `supabase_realtime` publication |
+| `shim.psql` | Supabase が用意しているもののうち、migrations とテストが使う部分の代用品。`anon` / `authenticated` / `service_role` ロール、public スキーマの既定の権限（`anon` / `authenticated` に全権限。`service_role` には付けない。既定の権限の無いプロジェクトでも中継サーバーが動くよう、migrations で明示した権限をテストで確かめるため）、`extensions` スキーマ、`auth.users`（`id` / `email` / `created_at` だけ）、`auth.uid()`（Supabase と同じく `request.jwt.claim.sub` か `request.jwt.claims` の `sub` を読む）、空の `supabase_realtime` publication |
 | `run.sh` | 使い捨てのクラスタを `/tmp` に作り、`shim.psql` → `supabase/migrations/*.sql`（ファイル名順）を適用して、`pg_prove` で全テストを実行し、最後にクラスタを消す |
 
 - **本物の Supabase プロジェクトには絶対に適用しないでください。** Supabase にはすべて最初からあります。

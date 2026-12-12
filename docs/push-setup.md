@@ -7,9 +7,10 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 > リポジトリ・`wrangler.toml`・GitHub の Variables / Secrets・チャット・ログには書かないでください。サービスの鍵は RLS を通らずにすべてのデータを読み書きできる鍵です。
 
 ## 1. データベースに通知の列・表を足す
-`supabase/migrations/20261216002300_push_notifications.sql` を、`docs/supabase-setup.md` の手順2と同じ方法（SQL Editor で実行、または `npx supabase db push`）で適用します。
+`supabase/migrations/20261216002300_push_notifications.sql` と `supabase/migrations/20261217002400_relay_service_role_grants.sql` を、この順に、`docs/supabase-setup.md` の手順2と同じ方法（SQL Editor で実行、または `npx supabase db push`）で適用します。
 - 世帯の設定（`household_advice_settings`）に通知の設定の列が増え、端末の購読を覚える表 `push_subscriptions` ができます。
 - 古いアプリのままでも動きます（通知の設定は保存済みの値のまま残ります）。
+- 2つ目のファイルは、中継サーバー（サービスの鍵）が読む表の権限を付けます。新しい表に自動で権限を付けない設定のプロジェクトでは、これが無いと試しに送るが `supabase_403` になります。
 
 ## 2. Supabase のサービスの鍵を控える
 1. Supabase のダッシュボードで、プロジェクトの **Project Settings** → **API Keys** を開きます。
@@ -52,12 +53,15 @@ Cloudflare のダッシュボードの Worker（`mochimono-relay`）→「設定
 - ログアウトすると、その端末では受け取らなくなります。
 
 ## 7. 確かめる・困ったとき
+- ［この端末に試しに送る］が失敗したときは、画面の文の後ろに原因の印（例「（原因: supabase_403）」）が出ます。印の意味は下のログの `detail` と同じです。
 - ログ（ダッシュボードの Worker →「Observability」→「ログ」、または `npx wrangler tail`）には件数・状態番号だけが出ます。リスト名・名前・送り先・鍵は出ません。
   - `{"push":"partnerReady","targets":1,"sent":1,"gone":0,"failed":[]}`: 相手の端末1台に送った
   - `"gone":1`: その端末の購読が無くなっていた（アプリを消した・通知をやめた）。記録は自動で消えます
   - `"failed":[403]`: プッシュサービスが断った。通知の鍵を替えた直後なら、その端末でアプリを開き直すと新しい鍵で購読し直します
+  - `"reasons":["BadJwtToken"]`: プッシュサービス（Apple）が断った理由の印。試しに送るの原因の印にも `push_403_BadJwtToken` のように付きます
   - `{"relayError":"internal","detail":"not_configured"}`: 手順4のシークレットが無い・形が違う
-  - `{"relayError":"upstream_error","detail":"supabase_401"}`: `SUPABASE_URL` かサービスの鍵が違う
+  - `{"relayError":"upstream_error","detail":"supabase_401"}`: `SUPABASE_URL` かサービスの鍵が違う（ログインが切れているときは `"relayError":"unauthorized"`）
+  - `{"relayError":"upstream_error","detail":"supabase_403"}`: サービスの鍵に表を読む権限が無い。手順1の2つ目のファイル（`20261217002400_relay_service_role_grants.sql`）を適用する
 - 「相手が準備OKにした」は、同じリスト・同じ日（対象日）には1回だけです。自分のほかの端末には届きません。
 - 「準備がまだ」と「今回だけの持ち物の予告」は、中継サーバーの定期実行（30分ごと。`wrangler.toml` の `[triggers]`）で送ります。ダッシュボードの Worker →「設定」→「トリガー」に `0,30 * * * *` が出ていれば動いています。定期実行のログは次の形です。
   - `{"cron":"push","slot":"20:30","households":1,"notices":1,"sent":2,"errors":[]}`: 20:30 の回に通知を1つ、端末2台に送った

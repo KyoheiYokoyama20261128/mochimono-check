@@ -18,12 +18,14 @@ grant usage on schema public to anon, authenticated, service_role;
 
 -- Supabase's default privileges: everything new in public is granted to the API roles.
 -- (This is why the migrations explicitly revoke table / function privileges.)
+-- service_role is left out on purpose: a project can be created without these default privileges,
+-- so the migrations grant the relay (service_role) what it uses explicitly, and the tests check it.
 alter default privileges for role postgres in schema public
-  grant all on tables to anon, authenticated, service_role;
+  grant all on tables to anon, authenticated;
 alter default privileges for role postgres in schema public
-  grant all on functions to anon, authenticated, service_role;
+  grant all on functions to anon, authenticated;
 alter default privileges for role postgres in schema public
-  grant all on sequences to anon, authenticated, service_role;
+  grant all on sequences to anon, authenticated;
 
 -- auth schema: only the columns the tests use
 create schema auth;

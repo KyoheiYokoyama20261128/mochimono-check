@@ -1,4 +1,5 @@
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
+import { UserFacingError } from '../errors';
 
 /** 端末の通知の許可（Notification.permission と同じ） */
 export type PushPermission = 'default' | 'granted' | 'denied';
@@ -77,6 +78,36 @@ export class PushNotAvailableError extends Error {
   constructor() {
     super('この端末では通知を使えません');
     this.name = 'PushNotAvailableError';
+  }
+}
+
+/** 試しに送るが失敗した理由（design.md 5.17）。limit は1日の上限、signedOut はログインを確かめられない */
+export type PushTestFailure = 'limit' | 'signedOut' | 'unavailable';
+
+/**
+ * 試しに送れなかった。文は画面にそのまま出す。原因の短い印（supabase_403・push_403_BadJwtToken など）を後ろに付け、
+ * 中継サーバーのログを見なくても原因を見分けられるようにする
+ */
+export class PushTestError extends UserFacingError {
+  constructor(
+    readonly reason: PushTestFailure,
+    /** 原因の短い印（中継サーバーの detail、または timeout・relay_502 など） */
+    readonly detail: string | null = null,
+    options?: { cause?: unknown },
+  ) {
+    super(pushTestMessage(reason, detail), options);
+  }
+}
+
+function pushTestMessage(reason: PushTestFailure, detail: string | null): string {
+  const cause = detail === null ? '' : `（原因: ${detail}）`;
+  switch (reason) {
+    case 'limit':
+      return '今日は通知を送れる回数を使い切りました。明日またお試しください。';
+    case 'signedOut':
+      return `ログインを確かめられませんでした。ログアウトして、もう一度ログインしてください。${cause}`;
+    case 'unavailable':
+      return `試しの通知を送れませんでした。${cause}`;
   }
 }
 

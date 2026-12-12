@@ -55,7 +55,14 @@ const notifying = (changes: Parameters<AdviceSettings['withNotification']>[0] = 
 
 /** 偽物の Supabase（本人の確かめ・PostgREST）とプッシュサービス */
 async function setup(
-  options: { settings?: AdviceSettings | null; subs?: Sub[]; pushStatus?: Record<string, number>; env?: Partial<Env>; failTable?: string } = {},
+  options: {
+    settings?: AdviceSettings | null;
+    subs?: Sub[];
+    pushStatus?: Record<string, number>;
+    pushBody?: Record<string, string>;
+    env?: Partial<Env>;
+    failTable?: string;
+  } = {},
 ) {
   const env = testEnv({
     VAPID_PRIVATE_KEY: await newVapidJwk(),
@@ -104,7 +111,7 @@ async function setup(
       return new Response('{}', { status: 404 });
     }
     pushed.push({ endpoint: input, headers });
-    return new Response(null, { status: options.pushStatus?.[input] ?? 201 });
+    return new Response(options.pushBody?.[input] ?? null, { status: options.pushStatus?.[input] ?? 201 });
   });
   const logs: string[] = [];
   const deps: Deps = { fetch, now: () => NOW, log: (l) => logs.push(l) };
@@ -256,10 +263,22 @@ describe('POST /v1/push/ready（相手が準備OKにした）', () => {
     expect(logs.join('\n')).not.toContain('secret detail');
   });
 
-  it('サービスの鍵が違うと本人を確かめられず 401', async () => {
-    const { env, deps } = await setup({ env: { SUPABASE_SERVICE_ROLE_KEY: 'wrong-key' } });
-    const res = await handle(request('/v1/push/ready', { checklistId: LIST }), env, deps);
-    expect(res.status).toBe(401);
+  it('サービスの鍵が違うときは、ログインの切れ（401）と分けて 502 supabase_<状態番号>', async () => {
+    const { env, deps, logs, counters } = await setup({ env: { SUPABASE_SERVICE_ROLE_KEY: 'wrong-key' } });
+    for (const path of ['/v1/push/ready', '/v1/push/test']) {
+      const res = await handle(request(path, path === '/v1/push/ready' ? { checklistId: LIST } : { endpoint: 'https://web.push.apple.com/mama-iphone' }), env, deps);
+      expect(res.status).toBe(502);
+      expect(await errorOf(res)).toMatchObject({ code: 'upstream_error', detail: 'supabase_401' });
+    }
+    expect(logs.join('\n')).not.toContain('wrong-key');
+    expect(counters.values.get(counterKey('push', NOW))).toBeUndefined();
+  });
+
+  it('鍵で表を読めない（権限が無い）ときも、本人を確かめられなければ 502 で見分ける', async () => {
+    const { env, deps } = await setup({ failTable: 'household_members' });
+    const res = await handle(request('/v1/push/test', { endpoint: 'https://web.push.apple.com/mama-iphone' }, 'token.unknown.jwt'), env, deps);
+    expect(res.status).toBe(502);
+    expect((await errorOf(res)).detail).toBe('supabase_503');
   });
 
   it('サービスの鍵は apikey で送り、新しい形の鍵には Authorization を付けない。古い形（JWT）には付ける', async () => {
@@ -315,6 +334,15 @@ describe('POST /v1/push/test（この端末に試しに送る）', () => {
     const res = await handle(request('/v1/push/test', { endpoint: 'https://web.push.apple.com/mama-iphone' }), failing.env, failing.deps);
     expect(res.status).toBe(502);
     expect(await errorOf(res)).toMatchObject({ code: 'upstream_error', detail: 'push_403' });
+
+    // Apple が理由の印を返したら、原因の印の後ろに付け、ログにも残す（ほかの文は残さない）
+    const apple = await setup({
+      pushStatus: { 'https://web.push.apple.com/mama-iphone': 403 },
+      pushBody: { 'https://web.push.apple.com/mama-iphone': '{"reason":"BadJwtToken"}' },
+    });
+    const res3 = await handle(request('/v1/push/test', { endpoint: 'https://web.push.apple.com/mama-iphone' }), apple.env, apple.deps);
+    expect(await errorOf(res3)).toMatchObject({ code: 'upstream_error', detail: 'push_403_BadJwtToken' });
+    expect(apple.logs).toContain('{"push":"test","targets":1,"sent":0,"gone":0,"failed":[403],"reasons":["BadJwtToken"]}');
 
     const gone = await setup({ pushStatus: { 'https://web.push.apple.com/mama-iphone': 410 } });
     const res2 = await handle(request('/v1/push/test', { endpoint: 'https://web.push.apple.com/mama-iphone' }), gone.env, gone.deps);
