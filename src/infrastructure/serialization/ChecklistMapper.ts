@@ -26,6 +26,8 @@ function itemFromDto(raw: unknown, path: string): ItemSnapshot {
     icon: requireStringOrNull(raw, 'icon', path),
     weekdays: requireNumberArrayOrNull(raw, 'weekdays', path),
     onlyOn: parseLocalDateOrNull(raw, 'onlyOn', path),
+    skippedAt: parseDateOrNull(raw, 'skippedAt', path),
+    skippedBy: requireStringOrNull(raw, 'skippedBy', path),
     createdAt: parseDate(raw, 'createdAt', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
@@ -54,6 +56,8 @@ export const ChecklistMapper = {
           icon: i.icon,
           weekdays: i.weekdays === null ? null : [...i.weekdays],
           onlyOn: i.onlyOn?.toString() ?? null,
+          skippedAt: i.skippedAt?.toISOString() ?? null,
+          skippedBy: i.skippedBy,
           createdAt: i.createdAt.toISOString(),
           updatedAt: i.updatedAt.toISOString(),
         }),

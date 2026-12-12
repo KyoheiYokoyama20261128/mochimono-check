@@ -170,6 +170,8 @@ describe('Item.restore / toSnapshot', () => {
     icon: 'tshirt',
     weekdays: [1, 4],
     onlyOn: null,
+    skippedAt: null,
+    skippedBy: null,
     createdAt: T0,
     updatedAt: new Date('2026-11-28T12:10:00.000Z'),
   };

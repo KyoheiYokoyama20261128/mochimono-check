@@ -48,6 +48,26 @@ describe('ChecklistService', () => {
     ]);
   });
 
+  it('今回だけスキップ → 残りをチェックで準備OK → リセットでスキップも外れる（5.13）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    let c = await service.addItem(id, 'シーツ', 1);
+    const sheet = c.items[0]!.id;
+    c = await service.addItem(id, '連絡帳', 1);
+    const renraku = c.items[1]!.id;
+    clock.advanceMinutes(1);
+    c = await service.skipItem(id, sheet);
+    expect(c.isItemSkipped(sheet)).toBe(true);
+    c = await service.toggleItem(id, renraku);
+    expect(c.isReady(DAY)).toBe(true);
+    expect((await repo.findById(id))?.isItemSkipped(sheet)).toBe(true);
+    c = await service.unskipItem(id, sheet);
+    expect(c.isReady(DAY)).toBe(false);
+    c = await service.skipItem(id, sheet);
+    clock.advanceMinutes(1);
+    c = (await service.reset(id, DAY)).checklist;
+    expect(c.isItemSkipped(sheet)).toBe(false);
+  });
+
   it('一連の操作: 追加 → チェック → 準備OK → リセット', async () => {
     const { id } = await service.createChecklist('保育園');
     clock.advanceMinutes(1);

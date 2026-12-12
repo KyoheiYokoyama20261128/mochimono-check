@@ -169,6 +169,8 @@ export function createFakeAppRuntime(): AppRuntime {
       // 曜日ごとの持ち物（5.9）の見た目の確認用: シーツは月曜だけ
       weekdays: name === 'シーツ' ? [1] : null,
       only_on: null,
+      skipped_at: null,
+      skipped_by: null,
       created_at: created,
       updated_at: t(7, 30),
     })),

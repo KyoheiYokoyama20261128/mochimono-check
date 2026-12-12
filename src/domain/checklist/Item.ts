@@ -40,6 +40,10 @@ export interface ItemSnapshot {
   weekdays: readonly number[] | null;
   /** 今回だけの持ち物の日付（5.10）。今回だけでなければ null。weekdays と両方は持たない */
   onlyOn: LocalDate | null;
+  /** 今回だけスキップした時刻（5.13）。スキップしていないは null */
+  skippedAt: Date | null;
+  /** スキップした人（第2段階）。スキップしていない・記録なしは null */
+  skippedBy: MemberId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -80,6 +84,10 @@ export class Item {
     readonly weekdays: readonly Weekday[] | null,
     /** 今回だけの持ち物の日付（5.10。その日だけ使う）。今回だけでなければ null。weekdays と両方が null 以外にはならない */
     readonly onlyOn: LocalDate | null,
+    /** 今回だけスキップした時刻（5.13）。「今スキップ中か」はチェックと同じく Checklist 側で判定する */
+    private readonly skippedAtMs: number | null,
+    /** スキップした人。スキップしていない・記録なしは null */
+    readonly skippedBy: MemberId | null,
     private readonly createdAtMs: number,
     private readonly updatedAtMs: number,
   ) {
@@ -101,6 +109,8 @@ export class Item {
       validateIconIdOrNull(params.icon ?? null),
       weekdays,
       onlyOn,
+      null,
+      null,
       t,
       t,
     );
@@ -116,6 +126,11 @@ export class Item {
     const weekdays = normalizeWeekdays(snapshot.weekdays);
     const onlyOn = validateOnlyOnOrNull(snapshot.onlyOn);
     validateSchedule(weekdays, onlyOn);
+    const skippedAtMs = toTimeOrNull(snapshot.skippedAt, 'skippedAt');
+    const skippedBy = validateMemberIdOrNull(snapshot.skippedBy, 'skippedBy');
+    if (skippedAtMs === null && skippedBy !== null) {
+      throw new ValidationError('スキップしていない持ち物にスキップした人が記録されています', 'skippedBy');
+    }
     return new Item(
       validateId(snapshot.id),
       normalizeName(snapshot.name, ITEM_NAME_LABEL),
@@ -126,6 +141,8 @@ export class Item {
       validateIconIdOrNull(snapshot.icon),
       weekdays,
       onlyOn,
+      skippedAtMs,
+      skippedBy,
       toTime(snapshot.createdAt, 'createdAt'),
       toTime(snapshot.updatedAt, 'updatedAt'),
     );
@@ -134,6 +151,11 @@ export class Item {
   /** 最後にチェックした時刻。未チェックなら null */
   get checkedAt(): Date | null {
     return this.checkedAtMs === null ? null : new Date(this.checkedAtMs);
+  }
+
+  /** 最後に今回だけスキップした時刻（5.13）。スキップしていなければ null */
+  get skippedAt(): Date | null {
+    return this.skippedAtMs === null ? null : new Date(this.skippedAtMs);
   }
 
   get createdAt(): Date {
@@ -211,9 +233,28 @@ export class Item {
     return this.copy({ sortOrder: s }, now);
   }
 
-  /** checkedAt = at、checkedBy = by、updatedAt = at。by は省略時 null（記録なし） */
+  /**
+   * checkedAt = at、checkedBy = by、updatedAt = at。by は省略時 null（記録なし）。
+   * チェックとスキップは両方は成り立たないので、スキップは外す（5.13）
+   */
   check(at: Date, by: MemberId | null = null): Item {
-    return this.copy({ checkedAtMs: toTime(at, 'now'), checkedBy: validateMemberIdOrNull(by, 'by') }, at);
+    return this.copy(
+      { checkedAtMs: toTime(at, 'now'), checkedBy: validateMemberIdOrNull(by, 'by'), skippedAtMs: null, skippedBy: null },
+      at,
+    );
+  }
+
+  /** 今回だけスキップする（5.13）。skippedAt = at、skippedBy = by、updatedAt = at。チェックは外す */
+  skip(at: Date, by: MemberId | null = null): Item {
+    return this.copy(
+      { skippedAtMs: toTime(at, 'now'), skippedBy: validateMemberIdOrNull(by, 'by'), checkedAtMs: null, checkedBy: null },
+      at,
+    );
+  }
+
+  /** スキップをやめる（skippedAt = null、skippedBy = null） */
+  unskip(now: Date): Item {
+    return this.copy({ skippedAtMs: null, skippedBy: null }, now);
   }
 
   /** checkedAt = null、checkedBy = null */
@@ -232,6 +273,8 @@ export class Item {
       icon: this.icon,
       weekdays: this.weekdays,
       onlyOn: this.onlyOn,
+      skippedAt: this.skippedAt,
+      skippedBy: this.skippedBy,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
@@ -247,6 +290,8 @@ export class Item {
       icon: ItemIconId | null;
       weekdays: readonly Weekday[] | null;
       onlyOn: LocalDate | null;
+      skippedAtMs: number | null;
+      skippedBy: MemberId | null;
     }>,
     now: Date,
   ): Item {
@@ -260,6 +305,8 @@ export class Item {
       changes.icon !== undefined ? changes.icon : this.icon,
       changes.weekdays !== undefined ? changes.weekdays : this.weekdays,
       changes.onlyOn !== undefined ? changes.onlyOn : this.onlyOn,
+      changes.skippedAtMs !== undefined ? changes.skippedAtMs : this.skippedAtMs,
+      changes.skippedBy !== undefined ? changes.skippedBy : this.skippedBy,
       this.createdAtMs,
       toTime(now, 'now'),
     );
