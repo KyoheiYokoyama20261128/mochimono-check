@@ -179,6 +179,14 @@ export class AdviceSettings {
     return this.adviceTarget === 'all' || this.adviceChecklistIds.includes(checklistId);
   }
 
+  /**
+   * 準備OKのシートに電車パレードを出すか。お祝いの日（誕生日・スタンプが10個目・20個目…の日）は、
+   * 表示しない設定でも「おめでとう」の旗を引いて走らせる（design-advice.md 5.3b・Q-A52）
+   */
+  showsParade(celebrating: boolean): boolean {
+    return this.showParade || celebrating;
+  }
+
   /** このリストで「土日祝日で情報なし」をお休みの日とみなすか（既定はオン） */
   treatsWeekendAsDayOff(checklistId: string): boolean {
     return !this.noDayOffChecklistIds.includes(checklistId);

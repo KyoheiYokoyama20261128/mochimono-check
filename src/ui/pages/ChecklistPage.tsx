@@ -438,7 +438,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           open={sheetOpen}
           onClose={() => setAdviceOpen(false)}
           checklist={{ id, name: checklist.name }}
-          header={adviceSettings?.showParade === false ? undefined : <TrainParade celebrate={celebrate} />}
+          header={adviceSettings?.showsParade(celebrate) === false ? undefined : <TrainParade celebrate={celebrate} />}
           showSky={adviceSettings?.showSky !== false}
           season={season}
           birthday={birthday}

@@ -92,7 +92,7 @@ export function AppSettingsPage() {
           title="電車パレード"
           showLabel="準備OKのときに電車パレードを表示する"
           moveLabel="視差効果を減らす設定でも電車を走らせる"
-          description="iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。"
+          description="iPhone の「視差効果を減らす」がオンでも、このアプリの電車だけは走らせます。表示しない設定でも、お誕生日とスタンプが10こたまった日は「おめでとう」の旗を引いて走ります。"
           shown={adviceSettings?.showParade ?? null}
           onShow={(on) => advice.settings.update({ showParade: on })}
           moving={() => parade.alwaysRun()}

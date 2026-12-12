@@ -62,3 +62,36 @@ test('明日が誕生日なら「あしたは …の おたんじょうび！」
   await page.getByRole('dialog').getByRole('button', { name: '削除する' }).click();
   await expect(page.getByRole('list', { name: '登録したお誕生日' })).toHaveCount(0);
 });
+
+test('電車パレードを表示しない設定でも、誕生日の日は「おめでとう」の旗を引いて走る。ふつうの日は出ない（Q-A52）', async ({ page }) => {
+  await page.goto('./#/settings');
+  const paradeSwitch = page.getByRole('switch', { name: '準備OKのときに電車パレードを表示する' });
+  await paradeSwitch.click();
+  await expect(paradeSwitch).not.toBeChecked();
+
+  // ふつうの日（誕生日の登録なし）は出ない
+  await page.goto('./');
+  await createReadyList(page);
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('img', { name: /季節の飾り：クリスマス/ })).toBeVisible();
+  await expect(sheet.locator('.vehicle')).toHaveCount(0);
+  await sheet.getByText('閉じる', { exact: true }).click();
+
+  // 対象日（12/11）が誕生日なら、表示しない設定でも旗つきで走る
+  await page.goto('./#/settings');
+  await page.getByRole('button', { name: 'お誕生日を登録' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('textbox', { name: '名前' }).fill('さくらちゃん');
+  await form.getByLabel('月', { exact: true }).selectOption('12');
+  await form.getByLabel('日', { exact: true }).selectOption('11');
+  await form.getByRole('button', { name: '登録', exact: true }).click();
+  await expect(page.getByRole('list', { name: '登録したお誕生日' }).getByText('さくらちゃん')).toBeVisible();
+
+  await page.goto('./');
+  await page.getByRole('link', { name: /保育園/ }).click();
+  await page.getByRole('button', { name: 'アドバイス' }).click();
+  const again = page.getByRole('dialog');
+  await expect(again.getByText('あしたは さくらちゃんの おたんじょうび！')).toBeVisible();
+  await expect(again.locator('.vehicle')).toHaveCount(1);
+  await expect(again.getByText('おめでとう', { exact: true })).toBeVisible();
+});
