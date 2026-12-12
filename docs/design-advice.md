@@ -570,7 +570,7 @@ export interface AdviceServices {
 
 ```json
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "audienceKeywords": ["さくら", "幼児", "3歳児", "各クラス", "全体"],
   "adviceTarget": "all",
   "adviceChecklistIds": [],
@@ -583,6 +583,7 @@ export interface AdviceServices {
   "yearEndIsDayOff": true,
   "upcomingSourceIds": ["…行事予定のID…"],
   "birthdays": [{ "name": "さくらちゃん", "month": 6, "day": 15 }],
+  "kidsMode": false,
   "updatedAt": "2026-12-01T10:00:00.000Z"
 }
 ```
@@ -599,6 +600,7 @@ export interface AdviceServices {
 | `yearEndIsDayOff` | 年末年始（12/29〜1/3）もお休みの日とみなすか（Q-A39）。v4 で追加。v3→v4 の移行で `true` を足す |
 | `upcomingSourceIds` | 「この先1週間の情報」に出す資料（Q-A41）。v5 で追加。v4→v5 の移行で `[]`（どの資料も出さない）を足す |
 | `birthdays` | 誕生日（名前・月・日。年は持たない。5.3b・Q-A46）。v6 で追加。v5→v6 の移行で `[]` を足す |
+| `kidsMode` | 子どもモードを使うか（世帯で共有。`docs/design.md` 5.14・Q25）。v7 で追加。v6→v7 の移行で `false` を足す |
 
 - **地点（緯度経度）はここに入れず、`src/config/adviceDefaults.ts` の設定値**にする（調布市。市役所付近 北緯 35.6506・東経 139.5407、小数2桁に丸めて送る）。時間帯（登園 7〜9時・お迎え 16〜18時）、対象日の切り替え時刻（12時）、作り直しの上限（1日3回）、天気の取得先のタイムゾーン `Asia/Tokyo` も同じファイル。
 - ローカルモードは端末ごとの保存、共有モードは世帯で1つ（2.6 `household_advice_settings`）。バックアップファイルには含めない（8章 Q-A12）。
@@ -661,6 +663,11 @@ export interface AdviceServices {
 - `save_advice_settings` に `birthdays` キーを足す。1件は `{name, month, day}`（名前は前後の空白を除いて1〜20文字、月日は実在する日。2/29 は可）。違えば `invalid_payload`。キーが無い（古いアプリ）ときは保存済みの値を残す。
 - 誕生日に対応したアプリを公開する前に適用する（前のサーバーではキーが無視され、保存されない）。
 - pgTAP: `supabase/tests/19_advice_birthdays.test.sql`。
+
+#### `supabase/migrations/20261214002100_advice_kids_mode.sql`（`docs/design.md` 5.14・Q25）
+- `household_advice_settings.kids_mode boolean not null default false`。
+- `save_advice_settings` に `kids_mode` キーを足す（真偽値でなければ `invalid_payload`。キーが無い（古いアプリ）ときは保存済みの値を残す）。
+- pgTAP: `supabase/tests/21_advice_kids_mode.test.sql`。
 
 #### `supabase/migrations/20261211001800_advice_upcoming_sources.sql`（Q-A41）
 - `household_advice_settings` に `upcoming_source_ids uuid[] not null default '{}'`（最大 100件の check）を足す。
