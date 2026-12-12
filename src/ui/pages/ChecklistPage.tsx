@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
 import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
+import { kidsSpeechText } from '../../domain/checklist/kidsSpeech';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { seasonalDecorationOf } from '../../domain/weather/seasonalScene';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
@@ -11,13 +12,15 @@ import { TrainParade } from '../components/TrainParade';
 import { UndoToast } from '../components/UndoToast';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
+import { GearIcon, PencilIcon, ResetIcon, SmileIcon } from '../components/icons';
 import { InfoItemAddSheet, type InfoItemAddRequest } from '../components/InfoItemAddSheet';
+import { KidsExitButton } from '../components/KidsExitButton';
 import type { ItemEditorValues } from '../components/ItemEditorSheet';
 import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
+import { SkipSheet, type SkipTarget } from '../components/SkipSheet';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { targetDayText } from '../format/adviceFormat';
@@ -74,7 +77,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound } = useServices();
+  const { checklistService, shared, sound, device } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -89,6 +92,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [infoAdd, setInfoAdd] = useState<InfoItemAddRequest | null>(null);
   // 情報から足した今回だけの持ち物で、まだこの画面に出ないもの（いつから出るかを知らせる。design.md 5.10・Q21）
   const [addedLater, setAddedLater] = useState<{ names: readonly string[]; date: LocalDate } | null>(null);
+  // 長押しで開く「今回はスキップ」のシート（design.md 5.13）
+  const [skipTarget, setSkipTarget] = useState<SkipTarget | null>(null);
+  // 「長押しすると…」の案内。この端末で一度スキップしたら出さない
+  const [skipHintDone, setSkipHintDone] = useState(() => device.skipHintDone());
+  // この端末で子どもモードに入っているか（design.md 5.14）。使うかどうかは世帯で共有する設定
+  const [kidsActive, setKidsActive] = useState(() => device.kidsModeActive());
   const id = checklist.id;
   // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
   const target = checklistTargetDay(now);
@@ -103,6 +112,24 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // 季節の飾り・誕生日はチェック画面の対象日で決める（お休み明けのアドバイスの日付ではない。design-advice.md 5.3b）
   const season = seasonalDecorationOf(day);
   const birthday = birthdayMessage(birthdaysOn(adviceSettings?.birthdays ?? [], day), target.dayLabel);
+  // 子どもモード（design.md 5.14）。設定を読むまでは端末の状態だけで決める（読み込み中に大人の表示を一瞬出さない）
+  const kidsModeAllowed = adviceSettings?.kidsMode === true;
+  const kids = kidsActive && (adviceSettings === null || kidsModeAllowed);
+  // 世帯の設定がオフになったら、端末の状態も外す（あとでオンにしても勝手に子どもモードに入らない）
+  const kidsModeOff = adviceSettings !== null && !adviceSettings.kidsMode;
+  if (kidsModeOff && kidsActive) setKidsActive(false);
+  useEffect(() => {
+    if (kidsModeOff && device.kidsModeActive()) device.setKidsModeActive(false);
+  }, [kidsModeOff, device]);
+  const enterKidsMode = () => {
+    setResetUndo(null);
+    device.setKidsModeActive(true);
+    setKidsActive(true);
+  };
+  const exitKidsMode = () => {
+    device.setKidsModeActive(false);
+    setKidsActive(false);
+  };
   const adviceEnabledRef = useRef(adviceEnabled);
   useEffect(() => {
     adviceEnabledRef.current = adviceEnabled;
@@ -141,6 +168,44 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     },
     [checklistService, id, leaveIfGone, sound],
   );
+
+  // 子どもモードのタップ: チェックの効果音に加えて持ち物の名前を読み上げる（iOS の制約でタップの処理の中で同期的に）
+  const kidsToggle = useCallback(
+    (itemId: string) => {
+      const item = shownRef.current.items.find((i) => i.id === itemId);
+      if (item !== undefined) sound.speaker.speak(kidsSpeechText(item.name, item.quantity));
+      toggle(itemId);
+    },
+    [sound, toggle],
+  );
+
+  // 長押し: 今の状態（スキップ中か）でシートを開く。toggle と同じく作り直さないよう ref のリストを読む
+  const openSkipMenu = useCallback((itemId: string) => {
+    const current = shownRef.current;
+    const item = current.items.find((i) => i.id === itemId);
+    if (item === undefined) return;
+    setSkipTarget({ itemId, label: item.name, skipped: current.isItemSkipped(itemId) });
+  }, []);
+
+  // スキップ・やめる（design.md 5.13）。失敗したらシートにエラーを出す（リストが消されていたら一覧に戻る）
+  const changeSkip = async (action: () => Promise<unknown>) => {
+    setResetUndo(null);
+    try {
+      await action();
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
+    setSkipTarget(null);
+    setError(null);
+  };
+  const skip = (itemId: string) =>
+    changeSkip(async () => {
+      await checklistService.skipItem(id, itemId);
+      device.markSkipHintDone();
+      setSkipHintDone(true);
+    });
+  const unskip = (itemId: string) => changeSkip(() => checklistService.unskipItem(id, itemId));
 
   // 終わった今回だけの持ち物（日付が対象日より前）も、確認に出した個数と同じ日で削除する（design.md 5.10）
   const reset = async () => {
@@ -212,7 +277,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）と、削除する終わった今回だけの持ち物の数
   const allCheckedCount = checklist.allCheckedCount();
   const expiredCount = checklist.expiredItems(day).length;
-  const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount);
+  const allSkippedCount = checklist.allSkippedCount();
+  const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount, allSkippedCount);
   const ready = checklist.isReady(day);
   // 曜日・日付の付いた持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9・5.10）
   const showDay = checklist.hasScheduledItems();
@@ -223,19 +289,23 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const lastReset = shared ? checklist.lastReset() : null;
   const captionOf = (itemId: string): string | undefined => {
     if (!shared) return undefined;
-    const record = checklist.checkOf(itemId);
+    const record = checklist.checkOf(itemId) ?? checklist.skipOf(itemId);
     return record === null ? undefined : formatCheckCaption(record.at, now, memberNameOf(names, record.by));
   };
 
   return (
-    <div className="page page--with-bar">
+    <div className={kids ? 'page page--kids' : 'page page--with-bar'}>
       <PageHeader
         title={checklist.name}
-        back={{ parent: '/', label: '一覧' }}
+        back={kids ? undefined : { parent: '/', label: '一覧' }}
         action={
+          kids ? (
+            <KidsExitButton onExit={exitKidsMode} />
+          ) : (
           <Link to={`/lists/${id}/settings`} state={FORWARD} className="header-button header-button--icon" aria-label="リストの設定">
             <GearIcon />
           </Link>
+          )
         }
       />
       <main className="page__content">
@@ -273,12 +343,14 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           ) : (
             <Progress checked={checkedCount} total={neededCount} />
           )}
-          <LastCheckedLabel
-            at={lastChecked?.at ?? null}
-            now={now}
-            memberName={memberNameOf(names, lastChecked?.by ?? null)}
-          />
-          {lastReset && <LastResetLabel at={lastReset.at} now={now} memberName={memberNameOf(names, lastReset.by)} />}
+          {!kids && (
+            <LastCheckedLabel
+              at={lastChecked?.at ?? null}
+              now={now}
+              memberName={memberNameOf(names, lastChecked?.by ?? null)}
+            />
+          )}
+          {!kids && lastReset && <LastResetLabel at={lastReset.at} now={now} memberName={memberNameOf(names, lastReset.by)} />}
         </section>
 
         {error && (
@@ -293,15 +365,17 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             <p>「編集」から持ち物を追加しましょう</p>
           </div>
         ) : (
-          <ul className="check-list" aria-label="持ち物">
+          <ul className={kids ? 'check-list check-list--kids' : 'check-list'} aria-label="持ち物">
             {shownItems.map((item) => (
               <ItemRow
                 key={item.id}
                 itemId={item.id}
                 label={item.label}
                 checked={checklist.isItemChecked(item.id)}
-                onToggle={toggle}
-                caption={captionOf(item.id)}
+                skipped={checklist.isItemSkipped(item.id)}
+                onToggle={kids ? kidsToggle : toggle}
+                onLongPress={kids ? undefined : openSkipMenu}
+                caption={kids ? undefined : captionOf(item.id)}
                 icon={item.icon}
                 dayMark={
                   item.onlyOn !== null ? ONLY_ON_MARK : item.weekdays === null ? undefined : weekdaysMark(item.weekdays)
@@ -311,23 +385,38 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             ))}
           </ul>
         )}
+        {total > 0 && !kids && !skipHintDone && <p className="skip-hint">持ち物を長押しすると「今回はスキップ」できます</p>}
       </main>
 
+      {!kids && (
       <BottomActionBar>
         <button
           type="button"
           className="button button--secondary"
           onClick={() => setConfirmingReset(true)}
-          disabled={allCheckedCount === 0 && expiredCount === 0}
+          disabled={allCheckedCount === 0 && allSkippedCount === 0 && expiredCount === 0}
         >
           <ResetIcon />
           リセット
         </button>
+        {/* 子どもモード（design.md 5.14）。3つ並ぶので短く「子ども」と出す（読み上げは「子どもモード」） */}
+        {kidsModeAllowed && (
+          <button
+            type="button"
+            className="button button--secondary bottom-bar__narrow bottom-bar__kids"
+            aria-label="子どもモード"
+            onClick={enterKidsMode}
+          >
+            <SmileIcon />
+            子ども
+          </button>
+        )}
         <Link to={`/lists/${id}/edit`} state={FORWARD} className="button button--primary">
           <PencilIcon />
           編集
         </Link>
       </BottomActionBar>
+      )}
 
       {resetUndo !== null && (
         <UndoToast message="リセットしました" actionLabel="元に戻す" onAction={() => void undoReset()} busy={undoing} />
@@ -342,7 +431,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           showSky={adviceSettings?.showSky !== false}
           season={season}
           birthday={birthday}
-          onAddItem={addFromInfo}
+          onAddItem={kids ? undefined : addFromInfo}
         />
       )}
 
@@ -355,6 +444,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         onAddMany={addMany}
         onAdded={reportAdded}
       />
+
+      <SkipSheet target={skipTarget} onClose={() => setSkipTarget(null)} onSkip={skip} onUnskip={unskip} />
 
       <ConfirmDialog
         open={confirmingReset}

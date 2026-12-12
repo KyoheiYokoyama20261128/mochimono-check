@@ -1,7 +1,7 @@
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
 
 /** 現在の保存形式のバージョン。形式を変えたら上げて、MIGRATIONS に移行処理を足す */
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 type RawRoot = Record<string, unknown>;
 
@@ -102,6 +102,21 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       }),
     };
   },
+  /**
+   * v6 → v7（5.13）: 持ち物に skippedAt / skippedBy を null（スキップしていない）で足す。
+   * 壊れたリスト・持ち物はそのまま残し、ChecklistMapper の検証で1件ずつ読み飛ばす
+   */
+  6: (root) => ({
+    ...root,
+    schemaVersion: 7,
+    checklists: Array.isArray(root.checklists)
+      ? root.checklists.map((c: unknown) =>
+          isRecord(c) && Array.isArray(c.items)
+            ? { ...c, items: c.items.map((i: unknown) => (isRecord(i) ? { ...i, skippedAt: null, skippedBy: null } : i)) }
+            : c,
+        )
+      : root.checklists,
+  }),
 };
 
 /** v5 → v6 で使う、これまでの一覧の並び（作成日時の昇順 → ID の昇順。読めない作成日時は最後） */

@@ -34,6 +34,8 @@ export interface AdviceSettingsPayload {
   upcoming_source_ids: string[];
   /** 誕生日（20261213001900。Q-A46） */
   birthdays: { name: string; month: number; day: number }[];
+  /** 子どもモードを使うか（20261214002100。design.md 5.14・Q25） */
+  kids_mode: boolean;
 }
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */

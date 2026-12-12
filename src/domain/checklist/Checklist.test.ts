@@ -1258,3 +1258,99 @@ describe('一覧の並び順 sortOrder（5.11）', () => {
     expect(source.duplicate({ newId: 'c3', newName: 'コピー', newItemId }, at(20)).sortOrder).toBe(2000);
   });
 });
+
+describe('1回だけスキップ（5.13）', () => {
+  it('スキップした持ち物は数から外れ、残りを全部チェックすると準備OK。記録（いつ・誰が）が残る', () => {
+    const c = withItems().skipItem('b', at(5), 'm1').toggleItem('a', at(6)).toggleItem('c', at(7));
+    expect(c.isItemSkipped('b')).toBe(true);
+    expect(c.isItemChecked('b')).toBe(false);
+    expect(c.neededCount(DAY)).toBe(2);
+    expect(c.checkedCount(DAY)).toBe(2);
+    expect(c.isReady(DAY)).toBe(true);
+    expect(c.uncheckedItems(DAY)).toEqual([]);
+    expect(c.allSkippedCount()).toBe(1);
+    expect(c.skipOf('b')).toEqual({ at: at(5), by: 'm1' });
+    expect(c.skipOf('a')).toBeNull();
+    // 持ち物の updatedAt はスキップした時刻（チェックと同じく、リストの updatedAt は変えない）
+    expect(c.getItem('b').updatedAt).toEqual(at(5));
+  });
+
+  it('全部スキップして使う持ち物が0件なら準備OKにしない', () => {
+    const c = withItems().skipItem('a', at(5)).skipItem('b', at(5)).skipItem('c', at(5));
+    expect(c.neededCount(DAY)).toBe(0);
+    expect(c.isReady(DAY)).toBe(false);
+  });
+
+  it('チェック済みの持ち物をスキップするとチェックは外れる。スキップ中をタップするとチェック済みになる', () => {
+    const checked = withItems().toggleItem('a', at(5), 'm1');
+    const skipped = checked.skipItem('a', at(6), 'm2');
+    expect(skipped.isItemChecked('a')).toBe(false);
+    expect(skipped.isItemSkipped('a')).toBe(true);
+    expect(skipped.getItem('a').checkedBy).toBeNull();
+    const tapped = skipped.toggleItem('a', at(7), 'm1');
+    expect(tapped.isItemChecked('a')).toBe(true);
+    expect(tapped.isItemSkipped('a')).toBe(false);
+    expect(tapped.getItem('a').skippedAt).toBeNull();
+  });
+
+  it('スキップをやめると元の未チェックに戻る。スキップ中でなければ同じインスタンス', () => {
+    const skipped = withItems().skipItem('b', at(5));
+    const unskipped = skipped.unskipItem('b', at(6));
+    expect(unskipped.isItemSkipped('b')).toBe(false);
+    expect(unskipped.neededCount(DAY)).toBe(3);
+    expect(unskipped.getItem('b').updatedAt).toEqual(at(6));
+    expect(unskipped.unskipItem('b', at(7))).toBe(unskipped);
+    expect(skipped.skipItem('b', at(8))).toBe(skipped);
+  });
+
+  it('リセットで外れる。端末の時計が進んでいたスキップも外れる。元に戻すとスキップも戻る', () => {
+    const before = withItems().skipItem('b', at(30)).toggleItem('a', at(6));
+    const after = before.reset(at(10), 'm1');
+    expect(after.isItemSkipped('b')).toBe(false);
+    expect(after.lastResetAt).toEqual(at(30));
+    expect(after.allSkippedCount()).toBe(0);
+    const undone = after.undoReset(resetUndoOf(before, after), at(11));
+    expect(undone.isItemSkipped('b')).toBe(true);
+    expect(undone.isItemChecked('a')).toBe(true);
+  });
+
+  it('端末の時計が遅れていて now <= lastResetAt でも、スキップは lastResetAt より後になる', () => {
+    const c = withItems().reset(at(10)).skipItem('a', at(9));
+    expect(c.getItem('a').skippedAt).toEqual(new Date(at(10).getTime() + 1));
+    expect(c.isItemSkipped('a')).toBe(true);
+  });
+
+  it('チェックとスキップの両方が有効なとき（古いアプリが保存した）は、時刻が後の方を正とする', () => {
+    const snapshot = withItems().toSnapshot();
+    const both = (checkedAt: Date, skippedAt: Date) =>
+      Checklist.restore({
+        ...snapshot,
+        items: snapshot.items.map((i) => (i.id === 'a' ? { ...i, checkedAt, skippedAt } : i)),
+      });
+    const checkLater = both(at(8), at(7));
+    expect(checkLater.isItemChecked('a')).toBe(true);
+    expect(checkLater.isItemSkipped('a')).toBe(false);
+    const skipLater = both(at(7), at(8));
+    expect(skipLater.isItemChecked('a')).toBe(false);
+    expect(skipLater.isItemSkipped('a')).toBe(true);
+    // 同時刻はチェック
+    expect(both(at(7), at(7)).isItemChecked('a')).toBe(true);
+  });
+
+  it('使わない日の持ち物・スキップは数えない。restore はスキップした人だけの記録を拒否する', () => {
+    const c = withItems().addItem({ id: 'e', name: '体操服', weekdays: [1] }, at(4)).skipItem('e', at(5));
+    expect(c.neededCount(DAY)).toBe(3);
+    const snapshot = withItems().toSnapshot();
+    expect(() =>
+      Checklist.restore({ ...snapshot, items: snapshot.items.map((i) => ({ ...i, skippedBy: 'm1' })) }),
+    ).toThrow(ValidationError);
+    expect(() => withItems().skipItem('zz', at(5))).toThrow(ItemNotFoundError);
+  });
+
+  it('複製（5.5）はスキップをコピーしない', () => {
+    const c = withItems().skipItem('a', at(5));
+    let n = 0;
+    const copy = c.duplicate({ newId: 'c2', newName: 'コピー', newItemId: () => `n${++n}` }, at(6));
+    expect(copy.items.every((i) => i.skippedAt === null)).toBe(true);
+  });
+});

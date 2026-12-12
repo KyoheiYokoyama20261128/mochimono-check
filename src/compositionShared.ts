@@ -1,4 +1,5 @@
 import { AuthService } from './application/auth/AuthService';
+import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { BackupService } from './application/BackupService';
@@ -70,6 +71,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const sound = options.sound ?? createSoundServices(options.storage ?? browserLocalStorage());
   const parade = new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage());
   const sky = new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage());
+  const device = new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage());
 
   return {
     session,
@@ -89,6 +91,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         sound,
         parade,
         sky,
+        device,
         share,
         // 登録情報・設定・アドバイスは世帯で共有（design-advice.md 2.6）
         advice: createAdviceServices({

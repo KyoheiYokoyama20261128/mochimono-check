@@ -32,7 +32,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 6;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 7;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -44,6 +44,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   4: (root) => ({ ...root, schemaVersion: 5, upcomingSourceIds: [] }),
   // v5 → v6: 誕生日（Q-A46。既定は空）
   5: (root) => ({ ...root, schemaVersion: 6, birthdays: [] }),
+  // v6 → v7: 子どもモードを使うか（design.md 5.14・Q25。既定は使わない）
+  6: (root) => ({ ...root, schemaVersion: 7, kidsMode: false }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -78,6 +80,7 @@ export interface AdviceSettingsDto {
   yearEndIsDayOff: boolean;
   upcomingSourceIds: string[];
   birthdays: Birthday[];
+  kidsMode: boolean;
   updatedAt: string | null;
 }
 
@@ -295,6 +298,7 @@ export const AdviceMapper = {
       yearEndIsDayOff: snap.yearEndIsDayOff,
       upcomingSourceIds: snap.upcomingSourceIds,
       birthdays: snap.birthdays,
+      kidsMode: snap.kidsMode,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
   },
@@ -316,6 +320,7 @@ export const AdviceMapper = {
         yearEndIsDayOff: bool(o, 'yearEndIsDayOff', 'adviceSettings'),
         upcomingSourceIds: stringArray(o.upcomingSourceIds, 'upcomingSourceIds'),
         birthdays: birthdaysFromRaw(o.birthdays, 'birthdays'),
+        kidsMode: bool(o, 'kidsMode', 'adviceSettings'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
       }),

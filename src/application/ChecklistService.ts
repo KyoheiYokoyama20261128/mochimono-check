@@ -151,6 +151,16 @@ export class ChecklistService {
     return this.modify(id, (c, now) => c.toggleItem(itemId, now, this.members.currentMemberId()), onApplied);
   }
 
+  /** 今回だけスキップする（design.md 5.13）。準備OKの数から外し、次のリセットで外れる */
+  skipItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.skipItem(itemId, now, this.members.currentMemberId()));
+  }
+
+  /** スキップをやめる（design.md 5.13） */
+  unskipItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {
+    return this.modify(id, (c, now) => c.unskipItem(itemId, now));
+  }
+
   /**
    * 全チェックを外し、終わった今回だけの持ち物（日付が day より前）を削除する（design.md 5.10）。
    * day はチェック画面の対象日（UI が now から求める。リセットの確認に出す個数と同じ日で数えるため）

@@ -15,6 +15,7 @@ describe('AdviceSettings', () => {
     expect(s.showParade).toBe(true);
     expect(s.showSky).toBe(true);
     expect(s.yearEndIsDayOff).toBe(true);
+    expect(s.kidsMode).toBe(false);
     expect(s.audience.isEmpty).toBe(true);
     expect(s.updatedAt).toBeNull();
   });
@@ -31,6 +32,17 @@ describe('AdviceSettings', () => {
     const restored = AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>);
     expect(restored.showParade).toBe(true);
     expect(restored.showSky).toBe(true);
+  });
+
+  it('子どもモードを使うかを変えられ、値の無い古いスナップショット・真偽値でない値は使わない（design.md 5.14）', () => {
+    const s = AdviceSettings.defaults().update({ kidsMode: true }, actor, now);
+    expect(s.kidsMode).toBe(true);
+    expect(s.updatedBy).toBe(actor);
+    expect(AdviceSettings.restore(s.toSnapshot())).toEqual(s);
+    const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = s.toSnapshot();
+    delete old.kidsMode;
+    expect(AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>).kidsMode).toBe(false);
+    expect(AdviceSettings.restore({ ...s.toSnapshot(), kidsMode: 'true' as unknown as boolean }).kidsMode).toBe(false);
   });
 
   it('年末年始をお休みにするかを変えられ、値の無い古いスナップショットはお休み（Q-A39）', () => {

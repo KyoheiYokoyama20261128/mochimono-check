@@ -33,6 +33,13 @@ export const EmptyCircleIcon = (p: IconProps) => (
     <circle cx="12" cy="12" r="9.5" />
   </Svg>
 );
+/** 今回だけスキップ（design.md 5.13）。丸に横線 */
+export const SkipCircleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9.5" strokeDasharray="3.2 2.6" />
+    <path d="M7.5 12h9" strokeWidth="2.6" />
+  </Svg>
+);
 export const BackIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M15 5l-7 7 7 7" />
@@ -68,6 +75,14 @@ export const PencilIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 20h4L19 9l-4-4L4 16v4z" />
     <path d="M13.5 6.5l4 4" />
+  </Svg>
+);
+/** 子どもモード（にこにこの顔。design.md 5.14） */
+export const SmileIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+    <path d="M9 9.5v.5M15 9.5v.5" />
   </Svg>
 );
 export const ResetIcon = (p: IconProps) => (

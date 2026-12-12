@@ -97,6 +97,24 @@ describe('SupabaseChecklistRepository', () => {
       expect(api.items.get('c1-i1')).toMatchObject({ only_on: null, weekdays: [3] });
     });
 
+    it('スキップを保存して読み込める。skipped_at を送らない古いアプリの保存でも消えない（5.13）', async () => {
+      const { api, repo } = setup();
+      await repo.save(sample().skipItem('c1-i1', at(5), 'm1'));
+      const loaded = (await repo.findById('c1'))!;
+      expect(loaded.isItemSkipped('c1-i1')).toBe(true);
+      expect(loaded.skipOf('c1-i1')).toEqual({ at: at(5), by: 'm1' });
+      // 古いアプリ: skipped_at / skipped_by キーの無い持ち物の行を送る
+      const payload = api.savedPayloads.at(-1)!;
+      const oldItem: Record<string, unknown> = { ...payload.upsertItems[0]!, name: 'シーツ' };
+      delete oldItem.skipped_at;
+      delete oldItem.skipped_by;
+      await api.saveChecklist({ ...payload, mode: 'items_only', upsertItems: [oldItem as never] });
+      expect(api.items.get('c1-i1')).toMatchObject({ name: 'シーツ', skipped_at: at(5).toISOString(), skipped_by: 'm1' });
+      // スキップをやめると両方消える
+      await repo.save((await repo.findById('c1'))!.unskipItem('c1-i1', at(6)));
+      expect(api.items.get('c1-i1')).toMatchObject({ skipped_at: null, skipped_by: null });
+    });
+
     it('リセットで終わった今回だけの持ち物を消すと、サーバーからも消える（5.10）', async () => {
       const { api, repo } = setup();
       await repo.save(sample().updateItem('c1-i2', { onlyOn: LocalDate.of(2026, 12, 10) }, at(5)));

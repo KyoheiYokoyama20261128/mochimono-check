@@ -84,6 +84,7 @@ export const SupabaseAdviceRowMapper = {
       year_end_day_off: s.yearEndIsDayOff,
       upcoming_source_ids: [...s.upcomingSourceIds],
       birthdays: s.birthdays.map((b) => ({ name: b.name, month: b.month, day: b.day })),
+      kids_mode: s.kidsMode,
     };
   },
 
@@ -112,6 +113,8 @@ export const SupabaseAdviceRowMapper = {
         upcomingSourceIds: stringArray(o.upcoming_source_ids ?? [], `${path}.upcoming_source_ids`),
         // 列を足す前の Supabase（20261213001900 の前）でも読めるように、無ければ空
         birthdays: birthdaysFromRaw(o.birthdays ?? [], `${path}.birthdays`),
+        // 列を足す前の Supabase（20261214002100 の前）でも読めるように、無ければ使わない
+        kidsMode: o.kids_mode === true,
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),
       });

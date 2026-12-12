@@ -36,6 +36,8 @@ function sameItemRow(a: ItemRow, b: ItemRow): boolean {
     a.icon === b.icon &&
     sameNumbers(a.weekdays, b.weekdays) &&
     a.only_on === b.only_on &&
+    a.skipped_at === b.skipped_at &&
+    a.skipped_by === b.skipped_by &&
     a.created_at === b.created_at &&
     a.updated_at === b.updated_at
   );

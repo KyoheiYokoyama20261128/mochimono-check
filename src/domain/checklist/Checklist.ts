@@ -53,6 +53,12 @@ export function defaultDuplicateName(name: string): string {
   return `${base}${DUPLICATE_NAME_SUFFIX}`;
 }
 
+/** lastResetAt より後の時刻ならその値（ミリ秒）、無い・古いなら null（6.1・5.13） */
+function validTime(at: Date | null, lastResetAtMs: number | null): number | null {
+  const ms = at === null ? null : at.getTime();
+  return isCheckValid(ms, lastResetAtMs) ? ms : null;
+}
+
 /**
  * チェック済みかの判定（6.1）。
  * checkedAt が lastResetAt より後のときだけ有効。同時刻（<=）は無効。日付による自動リセットはしない。
@@ -294,9 +300,25 @@ export class Checklist {
   toggleItem(itemId: ItemId, now: Date, by: MemberId | null = null): Checklist {
     const item = this.getItem(itemId);
     if (this.isItemChecked(itemId)) return this.replaceItem(item.uncheck(now));
-    const nowMs = toTime(now, 'now');
-    const checkedAtMs = this.lastResetAtMs !== null && nowMs <= this.lastResetAtMs ? this.lastResetAtMs + 1 : nowMs;
-    return this.replaceItem(item.check(new Date(checkedAtMs), by));
+    // スキップ中の持ち物はスキップをやめてチェック済みにする（「やっぱり持って行く」。5.13）
+    return this.replaceItem(item.check(new Date(this.actionTimeMs(now)), by));
+  }
+
+  /**
+   * 今回だけスキップする（5.13）。準備OKの数から外し、次のリセットで外れる。チェック済みならチェックは外れる。
+   * 時刻はチェックと同じく max(now, lastResetAt + 1ms)。すでにスキップ中なら同じインスタンス
+   */
+  skipItem(itemId: ItemId, now: Date, by: MemberId | null = null): Checklist {
+    const item = this.getItem(itemId);
+    if (this.isSkipped(item)) return this;
+    return this.replaceItem(item.skip(new Date(this.actionTimeMs(now)), by));
+  }
+
+  /** スキップをやめる（5.13）。スキップ中でなければ同じインスタンス */
+  unskipItem(itemId: ItemId, now: Date): Checklist {
+    const item = this.getItem(itemId);
+    if (!this.isSkipped(item)) return this;
+    return this.replaceItem(item.unskip(now));
   }
 
   /**
@@ -308,9 +330,11 @@ export class Checklist {
    */
   reset(now: Date, by: MemberId | null = null, day: LocalDate | null = null): Checklist {
     let lastResetAtMs = toTime(now, 'now');
+    // スキップ（5.13）もリセットで外れるよう、skippedAt も含めて最大にする
     for (const item of this.items) {
-      const checkedAt = item.checkedAt;
-      if (checkedAt !== null && checkedAt.getTime() > lastResetAtMs) lastResetAtMs = checkedAt.getTime();
+      for (const at of [item.checkedAt, item.skippedAt]) {
+        if (at !== null && at.getTime() > lastResetAtMs) lastResetAtMs = at.getTime();
+      }
     }
     const items = day === null ? this.items : this.items.filter((i) => !i.isExpiredOn(day));
     return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by'), items }, now);
@@ -381,6 +405,23 @@ export class Checklist {
   /** 現在チェック済みか（6.1 のルール） */
   isItemChecked(itemId: ItemId): boolean {
     return this.isChecked(this.getItem(itemId));
+  }
+
+  /** 今回だけスキップ中か（5.13。チェックと同じく lastResetAt より後のスキップだけ） */
+  isItemSkipped(itemId: ItemId): boolean {
+    return this.isSkipped(this.getItem(itemId));
+  }
+
+  /** スキップ中の持ち物の数（リセットで外れる数。リセットボタンを押せるかに使う。5.13） */
+  allSkippedCount(): number {
+    return this.items.filter((i) => this.isSkipped(i)).length;
+  }
+
+  /** その持ち物が今スキップ中なら、そのスキップの記録（いつ・誰が）。でなければ null */
+  skipOf(itemId: ItemId): ActionRecord | null {
+    const item = this.getItem(itemId);
+    if (!this.isSkipped(item)) return null;
+    return { at: item.skippedAt as Date, by: item.skippedBy };
   }
 
   /** 対象日 day に使う持ち物か（毎日の持ち物か、曜日がその日の曜日を含むか、日付がその日。design.md 5.9・5.10） */
@@ -513,13 +554,34 @@ export class Checklist {
 
   // ---- private ----
 
+  /** 対象日に使う持ち物のうち、今回だけスキップしていないもの（数える系の元。5.9・5.13） */
   private neededItems(day: LocalDate): Item[] {
-    return this.items.filter((i) => i.isNeededOn(day));
+    return this.items.filter((i) => i.isNeededOn(day) && !this.isSkipped(i));
   }
 
+  /**
+   * チェックが有効か（6.1）。スキップも有効でスキップの方が後なら、チェックは無効（5.13。
+   * ふつうは skip / check が互いを外すので両方は有効にならない。古いアプリが保存したときだけ起きる）
+   */
   private isChecked(item: Item): boolean {
-    const checkedAt = item.checkedAt;
-    return isCheckValid(checkedAt === null ? null : checkedAt.getTime(), this.lastResetAtMs);
+    const checked = validTime(item.checkedAt, this.lastResetAtMs);
+    if (checked === null) return false;
+    const skipped = validTime(item.skippedAt, this.lastResetAtMs);
+    return skipped === null || checked >= skipped;
+  }
+
+  /** 今回だけスキップが有効か（5.13）。チェックと同じく lastResetAt より後のときだけ。チェックの方が後（同時刻も）なら無効 */
+  private isSkipped(item: Item): boolean {
+    const skipped = validTime(item.skippedAt, this.lastResetAtMs);
+    if (skipped === null) return false;
+    const checked = validTime(item.checkedAt, this.lastResetAtMs);
+    return checked === null || skipped > checked;
+  }
+
+  /** 操作の時刻。端末の時計が遅れて now <= lastResetAt でも、lastResetAt より後になるようにする（6.1） */
+  private actionTimeMs(now: Date): number {
+    const nowMs = toTime(now, 'now');
+    return this.lastResetAtMs !== null && nowMs <= this.lastResetAtMs ? this.lastResetAtMs + 1 : nowMs;
   }
 
   private indexOf(itemId: ItemId): number {

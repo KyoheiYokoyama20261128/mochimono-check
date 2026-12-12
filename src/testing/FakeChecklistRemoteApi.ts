@@ -138,11 +138,21 @@ export class FakeChecklistRemoteApi implements ChecklistRemoteApi {
           : 'weekdays' in sent && sent.weekdays !== null
             ? null
             : (current?.only_on ?? null);
+      // skipped_at も同じ（5.13）。skipped_by は時刻が変わったときだけ送られた値（本物は本人のときだけ）
+      const skippedAt = 'skipped_at' in sent ? (sent.skipped_at ?? null) : (current?.skipped_at ?? null);
+      const skippedBy =
+        'skipped_at' in sent && skippedAt !== (current?.skipped_at ?? null)
+          ? (sent.skipped_by ?? null)
+          : skippedAt === null
+            ? null
+            : (current?.skipped_by ?? null);
       this.items.set(item.id, {
         ...clone(item),
         icon,
         weekdays,
         only_on: onlyOn,
+        skipped_at: skippedAt,
+        skipped_by: skippedBy,
         checklist_id: id,
         household_id: householdId,
       });

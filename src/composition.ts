@@ -1,6 +1,8 @@
 import type { HolidayCalendar } from './application/advice/HolidayCalendar';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
+import type { DeviceUiStateStore } from './application/DeviceUiState';
+import type { Speaker } from './application/Speaker';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
 import type { SkyPreferenceStore } from './application/SkyPreference';
 import { ChecklistService } from './application/ChecklistService';
@@ -31,6 +33,8 @@ import {
   type StorageLike,
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
+import { browserSpeechEnvironment, WebSpeechSpeaker } from './infrastructure/sound/WebSpeechSpeaker';
+import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
@@ -53,6 +57,8 @@ export interface Services {
   parade: ParadeMotionPreferenceStore;
   /** 空模様の表示・視差効果を減らす設定でも動かすか（端末ごと。design-advice.md 5.3a） */
   sky: SkyPreferenceStore;
+  /** 端末ごとの画面の状態（スキップの案内・子どもモードで表示中か。design.md 5.13・5.14） */
+  device: DeviceUiStateStore;
   /** 文章のコピー・共有シート（リストを文章で送る。design.md 5.8）。両モードで同じ（共有モードは SharedServices.share と同じもの） */
   share: TextShareGateway;
   /** 明日のアドバイス（design-advice.md 1.5）。ローカルモードは localStorage、共有モードは世帯ごと */
@@ -65,6 +71,8 @@ export interface Services {
 export interface SoundServices {
   player: SoundPlayer;
   preference: SoundPreferenceStore;
+  /** 子どもモードの持ち物の読み上げ（design.md 5.14） */
+  speaker: Speaker;
 }
 
 /** 共有モードで所属が決まったあとに UI が使うもの（design.md 9.10） */
@@ -136,6 +144,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
     parade: new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage()),
     sky: new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage()),
+    device: new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage()),
     share: options.share ?? createBrowserTextShareGateway(),
     advice: createLocalAdviceServices(options, clock, ids),
   };
@@ -171,7 +180,9 @@ const READY_SAMPLE_URL = `${import.meta.env.BASE_URL}sounds/junbi-ok.mp3`;
 export function createSoundServices(storage: SoundPreferenceStorageLike | null): SoundServices {
   const preference = new LocalSoundPreferenceStore(storage);
   const player = new WebAudioSoundPlayer(preference, browserAudioEnvironment(), { readySampleUrl: READY_SAMPLE_URL });
-  return { player, preference };
+  // 子どもモードの読み上げ（design.md 5.14）。効果音の設定がオフなら読み上げない
+  const speaker = new WebSpeechSpeaker(preference, browserSpeechEnvironment());
+  return { player, preference, speaker };
 }
 
 /** ブラウザの共有シート・クリップボード。navigator が無い環境（テスト）では、どちらも使えないものとして作る */

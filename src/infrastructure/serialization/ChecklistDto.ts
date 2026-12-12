@@ -1,5 +1,24 @@
-// 保存形式の型（design.md 5.2・9.7・5.7・5.9・5.10・5.11）。localStorage とバックアップファイルで共用する。
-// 現在はスキーマ v6。v1〜v5 の型は移行（migrations.ts）のテスト用に残す。
+// 保存形式の型（design.md 5.2・9.7・5.7・5.9・5.10・5.11・5.13）。localStorage とバックアップファイルで共用する。
+// 現在はスキーマ v7。v1〜v6 の型は移行（migrations.ts）のテスト用に残す。
+
+// ---- v7（1回だけスキップ。5.13） ----
+
+export interface StorageRootV7 {
+  schemaVersion: 7;
+  exportedAt?: string; // バックアップファイルのみ
+  checklists: ChecklistDtoV7[];
+}
+
+export interface ChecklistDtoV7 extends Omit<ChecklistDtoV6, 'items'> {
+  items: ItemDtoV7[];
+}
+
+export interface ItemDtoV7 extends ItemDtoV5 {
+  /** 今回だけスキップした時刻（ISO 8601）。スキップしていなければ null。lastResetAt より後のときだけ有効 */
+  skippedAt: string | null;
+  /** スキップした人（第2段階）。スキップしていない・記録なしは null */
+  skippedBy: string | null;
+}
 
 // ---- v6（リストの並び順。5.11） ----
 
@@ -124,6 +143,6 @@ export interface ItemDtoV1 {
 }
 
 /** 現在の保存形式 */
-export type StorageRoot = StorageRootV6;
-export type ChecklistDto = ChecklistDtoV6;
-export type ItemDto = ItemDtoV5;
+export type StorageRoot = StorageRootV7;
+export type ChecklistDto = ChecklistDtoV7;
+export type ItemDto = ItemDtoV7;

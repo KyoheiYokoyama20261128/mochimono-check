@@ -45,6 +45,8 @@ function serverRow(): ChecklistWithItemsRow {
         icon: null,
         weekdays: [5],
         only_on: null,
+        skipped_at: null,
+        skipped_by: null,
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T06:01:00+00:00',
       },
@@ -60,6 +62,8 @@ function serverRow(): ChecklistWithItemsRow {
         icon: 'long-sleeve',
         weekdays: null,
         only_on: '2026-12-10',
+        skipped_at: null,
+        skipped_by: null,
         created_at: '2026-11-28T06:01:00+00:00',
         updated_at: '2026-11-28T07:30:00.5+00:00',
       },
@@ -115,6 +119,33 @@ describe('SupabaseRowMapper', () => {
       }),
     };
     expect(SupabaseRowMapper.fromRow(withoutOnlyOn).items.map((i) => i.onlyOn)).toEqual([null, null]);
+  });
+
+  it('skipped_at / skipped_by を書いて往復できる。行にキーが無ければ null として読む（5.13）', () => {
+    const c = sample().skipItem('i1', at(6), 'm2');
+    const row = SupabaseRowMapper.toChecklistWithItemsRow(c, 'h1');
+    expect(row.items.map((i) => [i.skipped_at, i.skipped_by])).toEqual([
+      [at(6).toISOString(), 'm2'],
+      [null, null],
+    ]);
+    const back = SupabaseRowMapper.fromRow(JSON.parse(JSON.stringify(row)));
+    expect(back.toSnapshot()).toEqual(c.toSnapshot());
+    expect(back.isItemSkipped('i1')).toBe(true);
+    const server = serverRow();
+    const withoutSkip = {
+      ...server,
+      items: server.items.map(({ skipped_at: _a, skipped_by: _b, ...rest }) => {
+        void _a;
+        void _b;
+        return rest;
+      }),
+    };
+    expect(SupabaseRowMapper.fromRow(withoutSkip).items.map((i) => [i.skippedAt, i.skippedBy])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    const badSkip = { ...server, items: server.items.map((i) => ({ ...i, skipped_by: 'm1' })) };
+    expect(() => SupabaseRowMapper.fromRow(badSkip)).toThrow(CorruptDataError);
   });
 
   it('weekdays を書く。行に weekdays のキーが無ければ null（毎日）として読む（5.9）', () => {

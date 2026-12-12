@@ -113,6 +113,12 @@ export function AppSettingsPage() {
           shared={Boolean(shared)}
         />
 
+        <KidsModeSection
+          enabled={adviceSettings?.kidsMode ?? null}
+          onChange={(on) => advice.settings.update({ kidsMode: on })}
+          shared={Boolean(shared)}
+        />
+
         <BirthdaySection birthdays={adviceSettings?.birthdays ?? null} settings={advice.settings} shared={Boolean(shared)} />
 
         <section className="card" aria-labelledby="export-title">
@@ -263,6 +269,65 @@ function MotionSection({
       <p className="card__text">
         {description}
         {shared ? '表示するかどうかは世帯のメンバーと共通、視差効果の設定はこの端末だけです。' : 'どちらもこの端末だけの設定です。'}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * 「子どもモード」（design.md 5.14・Q25）。使うかどうかは世帯で共有（AdviceSettings.kidsMode）。
+ * 入るのはチェック画面の［子どもモード］を押したその端末だけ
+ */
+function KidsModeSection({
+  enabled,
+  onChange,
+  shared,
+}: {
+  /** 設定を読み込む前は null */
+  enabled: boolean | null;
+  onChange: (on: boolean) => Promise<unknown>;
+  shared: boolean;
+}) {
+  // 保存が終わるまでは押した値を見せる（保存後は設定の通知で enabled が変わる）
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = useId();
+  const value = pending ?? enabled;
+
+  const change = (next: boolean) => {
+    setError(null);
+    setPending(next);
+    onChange(next)
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => setPending(null));
+  };
+
+  return (
+    <section className="card" aria-labelledby="kids-title">
+      <h2 id="kids-title" className="card__title">
+        子どもモード
+      </h2>
+      {error && (
+        <p className="form-error form-error--block" role="alert">
+          {error}
+        </p>
+      )}
+      <label className="switch-row" htmlFor={inputId}>
+        <span className="switch-row__label">子どもモードを使う</span>
+        <input
+          id={inputId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={value ?? false}
+          disabled={value === null}
+          onChange={(e) => change(e.currentTarget.checked)}
+        />
+      </label>
+      <p className="card__text">
+        チェック画面の下に［子ども］ボタンが出ます。押すと、その端末だけ大きな表示になり、タップした持ち物の名前を読み上げます（効果音がオンのとき）。
+        右上の［おとな］を2秒長押しすると戻ります。
+        {shared && '使うかどうかは世帯のメンバーと共通です。'}
       </p>
     </section>
   );
