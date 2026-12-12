@@ -4,6 +4,7 @@ import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
 import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
 import { kidsSpeechText } from '../../domain/checklist/kidsSpeech';
+import { stampMilestoneMessage } from '../format/stampFormat';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { seasonalDecorationOf } from '../../domain/weather/seasonalScene';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
@@ -21,6 +22,8 @@ import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
 import { SkipSheet, type SkipTarget } from '../components/SkipSheet';
+import { StampBookSheet } from '../components/StampBookSheet';
+import { StampSummary } from '../components/StampSummary';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { targetDayText } from '../format/adviceFormat';
@@ -42,6 +45,7 @@ import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
+import { useStampBook } from '../hooks/useStampBook';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
@@ -77,7 +81,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound, device } = useServices();
+  const { checklistService, shared, sound, device, stamps } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -112,6 +116,11 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // 季節の飾り・誕生日はチェック画面の対象日で決める（お休み明けのアドバイスの日付ではない。design-advice.md 5.3b）
   const season = seasonalDecorationOf(day);
   const birthday = birthdayMessage(birthdaysOn(adviceSettings?.birthdays ?? [], day), target.dayLabel);
+  // スタンプ帳（design.md 5.15）。10個目・20個目…の日はお祝い
+  const stampBook = useStampBook();
+  const [stampBookOpen, setStampBookOpen] = useState(false);
+  const stampMilestone = stampMilestoneMessage(stampBook?.milestoneOn(day) ?? null);
+  const celebrate = birthday !== null || stampMilestone !== null;
   // 子どもモード（design.md 5.14）。設定を読むまでは端末の状態だけで決める（読み込み中に大人の表示を一瞬出さない）
   const kidsModeAllowed = adviceSettings?.kidsMode === true;
   const kids = kidsActive && (adviceSettings === null || kidsModeAllowed);
@@ -134,6 +143,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   useEffect(() => {
     adviceEnabledRef.current = adviceEnabled;
   }, [adviceEnabled]);
+  // 自分のタップで準備OKになったら、対象日のスタンプを押す（世帯で1日1個。失敗してもチェックは止めず、何も出さない）
+  const stamp = useCallback(() => {
+    stamps.stamp(dayRef.current).catch((e: unknown) => console.warn('[mochimono-check] スタンプを押せませんでした', e));
+  }, [stamps]);
   // タップしたときに画面に出ていたリスト（効果音の判定用。toggle を作り直さないよう ref で持つ）
   const shownRef = useRef(checklist);
   useEffect(() => {
@@ -159,6 +172,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           setError(null);
           const kind = checkFeedback(before, after, itemId, dayRef.current);
           if (kind !== null) sound.player.play(kind);
+          if (kind === 'ready') stamp();
           // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
           if (kind === 'ready' && adviceEnabledRef.current) setAdviceOpen(true);
         })
@@ -166,7 +180,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           if (!leaveIfGone(e)) setError(errorMessage(e));
         });
     },
-    [checklistService, id, leaveIfGone, sound],
+    [checklistService, id, leaveIfGone, sound, stamp],
   );
 
   // 子どもモードのタップ: チェックの効果音に加えて持ち物の名前を読み上げる（iOS の制約でタップの処理の中で同期的に）
@@ -201,7 +215,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   };
   const skip = (itemId: string) =>
     changeSkip(async () => {
-      await checklistService.skipItem(id, itemId);
+      const before = shownRef.current;
+      const after = await checklistService.skipItem(id, itemId);
+      // スキップで準備OKになったときもスタンプを押す（design.md 5.15）
+      if (!before.isReady(dayRef.current) && after.isReady(dayRef.current)) stamp();
       device.markSkipHintDone();
       setSkipHintDone(true);
     });
@@ -427,10 +444,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           open={sheetOpen}
           onClose={() => setAdviceOpen(false)}
           checklist={{ id, name: checklist.name }}
-          header={adviceSettings?.showParade === false ? undefined : <TrainParade celebrate={birthday !== null} />}
+          header={adviceSettings?.showParade === false ? undefined : <TrainParade celebrate={celebrate} />}
           showSky={adviceSettings?.showSky !== false}
           season={season}
           birthday={birthday}
+          stampMilestone={stampMilestone}
+          stamps={<StampSummary book={stampBook} day={day} onOpen={() => setStampBookOpen(true)} />}
           onAddItem={kids ? undefined : addFromInfo}
         />
       )}
@@ -444,6 +463,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         onAddMany={addMany}
         onAdded={reportAdded}
       />
+
+      <StampBookSheet open={stampBookOpen} onClose={() => setStampBookOpen(false)} book={stampBook} />
 
       <SkipSheet target={skipTarget} onClose={() => setSkipTarget(null)} onSkip={skip} onUnskip={unskip} />
 
