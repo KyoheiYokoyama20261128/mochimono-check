@@ -34,6 +34,15 @@ describe('AdviceSettings', () => {
     expect(restored.showSky).toBe(true);
   });
 
+  it('お祝いの日は、電車パレードを表示しない設定でも出す（Q-A52）', () => {
+    const on = AdviceSettings.defaults();
+    const off = on.update({ showParade: false }, actor, now);
+    expect(on.showsParade(false)).toBe(true);
+    expect(on.showsParade(true)).toBe(true);
+    expect(off.showsParade(false)).toBe(false);
+    expect(off.showsParade(true)).toBe(true);
+  });
+
   it('子どもモードを使うかを変えられ、値の無い古いスナップショット・真偽値でない値は使わない（design.md 5.14）', () => {
     const s = AdviceSettings.defaults().update({ kidsMode: true }, actor, now);
     expect(s.kidsMode).toBe(true);
