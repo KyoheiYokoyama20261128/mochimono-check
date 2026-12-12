@@ -43,6 +43,8 @@ export interface AdviceSettingsSnapshot {
   upcomingSourceIds: string[];
   /** 誕生日（世帯で共有。既定は空。5.3b・Q-A46） */
   birthdays: Birthday[];
+  /** 子どもモードを使うか（世帯で共有。既定はオフ。design.md 5.14・Q25）。子どもモードで表示するかは端末ごと */
+  kidsMode: boolean;
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -122,6 +124,7 @@ export class AdviceSettings {
     readonly yearEndIsDayOff: boolean,
     readonly upcomingSourceIds: readonly string[],
     readonly birthdays: readonly Birthday[],
+    readonly kidsMode: boolean,
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
@@ -130,11 +133,11 @@ export class AdviceSettings {
 
   /**
    * 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・
-   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない）
+   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない・子どもモードは使わない）
    */
   static defaults(): AdviceSettings {
     return new AdviceSettings(
-      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), null, null,
+      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), false, null, null,
     );
   }
 
@@ -160,6 +163,8 @@ export class AdviceSettings {
       s.yearEndIsDayOff !== false,
       upcomingSourcesOf(s.upcomingSourceIds),
       normalizeBirthdays(s.birthdays),
+      // 足す前に保存した設定（値が無い）は使わない
+      s.kidsMode === true,
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -222,6 +227,7 @@ export class AdviceSettings {
         | 'yearEndIsDayOff'
         | 'upcomingSourceIds'
         | 'birthdays'
+        | 'kidsMode'
       >
     >,
     actor: MemberId | null,
@@ -309,6 +315,7 @@ export class AdviceSettings {
       yearEndIsDayOff: this.yearEndIsDayOff,
       upcomingSourceIds: [...this.upcomingSourceIds],
       birthdays: this.birthdays.map((b) => ({ ...b })),
+      kidsMode: this.kidsMode,
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

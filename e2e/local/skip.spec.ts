@@ -75,3 +75,21 @@ test('スキップ中の持ち物をタップするとチェック済みにな�
   await expect(sheets).toHaveAttribute('aria-checked', 'true');
   await expect(sheets).not.toHaveAccessibleName(/今回なし/);
 });
+
+test('指で長押ししても、離したときにシートが閉じたりチェックされたりしない', async ({ page, context }) => {
+  await createList(page, ['連絡帳', 'シーツ']);
+  const sheets = page.getByRole('checkbox', { name: /^シーツ/ });
+  const box = await sheets.boundingBox();
+  if (box === null) throw new Error('行が見えません');
+  // Playwright には指で押し続ける操作が無いので、Chromium の DevTools プロトコルで触る
+  const cdp = await context.newCDPSession(page);
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const menu = page.getByRole('dialog', { name: 'シーツ' });
+  await expect(menu).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(menu).toBeVisible();
+  await expect(sheets).toHaveAttribute('aria-checked', 'false');
+});

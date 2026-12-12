@@ -72,6 +72,7 @@ describe('SupabaseAdviceRowMapper', () => {
           showParade: false,
           showSky: false,
           yearEndIsDayOff: false,
+          kidsMode: true,
         },
         'member-1',
         at,
@@ -87,6 +88,7 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(payload.show_parade).toBe(false);
     expect(payload.show_sky).toBe(false);
     expect(payload.year_end_day_off).toBe(false);
+    expect(payload.kids_mode).toBe(true);
     expect(payload.upcoming_source_ids).toEqual(['src-2']);
     const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
@@ -112,6 +114,8 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).upcomingSourceIds).toEqual([]);
     // birthdays（20261213001900）の前の行は誕生日なし
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).birthdays).toEqual([]);
+    // kids_mode（20261214002100）の前の行は子どもモードを使わない
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).kidsMode).toBe(false);
   });
 
   it('birthdays の形が違えば壊れたデータ', () => {

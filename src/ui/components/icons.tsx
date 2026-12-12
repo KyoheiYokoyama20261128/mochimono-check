@@ -77,6 +77,14 @@ export const PencilIcon = (p: IconProps) => (
     <path d="M13.5 6.5l4 4" />
   </Svg>
 );
+/** 子どもモード（にこにこの顔。design.md 5.14） */
+export const SmileIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+    <path d="M9 9.5v.5M15 9.5v.5" />
+  </Svg>
+);
 export const ResetIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 4v6h6" />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type TouchEvent } from 'react';
 
 /** 長押しとみなす時間（design.md 5.13） */
 export const LONG_PRESS_MS = 500;
@@ -12,7 +12,7 @@ const MOVE_TOLERANCE_PX = 10;
  */
 export function useLongPress(onLongPress: (() => void) | undefined, ms: number = LONG_PRESS_MS) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const fired = useRef(false);
 
   const cancel = useCallback(() => {
@@ -28,7 +28,7 @@ export function useLongPress(onLongPress: (() => void) | undefined, ms: number =
       fired.current = false;
       if (onLongPress === undefined || (e.pointerType === 'mouse' && e.button !== 0)) return;
       cancel();
-      start.current = { x: e.clientX, y: e.clientY };
+      start.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       timer.current = setTimeout(() => {
         timer.current = null;
         fired.current = true;
@@ -37,11 +37,18 @@ export function useLongPress(onLongPress: (() => void) | undefined, ms: number =
     },
     onPointerMove: (e: PointerEvent) => {
       const s = start.current;
-      if (s !== null && Math.hypot(e.clientX - s.x, e.clientY - s.y) > MOVE_TOLERANCE_PX) cancel();
+      if (s !== null && s.pointerId === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > MOVE_TOLERANCE_PX) cancel();
     },
     onPointerUp: cancel,
+    // 指で長押ししたあと離したときのクリックを出さない。出すと、開いたばかりのシートの背景に当たってシートが閉じる
+    onTouchEnd: (e: TouchEvent) => {
+      if (fired.current && e.cancelable) e.preventDefault();
+    },
     onPointerCancel: cancel,
-    onPointerLeave: cancel,
+    // 押している指が離れたときだけやめる（Android の Chrome は長押しの途中で別のポインター（マウス）の leave を出す）
+    onPointerLeave: (e: PointerEvent) => {
+      if (start.current?.pointerId === e.pointerId) cancel();
+    },
     // iPhone の長押しのメニュー・PC の右クリックのメニューを出さない
     onContextMenu: (e: MouseEvent) => {
       if (onLongPress !== undefined) e.preventDefault();

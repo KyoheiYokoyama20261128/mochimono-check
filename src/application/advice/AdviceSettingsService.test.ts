@@ -12,7 +12,9 @@ describe('AdviceSettingsService', () => {
     await service.update({ adviceTarget: 'selected' });
     await service.setAdviceEnabled('a', true);
     await service.setWeekendDayOff('b', false);
+    await service.update({ kidsMode: true });
     const s = await service.load();
+    expect(s.kidsMode).toBe(true);
     expect(s.isAdviceEnabledFor('a')).toBe(true);
     expect(s.isAdviceEnabledFor('c')).toBe(false);
     expect(s.treatsWeekendAsDayOff('b')).toBe(false);
