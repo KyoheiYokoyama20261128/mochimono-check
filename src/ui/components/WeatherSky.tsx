@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { skyViewLabel, skyViewOf, windLevelLabel, type SkyScene, type SkySceneInput, type WindLevel } from '../../domain/weather/skyScene';
 import { seasonalDecorationLabel, type SeasonalDecoration } from '../../domain/weather/seasonalScene';
+import { KOINOBORI_IMAGES, SEASONAL_IMAGES, seasonalImageUrl } from '../../config/seasonalImages';
 import { weatherLabel, type WeatherKind } from '../../domain/weather/weatherCode';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useServices } from '../ServiceContext';
@@ -28,7 +29,8 @@ type Vars = CSSProperties & Record<`--${string}`, string>;
  * ground（電車パレード）を渡すと、空の下の地面に置き、空の中を電車が走る1枚の景色にする（Q-A34）。
  * ground は天気が届く前後で同じ位置（最初の子）に置き、作り直されない（走っている電車が最初からにならない）ようにする。
  * 視差効果を減らす設定では止めて表示する。ただし端末ごとの設定「視差効果を減らす設定でも空を動かす」がオンなら動かす。
- * season（季節の飾り）・balloons（誕生日の風船）は空の中に重ねて描く（5.3b・Q-A46）。天気が届くまでは描かない
+ * season（季節の飾り）・balloons（誕生日の風船）は空の中に重ねて描く（5.3b・Q-A46）。天気が届くまでは描かない。
+ * 季節の飾りはいらすとやの絵なので、電車パレードが無い（出典の表記が無い）ときは空に「イラスト：いらすとや」を出す
  */
 export function WeatherSky({
   weather,
@@ -67,6 +69,8 @@ export function WeatherSky({
     '--tilt': `${m.tilt}deg`,
     '--drift': `${m.drift}px`,
     '--sock-angle': `${m.sock}deg`,
+    // こいのぼりは吹き流しの角度の 0.6 倍（そのままだと垂れた鯉どうしが重なる）
+    '--koi-angle': `${m.sock * 0.6}deg`,
   };
   const kindClass = view.split ? `sky--split sky--${view.morning.kind}-${view.evening.kind}` : `sky--${view.scene.kind}`;
   const weatherText = view.split
@@ -103,20 +107,20 @@ export function WeatherSky({
       <Gusts count={m.gusts} seconds={m.gust} />
       {season !== null && <SeasonLayer season={season} />}
       {balloons && <Balloons />}
-      <span className="sky__pole">
+      <span className={season === 'koinobori' ? 'sky__pole sky__pole--koi' : 'sky__pole'}>
         {season === 'koinobori' ? (
-          // こいのぼり（4/20〜5/5）は吹き流しの代わり。風の強さの角度で泳ぐ
-          ['black', 'red', 'blue'].map((color, i) => (
-            <span
-              key={color}
-              className={`sky__koi sky__koi--${color}`}
-              style={{ top: `${2 + i * 15}px`, '--d': `${m.flutter * (1 + i * 0.15)}s` } as Vars}
-            />
-          ))
+          // こいのぼり（4/20〜5/5）は吹き流しの代わり。吹き流し・鯉は風の強さの角度で泳ぐ（頭がポール側）
+          <>
+            <DecoImage name={KOINOBORI_IMAGES.pole} className="sky__koi-pole" />
+            {KOINOBORI_IMAGES.parts.map((part, i) => (
+              <DecoImage key={part} name={`koi-${part}`} className={`sky__koi sky__koi--${part}`} style={{ '--d': `${m.flutter * (1 + i * 0.15)}s` }} />
+            ))}
+          </>
         ) : (
           <span className="sky__sock" style={{ '--d': `${m.flutter}s` } as Vars} />
         )}
       </span>
+      {season !== null && !withGround && <span className="sky__credit">イラスト：いらすとや</span>}
       <span className="sky__label" aria-hidden="true">
         {weatherText}・風 {wind.windSpeed}m/s {windLevelLabel(wind.wind)}
       </span>
@@ -131,50 +135,35 @@ function sceneLabel(label: string, season: SeasonalDecoration | null, balloons: 
   return parts.join('、');
 }
 
-/** 舞うもの（花びら・落ち葉）の数と形 */
-const FALLING_DECO: Partial<Record<SeasonalDecoration, { count: number; seconds: number; className: string; glyphs?: readonly string[] }>> = {
-  hinamatsuri: { count: 8, seconds: 6, className: 'sky__petal sky__petal--peach' },
-  sakura: { count: 12, seconds: 6.5, className: 'sky__petal' },
-  autumnLeaves: { count: 8, seconds: 7, className: 'sky__leaf', glyphs: ['🍁', '🍂'] },
-};
-
-/** 地面（空の下の端）に置くもの */
-const GROUND_DECO: Partial<Record<SeasonalDecoration, string>> = {
-  hinamatsuri: '🎎',
-  tanabata: '🎋',
-  halloween: '🎃',
-  christmas: '🎄',
-};
+/** 飾りの絵。読み上げは空の読み上げ名（「季節の飾り：…」）でまとめて出すので、絵そのものは読ませない */
+function DecoImage({ name, className, style }: { name: string; className: string; style?: Vars }) {
+  return <img className={className} src={seasonalImageUrl(name)} alt="" aria-hidden="true" draggable={false} style={style} />;
+}
 
 /**
- * 季節の飾り（5.3b）。絵文字と CSS で描く。動きは --d（長さ）・--delay（ずらし）で渡し、
+ * 季節の飾り（5.3b・Q-A48）。いらすとやの絵を CSS で動かす。動きは --d（長さ）・--delay（ずらし）で渡し、
  * 視差効果を減らす設定で止めるときは、--x・--y の位置に止めて描く
  */
 function SeasonLayer({ season }: { season: SeasonalDecoration }) {
-  const falling = FALLING_DECO[season];
-  const ground = GROUND_DECO[season];
+  const { ground, flyer, swaying, falling } = SEASONAL_IMAGES[season];
   return (
     <>
       {falling !== undefined &&
-        Array.from({ length: falling.count }, (_, i) => {
-          const style: Vars = {
-            left: `${(i * 29 + 7) % 100}%`,
-            '--d': `${falling.seconds * (0.8 + spread(i + 2) * 0.4)}s`,
-            '--delay': `${-spread(i) * falling.seconds}s`,
-            '--y': `${Math.round(spread(i + 5) * 70)}px`,
-            '--turn': `${Math.round(spread(i + 1) * 360)}deg`,
-          };
-          return (
-            <span key={`f${i}`} className={falling.className} style={style}>
-              {falling.glyphs?.[i % falling.glyphs.length]}
-            </span>
-          );
-        })}
-      {season === 'newYear' && (
-        <span className="sky__kite" style={{ '--d': '3.2s' } as Vars}>
-          🪁
-        </span>
-      )}
+        Array.from({ length: falling.count }, (_, i) => (
+          <DecoImage
+            key={`f${i}`}
+            name={falling.images[i % falling.images.length]!}
+            className="sky__petal"
+            style={{
+              left: `${(i * 29 + 7) % 100}%`,
+              '--d': `${falling.seconds * (0.8 + spread(i + 2) * 0.4)}s`,
+              '--delay': `${-spread(i) * falling.seconds}s`,
+              '--y': `${Math.round(spread(i + 5) * 70)}px`,
+              '--turn': `${Math.round(spread(i + 1) * 360)}deg`,
+            }}
+          />
+        ))}
+      {swaying !== undefined && <DecoImage name={swaying} className="sky__kite" style={{ '--d': '3.2s' }} />}
       {season === 'tanabata' &&
         Array.from({ length: 7 }, (_, i) => (
           <span
@@ -185,18 +174,10 @@ function SeasonLayer({ season }: { season: SeasonalDecoration }) {
             ✦
           </span>
         ))}
-      {season === 'halloween' &&
-        [0, 1].map((i) => (
-          <span key={`b${i}`} className="sky__flyer sky__flyer--bat" style={{ top: `${30 + i * 16}px`, '--d': `${9 + i * 3}s`, '--delay': `${-i * 5}s`, '--at': String(0.3 + i * 0.35) } as Vars}>
-            🦇
-          </span>
-        ))}
-      {season === 'christmas' && (
-        <span className="sky__flyer sky__flyer--sleigh" style={{ top: '34px', '--d': '14s', '--delay': '-3s', '--at': '0.55' } as Vars}>
-          🦌🦌🛷🎅
-        </span>
+      {flyer !== undefined && (
+        <DecoImage name={flyer.image} className="sky__flyer" style={{ '--d': `${flyer.seconds}s`, '--delay': '-3s', '--at': '0.55' }} />
       )}
-      {ground !== undefined && <span className="sky__ground-deco">{ground}</span>}
+      {ground !== undefined && <DecoImage name={ground} className="sky__ground-deco" />}
     </>
   );
 }
