@@ -24,6 +24,7 @@
 - `npm test` テスト実行
 - `npm run build` 本番ビルド
 - `npm run lint` Lint
+- `npm run e2e` 画面を通しで確かめるテスト（Playwright。開発サーバーを自分で立ち上げる。design.md 7.1）
 - `npm --prefix worker test` 中継サーバーのテスト（`worker/` 作成後）／デプロイは `worker/` で `npx wrangler deploy`
 
 ## アーキテクチャ（レイヤー）
@@ -99,6 +100,7 @@
 - アプリケーション層は `InMemoryChecklistRepository` と固定の Clock / IdGenerator でテスト
 - Mapper・LocalStorage 実装・バックアップは往復変換（保存→読み込みで同じになる）と壊れたデータの扱いをテスト
 - テストファイルは対象と同じディレクトリに `*.test.ts`
+- 画面をまたぐ主な流れは通しのテスト（`e2e/`、design.md 7.1）。主な流れを変えたら直す。外部のサービスには接続しない（`e2e/support.ts`）
 
 ## UI 方針
 - スマホの片手操作前提。タップ領域は最小 48×48pt、持ち物の行は行全体をタップ可能に
