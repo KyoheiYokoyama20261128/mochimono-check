@@ -8,6 +8,9 @@
  * - オフライン: ブラウザの offline（DevTools・Playwright の setOffline）で全部の通信が失敗する
  * - window.__fakeShared: パートナーの操作をまねる（addPartner / partnerToggle / partnerReset / partnerDeleteList / partnerRemoveMe）
  */
+import { StampService } from '../application/stamps/StampService';
+import { SupabaseStampRepository } from '../infrastructure/supabase/SupabaseStampRepository';
+import { FakeStampRemoteApi } from '../testing/FakeStampRemoteApi';
 import { LocalDeviceUiStateStore } from '../infrastructure/device/LocalDeviceUiStateStore';
 import { LocalParadeMotionPreferenceStore } from '../infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from '../infrastructure/motion/LocalSkyPreferenceStore';
@@ -264,6 +267,7 @@ export function createFakeAppRuntime(): AppRuntime {
     'fetchSettings',
   ]);
   const infoApi = withNetwork(new FakeInfoRemoteApi(), ['fetchSources']);
+  const stampApi = withNetwork(new FakeStampRemoteApi(), ['fetchStamps']);
 
   return {
     mode: 'shared',
@@ -289,6 +293,7 @@ export function createFakeAppRuntime(): AppRuntime {
           sky,
           device,
           share,
+          stamps: new StampService(new SupabaseStampRepository(stampApi, m.householdId, { lifecycle }), clock),
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
             settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),

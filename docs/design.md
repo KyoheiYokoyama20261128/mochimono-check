@@ -1047,7 +1047,7 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 - `StampService.stamp(day)`: 「取得 → 無ければ足して保存」。`load()`・`subscribe()`。
 
 #### 保存
-- ローカルモード: localStorage の別のキー `mochimono-check:stamps:v1`（`{ schemaVersion: 1, stamps: [{ day: "2026-12-11", stampedAt: "…Z" }] }`）。壊れていれば空として扱う（上書きしない）。新しい形式なら読まず・上書きしない。バックアップには入れない（登録情報・アドバイスと同じ）。
+- ローカルモード: localStorage の別のキー `mochimono-check:stamps:v1`（`{ schemaVersion: 1, stamps: [{ day: "2026-12-11", stampedAt: "…Z" }] }`）。壊れていれば空として扱う（次に押したときに書き直す）。新しい形式なら読まず・上書きしない。バックアップには入れない（登録情報・アドバイスと同じ）。
 - 共有モード: テーブル `household_stamps`（`household_id`・`day date`・`stamped_at timestamptz`。主キーは `(household_id, day)`。世帯を消すと消える）。RLS で自分の世帯だけ select。書き込みは RPC `add_stamp(p_day date)` だけ（無ければ入れる・あれば何もしない。サーバーの今日の前後7日の外は `invalid_payload`）。Realtime で相手が押したスタンプも届く。`20261215002200_household_stamps.sql`、pgTAP 22。
 
 #### テスト
