@@ -158,7 +158,7 @@ describe('sendPush', () => {
   const message: PushMessage = { title: '通知のテスト', body: 'この端末に通知が届きます。', path: '/', tag: 'test' };
   const now = new Date('2026-12-12T11:30:00Z');
 
-  async function setUp(status: number | 'throw') {
+  async function setUp(status: number | 'throw', body: string | null = null) {
     const s = await newSubscriber();
     const keys = await importVapidKeys(await newVapidJwk());
     const target: PushTarget = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: s.p256dh, auth: s.authText };
@@ -166,7 +166,7 @@ describe('sendPush', () => {
     const fetchImpl = async (url: string, init: RequestInit) => {
       calls.push({ url, init });
       if (status === 'throw') throw new TypeError('network');
-      return new Response(null, { status });
+      return new Response(body, { status });
     };
     return { s, keys, target, calls, fetchImpl };
   }
@@ -196,6 +196,22 @@ describe('sendPush', () => {
       ['throw', { kind: 'failed', status: null }],
     ] as const) {
       const { keys, target, fetchImpl } = await setUp(status);
+      expect(await sendPush(fetchImpl, target, message, keys, 'https://example.github.io/app/', { ttlSeconds: 600, now })).toEqual(expected);
+    }
+  });
+
+  it('断られたら、理由の印（JSON の reason が英字だけのとき）を読む。ほかの文は読まない', async () => {
+    for (const [body, expected] of [
+      ['{"reason":"BadJwtToken"}', { kind: 'failed', status: 403, reason: 'BadJwtToken' }],
+      ['{"reason":"Bad token: secret detail"}', { kind: 'failed', status: 403 }],
+      ['{"reason":"' + 'A'.repeat(31) + '"}', { kind: 'failed', status: 403 }],
+      ['{"reason":1}', { kind: 'failed', status: 403 }],
+      ['["BadJwtToken"]', { kind: 'failed', status: 403 }],
+      ['the key in the authorization header is not valid', { kind: 'failed', status: 403 }],
+      [JSON.stringify({ reason: 'BadJwtToken', padding: 'x'.repeat(2000) }), { kind: 'failed', status: 403 }],
+      [null, { kind: 'failed', status: 403 }],
+    ] as const) {
+      const { keys, target, fetchImpl } = await setUp(403, body);
       expect(await sendPush(fetchImpl, target, message, keys, 'https://example.github.io/app/', { ttlSeconds: 600, now })).toEqual(expected);
     }
   });

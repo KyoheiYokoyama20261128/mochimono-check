@@ -25,8 +25,14 @@ export interface PushTarget {
   auth: string;
 }
 
-/** 送った結果。gone は購読が無くなっている（404・410。記録を消す） */
-export type PushResult = { kind: 'sent' } | { kind: 'gone'; status: number } | { kind: 'failed'; status: number | null };
+/**
+ * 送った結果。gone は購読が無くなっている（404・410。記録を消す）。
+ * failed の reason は、プッシュサービスが断った理由の印（Apple の BadJwtToken など。英字だけ）
+ */
+export type PushResult =
+  | { kind: 'sent' }
+  | { kind: 'gone'; status: number }
+  | { kind: 'failed'; status: number | null; reason?: string };
 
 /** 鍵の文字列（JWK の JSON）が正しくない */
 export class VapidKeyError extends Error {
@@ -43,6 +49,10 @@ const RECORD_SIZE = 4096;
 export const VAPID_JWT_TTL_SECONDS = 12 * 60 * 60;
 /** プッシュサービスへの送信の待ち時間 */
 export const PUSH_SEND_TIMEOUT_MS = 8_000;
+/** 断った理由を読む本文の大きさの上限（Apple は {"reason":"BadJwtToken"} のような小さな JSON） */
+const REJECTION_BODY_MAX_BYTES = 1024;
+/** 断った理由の印の形（英字だけ。決まった印だけを残し、ほかの文は読まない） */
+const REJECTION_REASON = /^[A-Za-z]{1,30}$/u;
 
 const encoder = new TextEncoder();
 
@@ -189,8 +199,49 @@ export async function sendPush(
   } finally {
     clearTimeout(timer);
   }
-  // 本文は読まずに捨てる（中身はログに出さない）
-  await res.body?.cancel().catch(() => undefined);
-  if (res.status === 404 || res.status === 410) return { kind: 'gone', status: res.status };
-  return res.ok ? { kind: 'sent' } : { kind: 'failed', status: res.status };
+  if (res.ok || res.status === 404 || res.status === 410) {
+    // 本文は読まずに捨てる
+    await res.body?.cancel().catch(() => undefined);
+    return res.ok ? { kind: 'sent' } : { kind: 'gone', status: res.status };
+  }
+  // 断られたときだけ、理由の印（英字だけ）を読む。ほかの文は読まない・残さない
+  const reason = await rejectionReason(res);
+  return reason === null ? { kind: 'failed', status: res.status } : { kind: 'failed', status: res.status, reason };
+}
+
+/** プッシュサービスが断った理由の印（JSON の reason が英字だけのとき）。読めない・形が違えば null */
+export async function rejectionReason(res: Response): Promise<string | null> {
+  const text = await readCapped(res, REJECTION_BODY_MAX_BYTES);
+  if (text === null) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const reason = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as { reason?: unknown }).reason : undefined;
+  return typeof reason === 'string' && REJECTION_REASON.test(reason) ? reason : null;
+}
+
+/** 本文を上限まで読む。上限を超える・読めなければ null（残りは捨てる） */
+async function readCapped(res: Response, maxBytes: number): Promise<string | null> {
+  if (res.body === null) return null;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return new TextDecoder().decode(concat(...chunks));
 }

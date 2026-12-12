@@ -1,5 +1,5 @@
 import { parsePushConfigResponse, parsePushSendResponse } from '../../../contract/push';
-import type { PushRelay } from '../../application/push/PushService';
+import { PushTestError, type PushRelay } from '../../application/push/PushService';
 import { RelayCallError, type RelayClient } from '../relay/RelayClient';
 
 /** 中継サーバーの待ち時間（通知の端点はどれも軽い） */
@@ -13,6 +13,15 @@ export class NotSignedInError extends Error {
     super('ログインしていません');
     this.name = 'NotSignedInError';
   }
+}
+
+/** 試しに送るの失敗を、画面に出す PushTestError にする（429 は上限、401 はログインを確かめられない） */
+function pushTestErrorOf(e: unknown): unknown {
+  if (e instanceof NotSignedInError) return new PushTestError('signedOut', null, { cause: e });
+  if (!(e instanceof RelayCallError)) return e;
+  if (e.reason === 'limit') return new PushTestError('limit', e.detail, { cause: e });
+  if (e.status === 401) return new PushTestError('signedOut', e.detail, { cause: e });
+  return new PushTestError('unavailable', e.detail, { cause: e });
 }
 
 /** 中継サーバーの通知の端点（/v1/push/*。design.md 5.17） */
@@ -40,10 +49,16 @@ export class RelayPushApi implements PushRelay {
     await this.client.post('/v1/push/ready', { checklistId }, PUSH_RELAY_TIMEOUT_MS, undefined, await this.requireToken());
   }
 
+  /** 失敗は PushTestError（文に原因の印が付き、画面にそのまま出る） */
   async sendTest(endpoint: string): Promise<number> {
-    const raw = await this.client.post('/v1/push/test', { endpoint }, PUSH_RELAY_TIMEOUT_MS, undefined, await this.requireToken());
+    let raw: unknown;
+    try {
+      raw = await this.client.post('/v1/push/test', { endpoint }, PUSH_RELAY_TIMEOUT_MS, undefined, await this.requireToken());
+    } catch (e) {
+      throw pushTestErrorOf(e);
+    }
     const parsed = parsePushSendResponse(raw);
-    if (parsed === null) throw new RelayCallError('unavailable', 200, undefined, 'bad_response');
+    if (parsed === null) throw new PushTestError('unavailable', 'bad_response');
     return parsed.sent;
   }
 

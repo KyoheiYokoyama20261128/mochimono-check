@@ -136,6 +136,15 @@ export class SupabaseAdmin {
     return body.id;
   }
 
+  /**
+   * サービスの鍵で表を読めるかを確かめる（読むのは id 1件だけ）。読めなければ SupabaseError。
+   * 鍵・URL が違っても /auth/v1/user は 401 になるので、本人を確かめられなかったときに
+   * 鍵の間違い（supabase_<状態番号>）とログインの切れ（unauthorized）を見分けるのに使う
+   */
+  async checkServiceKey(): Promise<void> {
+    await this.select('household_members', { select: 'id', limit: '1' });
+  }
+
   /** その人の世帯のメンバーの行（世帯に入っていなければ null） */
   async memberOf(userId: string): Promise<MemberRow | null> {
     const found = await this.select('household_members', { select: 'id,household_id,display_name', user_id: `eq.${userId}`, limit: '1' });

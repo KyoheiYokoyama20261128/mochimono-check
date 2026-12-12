@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { PushTestError } from '../../application/push/PushService';
+import { UserFacingError } from '../../application/errors';
 import { RelayCallError, RelayClient } from '../relay/RelayClient';
 import { NotSignedInError, RelayPushApi } from './RelayPushApi';
 
@@ -43,6 +45,40 @@ describe('RelayPushApi（design.md 5.17）', () => {
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ checklistId: 'c0000000-0000-4000-8000-000000000001' });
     expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ endpoint: 'https://web.push.apple.com/Q' });
     expect(calls[0]?.init.credentials).toBe('omit');
+  });
+
+  it('試しに送るの失敗は、原因の印を付けた文（画面にそのまま出る）にする', async () => {
+    const endpoint = 'https://web.push.apple.com/Q';
+    const cases: [Response, PushTestError['reason'], string][] = [
+      [
+        json(502, { error: { code: 'upstream_error', message: 'x', detail: 'supabase_403' } }),
+        'unavailable',
+        '試しの通知を送れませんでした。（原因: supabase_403）',
+      ],
+      [
+        json(502, { error: { code: 'upstream_error', message: 'x', detail: 'push_403_BadJwtToken' } }),
+        'unavailable',
+        '試しの通知を送れませんでした。（原因: push_403_BadJwtToken）',
+      ],
+      [json(500, { error: { code: 'internal', message: 'x' } }), 'unavailable', '試しの通知を送れませんでした。（原因: relay_500）'],
+      [
+        json(401, { error: { code: 'unauthorized', message: 'x', detail: 'no_household' } }),
+        'signedOut',
+        'ログインを確かめられませんでした。ログアウトして、もう一度ログインしてください。（原因: no_household）',
+      ],
+      [json(429, { error: { code: 'daily_limit', message: 'x' } }), 'limit', '今日は通知を送れる回数を使い切りました。明日またお試しください。'],
+      [json(200, { sent: 'x' }), 'unavailable', '試しの通知を送れませんでした。（原因: bad_response）'],
+    ];
+    for (const [response, reason, text] of cases) {
+      const error = await setup(() => response.clone()).api.sendTest(endpoint).catch((e: unknown) => e);
+      // UserFacingError なので、画面（errorMessage）は文をそのまま出す
+      expect(error).toBeInstanceOf(PushTestError);
+      expect(error).toBeInstanceOf(UserFacingError);
+      expect((error as PushTestError).reason).toBe(reason);
+      expect((error as PushTestError).message).toBe(text);
+    }
+    const signedOut = await setup(() => json(200, { sent: 1 }), null).api.sendTest(endpoint).catch((e: unknown) => e);
+    expect((signedOut as PushTestError).message).toBe('ログインを確かめられませんでした。ログアウトして、もう一度ログインしてください。');
   });
 
   it('ログインしていなければ送らない', async () => {

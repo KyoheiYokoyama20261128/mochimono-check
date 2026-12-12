@@ -82,7 +82,10 @@ export async function viaSupabase<T>(run: () => Promise<T>): Promise<T> {
 
 const BEARER = /^Bearer ([A-Za-z0-9._~+/-]+=*)$/u;
 
-/** ログインのトークンで本人を確かめ、その人の世帯のメンバーの行を返す。確かめられなければ 401 */
+/**
+ * ログインのトークンで本人を確かめ、その人の世帯のメンバーの行を返す。確かめられなければ 401。
+ * サービスの鍵が違うために確かめられないときは 502（supabase_<状態番号>）
+ */
 async function authenticate(request: Request, admin: SupabaseAdmin): Promise<MemberRow> {
   const match = BEARER.exec(request.headers.get('Authorization') ?? '');
   const token = match?.[1];
@@ -91,7 +94,11 @@ async function authenticate(request: Request, admin: SupabaseAdmin): Promise<Mem
   try {
     userId = await viaSupabase(() => admin.userIdOf(token));
   } catch (e) {
-    if (e instanceof InvalidTokenError) throw new RelayError('unauthorized');
+    if (e instanceof InvalidTokenError) {
+      // サービスの鍵・URL が違っても 401 になる。鍵で読めなければ supabase_<状態番号> の 502 にして見分ける
+      await viaSupabase(() => admin.checkServiceKey());
+      throw new RelayError('unauthorized');
+    }
     throw e;
   }
   const member = await viaSupabase(() => admin.memberOf(userId));
@@ -126,7 +133,11 @@ export async function deliver(
   const sent = results.filter((r) => r.kind === 'sent').length;
   // 件数と状態番号だけを残す
   const failed = results.flatMap((r) => (r.kind === 'failed' ? [r.status ?? 'network'] : []));
-  deps.log(JSON.stringify({ push: message.tag.split(':')[0], targets: targets.length, sent, gone: gone.length, failed }));
+  // 断った理由の印（Apple の BadJwtToken など。英字だけ）。あるときだけ残す
+  const reasons = results.flatMap((r) => (r.kind === 'failed' && r.reason !== undefined ? [r.reason] : []));
+  deps.log(
+    JSON.stringify({ push: message.tag.split(':')[0], targets: targets.length, sent, gone: gone.length, failed, ...(reasons.length > 0 ? { reasons } : {}) }),
+  );
   return { sent, results };
 }
 
@@ -188,6 +199,9 @@ export async function pushTest(request: Request, env: Env, deps: PushDeps): Prom
   if (targets.length === 0) return { sent: 0 };
   const { sent, results } = await deliver(targets, testNotice(), PUSH_TTL_SECONDS.test, ctx, deps);
   const failed = results.find((r): r is Extract<PushResult, { kind: 'failed' }> => r.kind === 'failed');
-  if (failed !== undefined) throw new RelayError('upstream_error', `push_${failed.status ?? 'network'}`);
+  if (failed !== undefined) {
+    // 原因の印は push_<状態番号>（理由の印があれば push_403_BadJwtToken のように後ろに付ける。画面にも出る）
+    throw new RelayError('upstream_error', `push_${failed.status ?? 'network'}${failed.reason === undefined ? '' : `_${failed.reason}`}`);
+  }
   return { sent };
 }
