@@ -1651,3 +1651,64 @@
   overflow-wrap: anywhere;
   color: var(--color-text);
 }
+
+/* ---- 取り消しの知らせ（リセットの「元に戻す」。design.md 5.12） ---- */
+.undo-toast {
+  position: fixed;
+  left: calc(var(--space-4) + var(--safe-left));
+  right: calc(var(--space-4) + var(--safe-right));
+  bottom: calc(var(--bar-height) + var(--safe-bottom) + var(--space-2));
+  z-index: 11;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-small);
+  /* 文字色と背景色を入れ替えた色（ライト・ダークのどちらでも目立ち、濃さも足りる） */
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  animation: undo-toast-in 0.2s ease-out;
+}
+
+.undo-toast__message {
+  flex: 1;
+  font-weight: 600;
+}
+
+.undo-toast__action {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-accent-soft);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.undo-toast__action:active {
+  background: rgb(127 127 127 / 0.25);
+}
+
+.undo-toast__action:disabled {
+  opacity: 0.6;
+}
+
+@keyframes undo-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast {
+    animation: none;
+  }
+}

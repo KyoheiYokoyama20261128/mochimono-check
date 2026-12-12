@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Checklist, defaultDuplicateName, type ChecklistSnapshot } from './Checklist';
-import { DomainError, ItemNotFoundError, ValidationError } from './errors';
+import { Checklist, defaultDuplicateName, resetUndoOf, type ChecklistSnapshot } from './Checklist';
+import { DomainError, ItemNotFoundError, ResetUndoUnavailableError, ValidationError } from './errors';
 import { LocalDate } from '../shared/LocalDate';
 
 /** 数える日（曜日付きの持ち物が無いリストでは、どの日でも結果は同じ。design.md 5.9） */
@@ -402,6 +402,98 @@ describe('reset', () => {
   it('checkedAt がすべて now 以前なら lastResetAt = now', () => {
     const c = withItems().toggleItem('a', at(10)).reset(at(20));
     expect(c.lastResetAt).toEqual(at(20));
+  });
+});
+
+describe('リセットの「元に戻す」（5.12）', () => {
+  /** a・b をチェックしてから m2 がリセットした（その前に m1 がリセット済み） */
+  function resetOnce() {
+    const before = withItems()
+      .reset(at(5), 'm1')
+      .toggleItem('a', at(6), 'm1')
+      .toggleItem('b', at(7), 'm2');
+    const after = before.reset(at(10), 'm2');
+    return { before, after, undo: resetUndoOf(before, after) };
+  }
+
+  it('resetUndoOf はリセット前の lastResetAt・lastResetBy と、このリセットの時刻を持つ', () => {
+    const { undo } = resetOnce();
+    expect(undo.checklistId).toBe('c1');
+    expect(undo.resetAt).toEqual(at(10));
+    expect(undo.previousResetAt).toEqual(at(5));
+    expect(undo.previousResetBy).toBe('m1');
+    expect(undo.removedItems).toEqual([]);
+  });
+
+  it('元に戻すとリセット前のチェックが戻り、lastResetAt・lastResetBy も戻る。updatedAt は now', () => {
+    const { after, undo } = resetOnce();
+    expect(after.checkedCount(DAY)).toBe(0);
+    const c = after.undoReset(undo, at(11));
+    expect(c.isItemChecked('a')).toBe(true);
+    expect(c.isItemChecked('b')).toBe(true);
+    expect(c.isItemChecked('c')).toBe(false);
+    expect(c.lastResetAt).toEqual(at(5));
+    expect(c.lastResetBy).toBe('m1');
+    expect(c.updatedAt).toEqual(at(11));
+  });
+
+  it('リセットのあとにしたチェックは残る（外したものは外れたまま）', () => {
+    const { after, undo } = resetOnce();
+    const changed = after.toggleItem('c', at(11), 'm1').toggleItem('a', at(12), 'm1').toggleItem('a', at(13), 'm1');
+    const c = changed.undoReset(undo, at(14));
+    expect(c.isItemChecked('c')).toBe(true);
+    // a はリセットのあとにチェックして外したので、外れたまま（最後の操作を残す）
+    expect(c.isItemChecked('a')).toBe(false);
+    expect(c.isItemChecked('b')).toBe(true);
+  });
+
+  it('一度もリセットしていなかったリストは lastResetAt・lastResetBy が null に戻る', () => {
+    const before = withItems().toggleItem('a', at(4), 'm1');
+    const after = before.reset(at(5), 'm2');
+    const c = after.undoReset(resetUndoOf(before, after), at(6));
+    expect(c.lastResetAt).toBeNull();
+    expect(c.lastResetBy).toBeNull();
+    expect(c.isItemChecked('a')).toBe(true);
+  });
+
+  it('リセットで削除した今回だけの持ち物を並び順どおりに戻す', () => {
+    const before = withItems()
+      .addItem({ id: 'x', name: 'お弁当', onlyOn: LocalDate.of(2026, 11, 27) }, at(4))
+      .moveItem('x', 1, at(5))
+      .toggleItem('x', at(6));
+    const after = before.reset(at(10), null, DAY);
+    expect(ids(after)).toEqual(['a', 'b', 'c']);
+    const undo = resetUndoOf(before, after);
+    expect(undo.removedItems.map((i) => i.id)).toEqual(['x']);
+    const c = after.undoReset(undo, at(11));
+    expect(ids(c)).toEqual(['a', 'x', 'b', 'c']);
+    expect(c.isItemChecked('x')).toBe(true);
+  });
+
+  it('戻す持ち物がすでにあれば足さない', () => {
+    const before = withItems().addItem({ id: 'x', name: 'お弁当', onlyOn: LocalDate.of(2026, 11, 27) }, at(4));
+    const after = before.reset(at(10), null, DAY);
+    const undo = resetUndoOf(before, after);
+    const readded = after.addItem({ id: 'x', name: 'お弁当' }, at(11));
+    expect(ids(readded.undoReset(undo, at(12)))).toEqual(['a', 'b', 'c', 'x']);
+  });
+
+  it('その後に別のリセットがあったら ResetUndoUnavailableError', () => {
+    const { after, undo } = resetOnce();
+    const again = after.toggleItem('a', at(11)).reset(at(12), 'm1');
+    expect(() => again.undoReset(undo, at(13))).toThrow(ResetUndoUnavailableError);
+  });
+
+  it('別のリストの記録なら DomainError', () => {
+    const { undo } = resetOnce();
+    const other = Checklist.create({ id: 'c2', name: '旅行', now: at(0) }).reset(at(10));
+    expect(() => other.undoReset(undo, at(11))).toThrow(DomainError);
+  });
+
+  it('resetUndoOf はリセットしていないリスト・別のリストでは DomainError', () => {
+    const c = withItems();
+    expect(() => resetUndoOf(c, c)).toThrow(DomainError);
+    expect(() => resetUndoOf(c, Checklist.create({ id: 'c2', name: '旅行', now: at(0) }).reset(at(1)))).toThrow(DomainError);
   });
 });
 

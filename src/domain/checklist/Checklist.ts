@@ -1,4 +1,4 @@
-import { DomainError, ItemNotFoundError, ValidationError } from './errors';
+import { DomainError, ItemNotFoundError, ResetUndoUnavailableError, ValidationError } from './errors';
 import { Item, type ItemIconId, type ItemId, type ItemSnapshot } from './Item';
 import {
   NAME_MAX_LENGTH,
@@ -61,6 +61,35 @@ function isCheckValid(checkedAtMs: number | null, lastResetAtMs: number | null):
   if (checkedAtMs === null) return false;
   if (lastResetAtMs !== null && checkedAtMs <= lastResetAtMs) return false;
   return true;
+}
+
+/**
+ * リセットを元に戻すための記録（5.12）。resetUndoOf でリセット前後のリストから作り、Checklist.undoReset に渡す
+ */
+export interface ResetUndo {
+  readonly checklistId: ChecklistId;
+  /** このリセットで入れた lastResetAt（この後に別のリセットがあったかを見分ける） */
+  readonly resetAt: Date;
+  /** リセット前の lastResetAt / lastResetBy */
+  readonly previousResetAt: Date | null;
+  readonly previousResetBy: MemberId | null;
+  /** このリセットで削除した終わった今回だけの持ち物（5.10） */
+  readonly removedItems: readonly Item[];
+}
+
+/** リセット前（before）とリセット後（after = before.reset(...)）のリストから、元に戻すための記録を作る（5.12） */
+export function resetUndoOf(before: Checklist, after: Checklist): ResetUndo {
+  if (before.id !== after.id) throw new DomainError('リセットの前後で別のリストです');
+  const resetAt = after.lastResetAt;
+  if (resetAt === null) throw new DomainError('リセットしていないリストです');
+  const kept = new Set(after.items.map((i) => i.id));
+  return {
+    checklistId: before.id,
+    resetAt,
+    previousResetAt: before.lastResetAt,
+    previousResetBy: before.lastResetBy,
+    removedItems: before.items.filter((i) => !kept.has(i.id)),
+  };
 }
 
 function sortItems(items: readonly Item[]): Item[] {
@@ -285,6 +314,28 @@ export class Checklist {
     }
     const items = day === null ? this.items : this.items.filter((i) => !i.isExpiredOn(day));
     return this.copy({ lastResetAtMs, lastResetBy: validateMemberIdOrNull(by, 'by'), items }, now);
+  }
+
+  /**
+   * リセットを元に戻す（5.12）。今の lastResetAt が undo.resetAt と同じ（その後にリセットされていない）ときだけ、
+   * lastResetAt / lastResetBy をリセット前の値に戻し、そのリセットで削除した今回だけの持ち物のうち今のリストに
+   * 無いものを足す（sortOrder 順）。リセットのあとにしたチェックはそのまま残る。updatedAt は now。
+   * その後にリセットされていれば ResetUndoUnavailableError、別のリストの記録なら DomainError
+   */
+  undoReset(undo: ResetUndo, now: Date): Checklist {
+    if (undo.checklistId !== this.id) throw new DomainError('別のリストのリセットは元に戻せません');
+    if (this.lastResetAtMs !== undo.resetAt.getTime()) throw new ResetUndoUnavailableError();
+    const present = new Set(this.items.map((i) => i.id));
+    const restored = undo.removedItems.filter((i) => !present.has(i.id));
+    const previousMs = undo.previousResetAt === null ? null : toTime(undo.previousResetAt, 'previousResetAt');
+    return this.copy(
+      {
+        lastResetAtMs: previousMs,
+        lastResetBy: previousMs === null ? null : validateMemberIdOrNull(undo.previousResetBy, 'previousResetBy'),
+        items: restored.length === 0 ? this.items : sortItems([...this.items, ...restored]),
+      },
+      now,
+    );
   }
 
   /**

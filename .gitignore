@@ -4,6 +4,9 @@ dev-dist
 *.tsbuildinfo
 .DS_Store
 coverage
+# 通しのテスト（Playwright）の結果
+test-results
+playwright-report
 .env*.local
 
 # 実物の資料（PDF・写真）と、そこから作った期待値。個人・園の情報を含むのでコミットしない（docs/design-advice.md 6.4）

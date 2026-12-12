@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
-import type { Checklist } from '../../domain/checklist/Checklist';
+import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
 import { AdviceSheet } from '../components/AdviceSheet';
 import { TrainParade } from '../components/TrainParade';
+import { UndoToast } from '../components/UndoToast';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GearIcon, PencilIcon, ResetIcon } from '../components/icons';
@@ -39,6 +40,9 @@ import { useNow } from '../hooks/useNow';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
+
+/** リセットのあと「元に戻す」を出しておく時間（design.md 5.12） */
+export const RESET_UNDO_MS = 15_000;
 
 /** S2 チェック画面（使う画面）。消し込み・準備OK・最終チェック日時・リセット */
 export function ChecklistPage() {
@@ -75,6 +79,9 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const leaveIfGone = useLeaveOnListNotFound();
   const [error, setError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  // 直前のリセットを元に戻すための記録（design.md 5.12）。null なら「元に戻す」を出さない
+  const [resetUndo, setResetUndo] = useState<ResetUndo | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [adviceOpen, setAdviceOpen] = useState(false);
   // アドバイスのシートの「持ち物に追加」から開く、情報から持ち物を追加するシート（design.md 5.10、design-advice.md 5.2・Q-A43）
   const [infoAdd, setInfoAdd] = useState<InfoItemAddRequest | null>(null);
@@ -112,6 +119,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const toggle = useCallback(
     (itemId: string) => {
       sound.player.prime();
+      // 次の操作をしたら、リセットを元に戻す機会は終わり（design.md 5.12）
+      setResetUndo(null);
       const before = shownRef.current;
       checklistService
         .toggleItem(id, itemId, (after) => {
@@ -130,14 +139,37 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
 
   // 終わった今回だけの持ち物（日付が対象日より前）も、確認に出した個数と同じ日で削除する（design.md 5.10）
   const reset = async () => {
+    let undo: ResetUndo;
     try {
-      await checklistService.reset(id, day);
+      ({ undo } = await checklistService.reset(id, day));
     } catch (e) {
       if (leaveIfGone(e)) return;
       throw e;
     }
     setConfirmingReset(false);
     setError(null);
+    setResetUndo(undo);
+  };
+
+  // リセットのあと一定時間で「元に戻す」を消す（design.md 5.12）
+  useEffect(() => {
+    if (resetUndo === null) return;
+    const timer = setTimeout(() => setResetUndo(null), RESET_UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [resetUndo]);
+
+  const undoReset = async () => {
+    if (resetUndo === null) return;
+    setUndoing(true);
+    try {
+      await checklistService.undoReset(resetUndo);
+      setError(null);
+    } catch (e) {
+      if (!leaveIfGone(e)) setError(errorMessage(e));
+    } finally {
+      setUndoing(false);
+      setResetUndo(null);
+    }
   };
 
   // 情報から持ち物を足す: シートを閉じてから、情報から持ち物を追加するシートを開く（AI の候補か下書きを選ぶ・直してから保存する。
@@ -291,6 +323,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           編集
         </Link>
       </BottomActionBar>
+
+      {resetUndo !== null && (
+        <UndoToast message="リセットしました" actionLabel="元に戻す" onAction={() => void undoReset()} busy={undoing} />
+      )}
 
       {adviceEnabled && (
         <AdviceSheet

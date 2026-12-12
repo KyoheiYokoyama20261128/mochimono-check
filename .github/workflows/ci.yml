@@ -28,3 +28,12 @@ jobs:
       - run: npm --prefix worker ci && npm --prefix worker run typecheck && npm --prefix worker test
       # 型チェック（tsc -b）とビルド。Supabase の変数は渡さず、ローカルモードでビルドする
       - run: npm run build
+      # 画面を通しで確かめるテスト（e2e/。design.md 7.1）。外部のサービスには接続しない
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 7
