@@ -45,7 +45,10 @@ PC が無くても、GitHub と連携した自動デプロイ（Workers Builds�
 | `DAILY_LIMIT_ADVICE` | アドバイスの1日の上限（日本時間で数える） | `50` |
 | `DAILY_LIMIT_EXTRACT` | 読み取りの1日の上限 | `30` |
 | `DAILY_LIMIT_ITEMS` | 「持ち物に追加」の AI の候補の1日の上限（2026-12-07 追加。未設定なら 0 回で、アプリは今までどおりの下書きになる） | `100` |
+| `DAILY_LIMIT_PUSH` | 通知（「相手が準備OK」と「試しに送る」の合計）の1日の上限（2026-12-12 追加。設定は `docs/push-setup.md`） | `100` |
+| `VAPID_SUBJECT` | 通知の送る元の連絡先（プッシュサービスに渡す。アプリの URL） | `https://<ユーザー名>.github.io/mochimono-check/` |
 
+- 通知（プッシュ通知）を使うときは、シークレット `VAPID_PRIVATE_KEY`・`SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY` も登録します（手順は `docs/push-setup.md`）。
 - 開発中に `http://localhost:5173` から試すときは、本番とは別の Worker（`--name` を変える、または `wrangler.toml` の `[env.dev]`）で `ALLOWED_ORIGINS` に足してください。本番の許可オリジンには足さないでください。
 
 ## 4. API キーを登録してデプロイ

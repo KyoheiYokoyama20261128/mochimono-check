@@ -38,7 +38,7 @@ do $$ declare c text; begin
 end $$;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000001","role":"authenticated"}';
 
-select plan(37);
+select plan(39);
 
 -- ===== settings: schema =====
 select has_column('public', 'household_advice_settings', 'notify_checklist_ids', 'notify_checklist_ids exists');
@@ -145,6 +145,22 @@ end $$;
 reset role;
 select is((select count(*) from public.push_subscriptions where endpoint = 'https://web.push.apple.com/A2'), 0::bigint,
   'leaving the household removes the subscriptions');
+
+-- ===== the relay (Cloudflare Workers) reads with the service key, outside RLS =====
+select ok(
+  has_table_privilege('service_role', 'public.push_subscriptions', 'select')
+  and has_table_privilege('service_role', 'public.push_subscriptions', 'delete')
+  and has_table_privilege('service_role', 'public.household_members', 'select')
+  and has_table_privilege('service_role', 'public.household_advice_settings', 'select')
+  and has_table_privilege('service_role', 'public.checklists', 'select')
+  and has_table_privilege('service_role', 'public.items', 'select')
+  and has_table_privilege('service_role', 'public.info_sources', 'select')
+  and has_table_privilege('service_role', 'public.info_entries', 'select'),
+  'the relay (service_role) can read what it needs and delete subscriptions');
+set local role service_role;
+select ok((select count(*) from public.push_subscriptions) > 0,
+  'the relay reads the subscriptions of every member (RLS does not apply to the service key)');
+reset role;
 
 select * from finish();
 rollback;

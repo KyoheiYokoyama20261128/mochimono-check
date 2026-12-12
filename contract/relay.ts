@@ -145,6 +145,8 @@ export function relayErrorDetail(value: unknown): string | null {
 
 export type RelayErrorCode =
   | 'bad_request'
+  /** ログインを確かめられない（通知の端点。design.md 5.17） */
+  | 'unauthorized'
   | 'forbidden_origin'
   | 'not_found'
   | 'method_not_allowed'

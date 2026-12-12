@@ -11,10 +11,11 @@ import {
   type RelayErrorCode,
 } from '../../contract/relay';
 import { readJsonBody } from './body';
-import { parseLimit, tryConsume, type Endpoint } from './dailyLimit';
+import { consumeDaily } from './dailyLimit';
 import type { Env } from './env';
 import { callGemini, isRetryable, UpstreamError, type FetchLike, type GeminiPart, type GeminiRequest } from './gemini';
 import { allowedOrigin, corsHeaders, preflightHeaders } from './origin';
+import { pushConfig, pushReady, pushTest } from './push';
 import {
   adviceResponseSchema,
   adviceSystemInstruction,
@@ -23,6 +24,12 @@ import {
   ITEMS_RESPONSE_SCHEMA,
   ITEMS_SYSTEM_INSTRUCTION,
 } from './prompts';
+import { RelayError } from './relayError';
+
+/** Gemini を呼ぶ端点 */
+type GeminiEndpoint = 'advice' | 'extract' | 'items';
+/** 中継サーバーの端点（ログの endpoint にも使う） */
+type Route = GeminiEndpoint | 'push_config' | 'push_ready' | 'push_test';
 
 /** 中継サーバーの時間切れ（フロントの時間切れ 25秒・90秒・15秒より少し短く） */
 export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000, items: 12_000 } as const;
@@ -54,7 +61,7 @@ interface Attempt {
  * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。3回目は軽いモデル（時間切れはやり直さない。85秒まるごと待つ）
  * - 持ち物の候補: アドバイスと同じく最初から軽いモデル。6秒まで待ち、時間切れ・混雑なら、すぐもう一度（残りの約6秒）
  */
-const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
+const ATTEMPTS: Record<GeminiEndpoint, readonly Attempt[]> = {
   advice: [
     { model: 'fallback', delayMs: 0, maxMs: ADVICE_FIRST_ATTEMPT_MS },
     { model: 'fallback', delayMs: 0 },
@@ -72,6 +79,7 @@ const ATTEMPTS: Record<Endpoint, readonly Attempt[]> = {
 
 const STATUS: Record<RelayErrorCode, number> = {
   bad_request: 400,
+  unauthorized: 401,
   forbidden_origin: 403,
   not_found: 404,
   method_not_allowed: 405,
@@ -83,6 +91,7 @@ const STATUS: Record<RelayErrorCode, number> = {
 
 const MESSAGES: Record<RelayErrorCode, string> = {
   bad_request: 'リクエストの形が正しくありません',
+  unauthorized: 'ログインを確かめられませんでした',
   forbidden_origin: '許可されていないオリジンです',
   not_found: '見つかりません',
   method_not_allowed: 'POST だけ使えます',
@@ -91,16 +100,6 @@ const MESSAGES: Record<RelayErrorCode, string> = {
   upstream_error: 'AI の応答を得られませんでした',
   internal: 'エラーが起きました',
 };
-
-class RelayError extends Error {
-  constructor(
-    readonly code: RelayErrorCode,
-    /** 応答に付ける原因の印（not_configured など） */
-    readonly detail?: string,
-  ) {
-    super(code);
-  }
-}
 
 export interface Deps {
   fetch: FetchLike;
@@ -116,7 +115,7 @@ export interface Deps {
  * 全体で totalMs を超えない。やり直したことはログに残す（状態番号だけ）
  */
 async function callGeminiWithRetry(
-  endpoint: Endpoint,
+  endpoint: GeminiEndpoint,
   req: Omit<GeminiRequest, 'apiKey' | 'model' | 'timeoutMs'>,
   totalMs: number,
   env: Env,
@@ -149,12 +148,22 @@ async function callGeminiWithRetry(
   }
 }
 
-const ROUTES: Record<string, Endpoint> = { '/v1/advice': 'advice', '/v1/extract': 'extract', '/v1/items': 'items' };
+const ROUTES: Record<string, Route> = {
+  '/v1/advice': 'advice',
+  '/v1/extract': 'extract',
+  '/v1/items': 'items',
+  '/v1/push/config': 'push_config',
+  '/v1/push/ready': 'push_ready',
+  '/v1/push/test': 'push_test',
+};
 
-const HANDLERS: Record<Endpoint, (request: Request, env: Env, deps: Deps) => Promise<unknown>> = {
+const HANDLERS: Record<Route, (request: Request, env: Env, deps: Deps) => Promise<unknown>> = {
   advice: (request, env, deps) => advice(request, env, deps),
   extract: (request, env, deps) => extract(request, env, deps),
   items: (request, env, deps) => items(request, env, deps),
+  push_config: (_request, env, deps) => pushConfig(env, deps),
+  push_ready: (request, env, deps) => pushReady(request, env, deps),
+  push_test: (request, env, deps) => pushTest(request, env, deps),
 };
 
 function json(status: number, body: unknown, headers: Record<string, string>): Response {
@@ -168,14 +177,14 @@ function errorResponse(code: RelayErrorCode, headers: Record<string, string>, de
 /** リクエスト1件の処理。ログは回数・ステータスだけ（中身は出さない） */
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
   const path = new URL(request.url).pathname;
-  const endpoint: Endpoint | undefined = ROUTES[path];
+  const endpoint: Route | undefined = ROUTES[path];
   const origin = allowedOrigin(request, env);
   const response = await route(request, env, deps, endpoint, origin);
   deps.log(JSON.stringify({ endpoint: endpoint ?? 'unknown', method: request.method, status: response.status }));
   return response;
 }
 
-async function route(request: Request, env: Env, deps: Deps, endpoint: Endpoint | undefined, origin: string | null): Promise<Response> {
+async function route(request: Request, env: Env, deps: Deps, endpoint: Route | undefined, origin: string | null): Promise<Response> {
   // 許可されていないオリジン（Origin なしも）は CORS ヘッダーを付けずに 403
   if (origin === null) return errorResponse('forbidden_origin', {});
   if (request.method === 'OPTIONS') {
@@ -209,14 +218,8 @@ async function readBody(request: Request, maxBytes: number): Promise<unknown> {
   return body.value;
 }
 
-async function consume(env: Env, endpoint: Endpoint, deps: Deps): Promise<void> {
-  const limits: Record<Endpoint, string | undefined> = {
-    advice: env.DAILY_LIMIT_ADVICE,
-    extract: env.DAILY_LIMIT_EXTRACT,
-    items: env.DAILY_LIMIT_ITEMS,
-  };
-  const limit = parseLimit(limits[endpoint]);
-  if (!(await tryConsume(env.COUNTERS, endpoint, limit, deps.now()))) throw new RelayError('daily_limit');
+function consume(env: Env, endpoint: GeminiEndpoint, deps: Deps): Promise<void> {
+  return consumeDaily(env, endpoint, deps.now());
 }
 
 function assertConfigured(env: Env): void {

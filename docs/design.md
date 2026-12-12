@@ -1115,10 +1115,13 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 - 送るのは中継サーバー（Cloudflare Workers）。通知の中身は端末の鍵で暗号化する（aes128gcm。WebCrypto で作る。外部のライブラリは使わない）。Supabase は中継サーバーから**サービスの鍵**（service role / secret key。シークレット `SUPABASE_SERVICE_ROLE_KEY`）で読む。どちらの鍵もフロント・リポジトリ・ログには書かない。
 - **準備がまだ・予告**: 中継サーバーの定期実行（cron。30分ごと、`0,30 * * * *`）。実行の予定時刻を日本時間にして（Cloudflare は UTC なので、端末ローカルではなく +9時間で計算する）、12:00 なら予告、世帯の「準備がまだ」の時刻と同じなら準備がまだを送る。判定はドメインの `scheduledNotices`（下）で、アプリと同じ規則を使う。祝日は holidays-jp を取り、取れなければ計算（Q-A44）。
 - **相手が準備OKにした**: 準備OKにした端末が、保存のあと中継サーバーの `POST /v1/push/ready`（`{ checklistId }`）を呼ぶ。ログインのトークン（Supabase のアクセストークン）を `Authorization: Bearer` で付け、中継サーバーは Supabase の `/auth/v1/user` で本人を確かめ、その人の世帯・表示名・リスト名をデータベースから読む（端末から送られた名前は使わない）。設定でオフ・通知しないリストなら何もしない。失敗してもチェックは止めず、エラーも出さない（スタンプと同じ）。
-- **試しに送る**: 設定の［この端末に試しに送る］で `POST /v1/push/test`（`{ endpoint }`）。その端末がその人の購読なら「通知のテスト」を送る。
-- 中継サーバーの1日の上限 `DAILY_LIMIT_PUSH`（ready と test の合計。既定 100）。プリフライトで `Authorization` ヘッダーも許す。
+  - トークンが無い・無効・世帯に入っていない人は 401（`unauthorized`）。その世帯に無いリストは 404。Supabase を読めなければ 502（印 `supabase_<状態番号>`）。
+  - 重複の印は、送る相手の端末があるときだけ、送る前に付ける（相手の端末がまだ無ければ印を付けず、あとで相手がオンにしたら届く）。対象日は中継サーバーで日本時間から決める（12時より前は今日、12時からは明日）。
+  - プッシュサービスに持っておいてもらう時間（TTL）は、相手の準備OK 6時間・試しに送る 10分。
+- **試しに送る**: 設定の［この端末に試しに送る］で `POST /v1/push/test`（`{ endpoint }`）。その端末がその人の購読なら「通知のテスト」を送る（ほかの人の購読・無い購読なら送らずに 0 台）。プッシュサービスが断ったら 502（印 `push_<状態番号>`）。
+- 中継サーバーの1日の上限 `DAILY_LIMIT_PUSH`（ready と test の合計。`wrangler.toml` で 100。本人を確かめたあとに数える）。プリフライトで `Authorization` ヘッダーも許す。設定の手順は `docs/push-setup.md`。
 - 送り先（購読の endpoint）は既知のプッシュサービス（`*.push.apple.com`・`fcm.googleapis.com`・`*.push.services.mozilla.com`・`*.notify.windows.com`）の https だけを受け付ける（保存の RPC と、送る前の中継サーバーの両方で確かめる）。プッシュサービスが 404・410 を返した購読は消す。
-- 端末の Service Worker（vite-plugin-pwa の generateSW に `importScripts` で足す `public/push-sw.js`）が通知を出し、押されたら開いているアプリを前に出して、そのリストのチェック画面へ移る（開いていなければ開く）。送る中身は JSON `{ title, body, path, tag }`（`path` は `/lists/<id>` か `/` だけ。`contract/relay.ts` の `PushMessage`）。同じリストの同じ種類は `tag` で1つにまとめる。
+- 端末の Service Worker（vite-plugin-pwa の generateSW に `importScripts` で足す `public/push-sw.js`）が通知を出し、押されたら開いているアプリを前に出して、そのリストのチェック画面へ移る（開いていなければ開く）。送る中身は JSON `{ title, body, path, tag }`（`path` は `/lists/<id>` か `/` だけ。`contract/push.ts` の `PushMessage`）。同じリストの同じ種類は `tag` で1つにまとめる。
 - iPhone では、ホーム画面に追加したアプリ（iOS 16.4 以降）でだけ通知を受け取れる。Safari で開いているときは「ホーム画面に追加したアプリで使えます」と出す。通知が拒否されていたら「iPhone の「設定」→「通知」→「持ち物」で許可してください」と出す。
 
 #### ドメイン（`src/domain/notification/`）
