@@ -268,9 +268,13 @@ export class AdviceSettings {
     return this.update({ birthdays: [...this.birthdays, birthday] }, actor, now);
   }
 
-  /** index 番目の誕生日を消す（範囲外なら同じインスタンス） */
-  withBirthdayRemoved(index: number, actor: MemberId | null, now: Date): AdviceSettings {
-    if (!Number.isInteger(index) || index < 0 || index >= this.birthdays.length) return this;
+  /**
+   * 名前・月・日が同じ誕生日を1件消す（無ければ同じインスタンス）。順番ではなく中身で選ぶので、
+   * 消す前に相手が並びを変えても、別の人を消さない
+   */
+  withBirthdayRemoved(birthday: Birthday, actor: MemberId | null, now: Date): AdviceSettings {
+    const index = this.birthdays.findIndex((b) => b.name === birthday.name && b.month === birthday.month && b.day === birthday.day);
+    if (index < 0) return this;
     return this.update({ birthdays: this.birthdays.filter((_, i) => i !== index) }, actor, now);
   }
 

@@ -181,8 +181,11 @@ describe('AdviceSettings', () => {
       ]);
       expect(s.updatedBy).toBe(actor);
       expect(s.updatedAt).toEqual(now);
-      expect(s.withBirthdayRemoved(0, actor, now).birthdays).toEqual([{ name: 'たろうくん', month: 2, day: 29 }]);
-      expect(s.withBirthdayRemoved(5, actor, now)).toBe(s);
+      expect(s.withBirthdayRemoved({ name: 'さくらちゃん', month: 6, day: 15 }, actor, now).birthdays).toEqual([
+        { name: 'たろうくん', month: 2, day: 29 },
+      ]);
+      // 中身が一致しなければ消さない（相手が先に消した・直したとき）
+      expect(s.withBirthdayRemoved({ name: 'さくらちゃん', month: 6, day: 16 }, actor, now)).toBe(s);
     });
 
     it('不正な誕生日・11人目は ValidationError', () => {
