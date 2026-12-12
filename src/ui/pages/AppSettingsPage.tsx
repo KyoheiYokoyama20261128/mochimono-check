@@ -1,6 +1,9 @@
 import { useId, useState } from 'react';
 import type { SoundServices } from '../../composition';
 import { Link, useNavigate } from 'react-router';
+import type { AdviceSettingsService } from '../../application/advice/AdviceSettingsService';
+import { BIRTHDAYS_MAX, type Birthday } from '../../domain/advice/birthdays';
+import { BirthdaySheet } from '../components/BirthdaySheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
@@ -109,6 +112,8 @@ export function AppSettingsPage() {
           onMove={(on) => sky.setAlwaysMove(on)}
           shared={Boolean(shared)}
         />
+
+        <BirthdaySection birthdays={adviceSettings?.birthdays ?? null} settings={advice.settings} shared={Boolean(shared)} />
 
         <section className="card" aria-labelledby="export-title">
           <h2 id="export-title" className="card__title">
@@ -259,6 +264,86 @@ function MotionSection({
         {description}
         {shared ? '表示するかどうかは世帯のメンバーと共通、視差効果の設定はこの端末だけです。' : 'どちらもこの端末だけの設定です。'}
       </p>
+    </section>
+  );
+}
+
+/**
+ * 「お誕生日」（design-advice.md 5.3b・Q-A46）。対象日が誕生日のとき、準備OKのシートでお祝いする。
+ * 共有モードでは世帯で共通。消すときは確認する
+ */
+function BirthdaySection({
+  birthdays,
+  settings,
+  shared,
+}: {
+  /** 設定を読み込む前は null */
+  birthdays: readonly Birthday[] | null;
+  settings: AdviceSettingsService;
+  shared: boolean;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Birthday | null>(null);
+  const full = birthdays !== null && birthdays.length >= BIRTHDAYS_MAX;
+
+  return (
+    <section className="card" aria-labelledby="birthday-title">
+      <h2 id="birthday-title" className="card__title">
+        お誕生日
+      </h2>
+      <p className="card__text">
+        チェックする日がお誕生日のとき、準備OKのシートでお祝いします（電車が「おめでとう」の旗を引いて走ります）。
+        {shared && '世帯のメンバーと共通です。'}
+      </p>
+      {birthdays !== null && birthdays.length > 0 && (
+        <ul className="member-list" aria-label="登録したお誕生日">
+          {birthdays.map((b, i) => (
+            <li key={`${i}-${b.name}-${b.month}-${b.day}`} className="member-list__item">
+              <span className="member-list__name">{b.name}</span>
+              <span className="birthday-row__date">
+                {b.month}月{b.day}日
+              </span>
+              <button
+                type="button"
+                className="button button--danger-outline member-list__remove"
+                aria-label={`${b.name}（${b.month}月${b.day}日）を削除`}
+                onClick={() => setRemoving(b)}
+              >
+                削除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {full ? (
+        <p className="card__text">{BIRTHDAYS_MAX}人まで登録できます。</p>
+      ) : (
+        <button type="button" className="button button--secondary" onClick={() => setAdding(true)} disabled={birthdays === null}>
+          お誕生日を登録
+        </button>
+      )}
+
+      <BirthdaySheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        onSubmit={async (b) => {
+          await settings.addBirthday(b);
+          setAdding(false);
+        }}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        title="お誕生日を削除しますか？"
+        message={removing === null ? undefined : `${removing.name}（${removing.month}月${removing.day}日）を削除します。`}
+        confirmLabel="削除する"
+        danger
+        onConfirm={async () => {
+          if (removing === null) return;
+          await settings.removeBirthday(removing);
+          setRemoving(null);
+        }}
+        onCancel={() => setRemoving(null)}
+      />
     </section>
   );
 }
