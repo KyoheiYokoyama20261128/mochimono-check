@@ -78,8 +78,10 @@ describe('SupabaseAdviceRowMapper', () => {
       )
       .withKeywordUsed('さくら', 'swim', false, 'member-1', at)
       .withSourceUsed('src-1', 'swim', false, 'member-1', at)
-      .withUpcomingShown('src-2', true, 'member-1', at);
+      .withUpcomingShown('src-2', true, 'member-1', at)
+      .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, 'member-1', at);
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
+    expect(payload.birthdays).toEqual([{ name: 'さくらちゃん', month: 6, day: 15 }]);
     expect(payload.keyword_exclusions).toEqual([{ word: 'さくら', checklist_ids: ['swim'] }]);
     expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
     expect(payload.show_parade).toBe(false);
@@ -108,6 +110,27 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).yearEndIsDayOff).toBe(true);
     // upcoming_source_ids（20261211001800）の前の行は、どの資料もこの先1週間の情報に出さない
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).upcomingSourceIds).toEqual([]);
+    // birthdays（20261213001900）の前の行は誕生日なし
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).birthdays).toEqual([]);
+  });
+
+  it('birthdays の形が違えば壊れたデータ', () => {
+    const base = {
+      audience_keywords: [],
+      advice_target: 'all',
+      advice_checklist_ids: [],
+      no_day_off_checklist_ids: [],
+      use_ai: true,
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...base, birthdays: {} })).toThrow(CorruptDataError);
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...base, birthdays: [{ name: 'a', month: '6', day: 1 }] })).toThrow(
+      CorruptDataError,
+    );
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...base, birthdays: [{ name: 'a', month: 4, day: 31 }] })).toThrow(
+      CorruptDataError,
+    );
   });
 
   it('upcoming_source_ids が配列でなければ壊れたデータ', () => {

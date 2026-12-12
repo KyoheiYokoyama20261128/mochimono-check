@@ -10,9 +10,11 @@ const imageUrl = (v: VehicleConfig) => `${import.meta.env.BASE_URL}${v.image}`;
  * 線路（バスは道路）の上を左から右へ走る（画像は左右反転して先頭を右に向ける。Q-A36）。走り終えたら次の1台をランダムに選ぶ。
  * 動きは CSS アニメーション（animationend で次へ）。タップで名前の吹き出し。
  * 視差効果を減らす設定では、選んだ1台を止めて表示する。
- * ただし端末ごとの設定「視差効果を減らす設定でも電車を走らせる」がオンなら走らせる（Q-A30）
+ * ただし端末ごとの設定「視差効果を減らす設定でも電車を走らせる」がオンなら走らせる（Q-A30）。
+ * celebrate（対象日が誕生日。5.3b・Q-A46）のときは、車両が「おめでとう」の旗を後ろに引いて走る。
+ * 旗はボタンの中に並べるので、走り終えるまで一緒に動き、途中で消えない
  */
-export function TrainParade() {
+export function TrainParade({ celebrate = false }: { celebrate?: boolean }) {
   const { parade } = useServices();
   const prefersReduced = usePrefersReducedMotion();
   // 走らせると決めたときに、全体の「動きを減らす」CSS を電車だけ上書きする印
@@ -53,7 +55,7 @@ export function TrainParade() {
         <button
           key={run.pass}
           type="button"
-          className={`vehicle vehicle--${v.kind}${tapped ? ' vehicle--paused' : ''}`}
+          className={`vehicle vehicle--${v.kind}${celebrate ? ' vehicle--celebrate' : ''}${tapped ? ' vehicle--paused' : ''}`}
           style={style}
           aria-label={v.name}
           onClick={tap}
@@ -62,6 +64,11 @@ export function TrainParade() {
           {tapped && (
             <span className="vehicle__bubble" aria-hidden="true">
               {v.name}
+            </span>
+          )}
+          {celebrate && (
+            <span className="vehicle__flag" aria-hidden="true">
+              <span className="vehicle__flag-cloth">おめでとう</span>
             </span>
           )}
           <img className="vehicle__image" src={imageUrl(v)} alt="" draggable={false} style={{ height: VEHICLE_DISPLAY_HEIGHT[v.kind] }} />

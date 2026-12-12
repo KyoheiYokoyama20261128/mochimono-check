@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
+import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
 import type { LocalDate } from '../../domain/shared/LocalDate';
+import { seasonalDecorationOf } from '../../domain/weather/seasonalScene';
 import type { AddItemFromInfo } from '../components/AdvicePanel';
 import { AdviceSheet } from '../components/AdviceSheet';
 import { TrainParade } from '../components/TrainParade';
@@ -98,6 +100,9 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない（前に読めた設定があればそれを使う）
   const adviceSettings = useAdviceSettings();
   const adviceEnabled = adviceSettings?.isAdviceEnabledFor(id) ?? false;
+  // 季節の飾り・誕生日はチェック画面の対象日で決める（お休み明けのアドバイスの日付ではない。design-advice.md 5.3b）
+  const season = seasonalDecorationOf(day);
+  const birthday = birthdayMessage(birthdaysOn(adviceSettings?.birthdays ?? [], day), target.dayLabel);
   const adviceEnabledRef = useRef(adviceEnabled);
   useEffect(() => {
     adviceEnabledRef.current = adviceEnabled;
@@ -333,8 +338,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           open={sheetOpen}
           onClose={() => setAdviceOpen(false)}
           checklist={{ id, name: checklist.name }}
-          header={adviceSettings?.showParade === false ? undefined : <TrainParade />}
+          header={adviceSettings?.showParade === false ? undefined : <TrainParade celebrate={birthday !== null} />}
           showSky={adviceSettings?.showSky !== false}
+          season={season}
+          birthday={birthday}
           onAddItem={addFromInfo}
         />
       )}

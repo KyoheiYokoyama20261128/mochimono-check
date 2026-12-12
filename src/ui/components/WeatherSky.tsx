@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { skyViewLabel, skyViewOf, windLevelLabel, type SkyScene, type SkySceneInput, type WindLevel } from '../../domain/weather/skyScene';
+import { seasonalDecorationLabel, type SeasonalDecoration } from '../../domain/weather/seasonalScene';
 import { weatherLabel, type WeatherKind } from '../../domain/weather/weatherCode';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useServices } from '../ServiceContext';
@@ -26,9 +27,20 @@ type Vars = CSSProperties & Record<`--${string}`, string>;
  * CSS で描いて動かす。weather が null のときは空の色だけの帯で場所を取っておく（アドバイスを作っている間）。
  * ground（電車パレード）を渡すと、空の下の地面に置き、空の中を電車が走る1枚の景色にする（Q-A34）。
  * ground は天気が届く前後で同じ位置（最初の子）に置き、作り直されない（走っている電車が最初からにならない）ようにする。
- * 視差効果を減らす設定では止めて表示する。ただし端末ごとの設定「視差効果を減らす設定でも空を動かす」がオンなら動かす
+ * 視差効果を減らす設定では止めて表示する。ただし端末ごとの設定「視差効果を減らす設定でも空を動かす」がオンなら動かす。
+ * season（季節の飾り）・balloons（誕生日の風船）は空の中に重ねて描く（5.3b・Q-A46）。天気が届くまでは描かない
  */
-export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null; ground?: ReactNode }) {
+export function WeatherSky({
+  weather,
+  ground,
+  season = null,
+  balloons = false,
+}: {
+  weather: SkySceneInput | null;
+  ground?: ReactNode;
+  season?: SeasonalDecoration | null;
+  balloons?: boolean;
+}) {
   const { sky } = useServices();
   const prefersReduced = usePrefersReducedMotion();
   const withGround = ground !== undefined && ground !== null;
@@ -68,7 +80,7 @@ export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null;
     >
       {groundSlot}
       {/* 読み上げ名は空の部分にだけ付ける（電車のボタンを role="img" の中に隠さないため） */}
-      <span className="sky__scene" role="img" aria-label={skyViewLabel(view)} />
+      <span className="sky__scene" role="img" aria-label={sceneLabel(skyViewLabel(view), season, balloons)} />
       {view.split ? (
         <>
           {/* 左が朝・右が夕方（晴れのち雨など。Q-A35）。境目はなだらかにつなぐ */}
@@ -89,14 +101,117 @@ export function WeatherSky({ weather, ground }: { weather: SkySceneInput | null;
         <SkyLayer scene={view.scene} cloudSeconds={m.cloud} />
       )}
       <Gusts count={m.gusts} seconds={m.gust} />
+      {season !== null && <SeasonLayer season={season} />}
+      {balloons && <Balloons />}
       <span className="sky__pole">
-        <span className="sky__sock" style={{ '--d': `${m.flutter}s` } as Vars} />
+        {season === 'koinobori' ? (
+          // こいのぼり（4/20〜5/5）は吹き流しの代わり。風の強さの角度で泳ぐ
+          ['black', 'red', 'blue'].map((color, i) => (
+            <span
+              key={color}
+              className={`sky__koi sky__koi--${color}`}
+              style={{ top: `${2 + i * 15}px`, '--d': `${m.flutter * (1 + i * 0.15)}s` } as Vars}
+            />
+          ))
+        ) : (
+          <span className="sky__sock" style={{ '--d': `${m.flutter}s` } as Vars} />
+        )}
       </span>
       <span className="sky__label" aria-hidden="true">
         {weatherText}・風 {wind.windSpeed}m/s {windLevelLabel(wind.wind)}
       </span>
     </div>
   );
+}
+
+function sceneLabel(label: string, season: SeasonalDecoration | null, balloons: boolean): string {
+  const parts = [label];
+  if (season !== null) parts.push(`季節の飾り：${seasonalDecorationLabel(season)}`);
+  if (balloons) parts.push('お誕生日の風船');
+  return parts.join('、');
+}
+
+/** 舞うもの（花びら・落ち葉）の数と形 */
+const FALLING_DECO: Partial<Record<SeasonalDecoration, { count: number; seconds: number; className: string; glyphs?: readonly string[] }>> = {
+  hinamatsuri: { count: 8, seconds: 6, className: 'sky__petal sky__petal--peach' },
+  sakura: { count: 12, seconds: 6.5, className: 'sky__petal' },
+  autumnLeaves: { count: 8, seconds: 7, className: 'sky__leaf', glyphs: ['🍁', '🍂'] },
+};
+
+/** 地面（空の下の端）に置くもの */
+const GROUND_DECO: Partial<Record<SeasonalDecoration, string>> = {
+  hinamatsuri: '🎎',
+  tanabata: '🎋',
+  halloween: '🎃',
+  christmas: '🎄',
+};
+
+/**
+ * 季節の飾り（5.3b）。絵文字と CSS で描く。動きは --d（長さ）・--delay（ずらし）で渡し、
+ * 視差効果を減らす設定で止めるときは、--x・--y の位置に止めて描く
+ */
+function SeasonLayer({ season }: { season: SeasonalDecoration }) {
+  const falling = FALLING_DECO[season];
+  const ground = GROUND_DECO[season];
+  return (
+    <>
+      {falling !== undefined &&
+        Array.from({ length: falling.count }, (_, i) => {
+          const style: Vars = {
+            left: `${(i * 29 + 7) % 100}%`,
+            '--d': `${falling.seconds * (0.8 + spread(i + 2) * 0.4)}s`,
+            '--delay': `${-spread(i) * falling.seconds}s`,
+            '--y': `${Math.round(spread(i + 5) * 70)}px`,
+            '--turn': `${Math.round(spread(i + 1) * 360)}deg`,
+          };
+          return (
+            <span key={`f${i}`} className={falling.className} style={style}>
+              {falling.glyphs?.[i % falling.glyphs.length]}
+            </span>
+          );
+        })}
+      {season === 'newYear' && (
+        <span className="sky__kite" style={{ '--d': '3.2s' } as Vars}>
+          🪁
+        </span>
+      )}
+      {season === 'tanabata' &&
+        Array.from({ length: 7 }, (_, i) => (
+          <span
+            key={`s${i}`}
+            className="sky__star"
+            style={{ left: `${8 + i * 13}%`, top: `${6 + Math.round(spread(i + 4) * 34)}px`, '--d': `${1.6 + spread(i) * 1.4}s`, '--delay': `${-spread(i + 9) * 2}s` } as Vars}
+          >
+            ✦
+          </span>
+        ))}
+      {season === 'halloween' &&
+        [0, 1].map((i) => (
+          <span key={`b${i}`} className="sky__flyer sky__flyer--bat" style={{ top: `${30 + i * 16}px`, '--d': `${9 + i * 3}s`, '--delay': `${-i * 5}s`, '--at': String(0.3 + i * 0.35) } as Vars}>
+            🦇
+          </span>
+        ))}
+      {season === 'christmas' && (
+        <span className="sky__flyer sky__flyer--sleigh" style={{ top: '34px', '--d': '14s', '--delay': '-3s', '--at': '0.55' } as Vars}>
+          🦌🦌🛷🎅
+        </span>
+      )}
+      {ground !== undefined && <span className="sky__ground-deco">{ground}</span>}
+    </>
+  );
+}
+
+/** 誕生日の風船（5.3b）。下から上へ、ゆれながら上っていく */
+function Balloons() {
+  return [0, 1, 2, 3].map((i) => (
+    <span
+      key={i}
+      className={`sky__balloon sky__balloon--${i}`}
+      style={{ left: `${14 + i * 21}%`, '--d': `${7 + spread(i) * 3}s`, '--delay': `${-i * 2.1}s`, '--y': `${20 + Math.round(spread(i + 3) * 40)}px` } as Vars}
+    >
+      🎈
+    </span>
+  ));
 }
 
 /** 1つの空の中身（太陽・もや・雲・雨や雪・稲光） */

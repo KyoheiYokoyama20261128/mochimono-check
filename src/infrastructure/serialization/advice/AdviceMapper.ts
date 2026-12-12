@@ -9,6 +9,7 @@ import {
   type FallbackReason,
 } from '../../../domain/advice/Advice';
 import { AdviceSettings, type AdviceTarget, type KeywordExclusion, type SourceExclusion } from '../../../domain/advice/AdviceSettings';
+import type { Birthday } from '../../../domain/advice/birthdays';
 import { LocalDate } from '../../../domain/shared/LocalDate';
 import { CorruptDataError } from '../errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../fieldReaders';
@@ -31,7 +32,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 5;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 6;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -41,6 +42,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   3: (root) => ({ ...root, schemaVersion: 4, yearEndIsDayOff: true }),
   // v4 → v5: 「この先1週間の情報」に出す資料（Q-A41。既定はどの資料も出さない）
   4: (root) => ({ ...root, schemaVersion: 5, upcomingSourceIds: [] }),
+  // v5 → v6: 誕生日（Q-A46。既定は空）
+  5: (root) => ({ ...root, schemaVersion: 6, birthdays: [] }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -74,6 +77,7 @@ export interface AdviceSettingsDto {
   showSky: boolean;
   yearEndIsDayOff: boolean;
   upcomingSourceIds: string[];
+  birthdays: Birthday[];
   updatedAt: string | null;
 }
 
@@ -108,6 +112,17 @@ export function keywordExclusionsFromRaw(v: unknown, path: string, keys = { word
 }
 
 /** 資料ごとの「使わないリスト」（localStorage・Supabase で共通。キーの名前だけ違う） */
+/** 誕生日の一覧（ローカルと Supabase で同じ形 {name, month, day}。中身の検証はドメインで行う） */
+export function birthdaysFromRaw(v: unknown, path: string): Birthday[] {
+  return arr(v, path).map((x, i) => {
+    const o = rec(x, `${path}[${i}]`);
+    if (typeof o.name !== 'string' || typeof o.month !== 'number' || typeof o.day !== 'number') {
+      throw new CorruptDataError(`${path}[${i}] が不正です`);
+    }
+    return { name: o.name, month: o.month, day: o.day };
+  });
+}
+
 export function sourceExclusionsFromRaw(v: unknown, path: string, keys = { sourceId: 'sourceId', ids: 'checklistIds' }): SourceExclusion[] {
   return arr(v, path).map((x, i) => {
     const o = rec(x, `${path}[${i}]`);
@@ -279,6 +294,7 @@ export const AdviceMapper = {
       showSky: snap.showSky,
       yearEndIsDayOff: snap.yearEndIsDayOff,
       upcomingSourceIds: snap.upcomingSourceIds,
+      birthdays: snap.birthdays,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
   },
@@ -299,6 +315,7 @@ export const AdviceMapper = {
         showSky: bool(o, 'showSky', 'adviceSettings'),
         yearEndIsDayOff: bool(o, 'yearEndIsDayOff', 'adviceSettings'),
         upcomingSourceIds: stringArray(o.upcomingSourceIds, 'upcomingSourceIds'),
+        birthdays: birthdaysFromRaw(o.birthdays, 'birthdays'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
       }),

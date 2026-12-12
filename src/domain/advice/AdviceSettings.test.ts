@@ -165,6 +165,47 @@ describe('AdviceSettings', () => {
     });
   });
 
+  describe('誕生日（5.3b・Q-A46）', () => {
+    it('既定は空', () => {
+      expect(AdviceSettings.defaults().birthdays).toEqual([]);
+      expect(AdviceSettings.defaults().toSnapshot().birthdays).toEqual([]);
+    });
+
+    it('足す・消すと操作者と日時を記録し、名前の空白を除く', () => {
+      const s = AdviceSettings.defaults()
+        .withBirthdayAdded({ name: ' さくらちゃん ', month: 6, day: 15 }, actor, now)
+        .withBirthdayAdded({ name: 'たろうくん', month: 2, day: 29 }, actor, now);
+      expect(s.birthdays).toEqual([
+        { name: 'さくらちゃん', month: 6, day: 15 },
+        { name: 'たろうくん', month: 2, day: 29 },
+      ]);
+      expect(s.updatedBy).toBe(actor);
+      expect(s.updatedAt).toEqual(now);
+      expect(s.withBirthdayRemoved({ name: 'さくらちゃん', month: 6, day: 15 }, actor, now).birthdays).toEqual([
+        { name: 'たろうくん', month: 2, day: 29 },
+      ]);
+      // 中身が一致しなければ消さない（相手が先に消した・直したとき）
+      expect(s.withBirthdayRemoved({ name: 'さくらちゃん', month: 6, day: 16 }, actor, now)).toBe(s);
+    });
+
+    it('不正な誕生日・11人目は ValidationError', () => {
+      const s = AdviceSettings.defaults();
+      expect(() => s.withBirthdayAdded({ name: '', month: 6, day: 15 }, actor, now)).toThrow(ValidationError);
+      expect(() => s.withBirthdayAdded({ name: 'a', month: 4, day: 31 }, actor, now)).toThrow(ValidationError);
+      const ten = Array.from({ length: 10 }, (_, i) => ({ name: `子${i}`, month: 1, day: 1 }));
+      const full = s.update({ birthdays: ten }, actor, now);
+      expect(() => full.withBirthdayAdded({ name: 'x', month: 1, day: 1 }, actor, now)).toThrow(ValidationError);
+    });
+
+    it('スナップショットで往復し、値の無い古い設定は空とみなす', () => {
+      const s = AdviceSettings.defaults().withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, actor, now);
+      expect(AdviceSettings.restore(s.toSnapshot()).birthdays).toEqual(s.birthdays);
+      const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = s.toSnapshot();
+      delete old.birthdays;
+      expect(AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>).birthdays).toEqual([]);
+    });
+  });
+
   describe('この先1週間の情報に出す資料（Q-A41）', () => {
     it('既定はどの資料も出さない', () => {
       const s = AdviceSettings.defaults();

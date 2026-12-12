@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import type { AdviceChecklistRef } from '../../application/advice/AdviceService';
+import type { SeasonalDecoration } from '../../domain/weather/seasonalScene';
 import { adviceHeading } from '../format/adviceFormat';
 import { useAdvice } from '../hooks/useAdvice';
 import { AdvicePanel, type AddItemFromInfo } from './AdvicePanel';
@@ -14,6 +15,10 @@ interface Props {
   header?: ReactNode;
   /** アドバイスの上に空模様を出すか（端末ごとの設定。design-advice.md 5.3a） */
   showSky?: boolean;
+  /** 空に重ねる季節の飾り（チェック画面の対象日で決める。5.3b） */
+  season?: SeasonalDecoration | null;
+  /** 対象日が誕生日のときの一行（birthdayMessage。5.3b）。空模様・パレードを出さない設定でも出す */
+  birthday?: string | null;
   /** 明日の情報の「持ち物に追加」（design.md 5.10）。追加シートを開く（ここでは保存しない） */
   onAddItem?: AddItemFromInfo;
 }
@@ -22,7 +27,7 @@ interface Props {
  * 準備OKになったときに開くシート（design-advice.md 5.2）。<dialog> の下から出るシート。
  * チェック画面には領域を足さないので、持ち物の行は動かない
  */
-export function AdviceSheet({ open, onClose, checklist, header, showSky = false, onAddItem }: Props) {
+export function AdviceSheet({ open, onClose, checklist, header, showSky = false, season = null, birthday = null, onAddItem }: Props) {
   const titleId = useId();
   const { state, retry } = useAdvice(checklist, open);
   // 結果が届いたらその対象日（開いている間に12時をまたいでも、表示中のアドバイスの日付に合わせる）。
@@ -49,7 +54,17 @@ export function AdviceSheet({ open, onClose, checklist, header, showSky = false,
         <button type="button" className="advice-sheet__close" aria-label="閉じる" onClick={onClose}>
           ×
         </button>
-        {skyWeather === undefined ? header : <WeatherSky weather={skyWeather} ground={header} />}
+        {skyWeather === undefined ? (
+          header
+        ) : (
+          <WeatherSky weather={skyWeather} ground={header} season={season} balloons={birthday !== null} />
+        )}
+        {birthday !== null && (
+          <p className="advice-sheet__birthday">
+            <span aria-hidden="true">🎂 </span>
+            {birthday}
+          </p>
+        )}
         <h2 id={titleId} className="advice-sheet__title">
           {heading}
           {dayOff && <span className="advice-sheet__badge">お休みの日</span>}

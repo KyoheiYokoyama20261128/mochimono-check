@@ -1,4 +1,5 @@
 import type { AdviceSettings, AdviceSettingsSnapshot } from '../../domain/advice/AdviceSettings';
+import type { Birthday } from '../../domain/advice/birthdays';
 import type { Clock } from '../../domain/shared/Clock';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
@@ -48,6 +49,18 @@ export class AdviceSettingsService {
   /** 資料を「この先1週間の情報」に出す・出さない（Q-A41） */
   async setUpcomingShown(sourceId: string, shown: boolean): Promise<AdviceSettings> {
     return this.apply((s) => s.withUpcomingShown(sourceId, shown, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 誕生日を足す（5.3b・Q-A46。10人まで） */
+  async addBirthday(birthday: Birthday): Promise<AdviceSettings> {
+    return this.apply((s) => s.withBirthdayAdded(birthday, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 誕生日を消す（名前・月・日が同じものを1件。無ければ保存しない） */
+  async removeBirthday(birthday: Birthday): Promise<void> {
+    const current = await this.repository.load();
+    const next = current.withBirthdayRemoved(birthday, this.member.currentMemberId(), this.clock.now());
+    if (next !== current) await this.repository.save(next);
   }
 
   /** 削除した資料の設定（使わないリスト・この先1週間の情報）を消す（無ければ保存しない） */

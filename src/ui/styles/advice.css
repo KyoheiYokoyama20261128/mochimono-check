@@ -97,6 +97,25 @@
   cursor: pointer;
 }
 
+/* 誕生日の一行（5.3b）。見出しの上に出す。空・パレードが無くシートの一番上に来るときは × を避ける */
+.advice-sheet__close + .advice-sheet__birthday {
+  margin-right: var(--tap-min);
+}
+
+.advice-sheet__birthday {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 12px;
+  background: #fff0f5;
+  color: #b0275a;
+  font-size: 16px;
+  font-weight: 800;
+  text-align: center;
+  /* 「おたんじょうび」の途中で折り返さず、語の間の空白で折り返す */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .advice-sheet__title {
   display: flex;
   flex-wrap: wrap;
@@ -573,6 +592,54 @@
   font-weight: 800;
   white-space: nowrap;
   text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
+}
+
+/* 誕生日の電車（5.3b）: 車両の後ろ（左）に「おめでとう」の旗を引く。旗も車両の幅に入れて一緒に走らせる */
+.vehicle--celebrate {
+  display: flex;
+  align-items: center;
+}
+
+.vehicle__flag {
+  display: flex;
+  align-items: center;
+  flex: none;
+  pointer-events: none;
+}
+
+/* 車両とつなぐひも */
+.vehicle__flag::after {
+  content: '';
+  width: 14px;
+  border-top: 2px solid #6b6f76;
+}
+
+.vehicle__flag-cloth {
+  padding: 1px 12px 1px 6px;
+  background: linear-gradient(#ff7aa2, #ff5c8a);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-shadow: 0 0 2px rgb(0 0 0 / 0.35);
+  /* 後ろ（左）の端をつばめの尾の形にする */
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 8px 50%);
+  animation: flag-wave 0.9s ease-in-out infinite alternate;
+  transform-origin: right center;
+}
+
+@keyframes flag-wave {
+  from {
+    transform: skewY(-3deg);
+  }
+  to {
+    transform: skewY(3deg);
+  }
+}
+
+.parade--still .vehicle__flag-cloth {
+  animation: none;
 }
 
 /* 左端の外から右端の外へ（Q-A36。長さは src/config/vehicles.ts の PARADE_TIMING。走り終えたら次の1台） */
@@ -1056,6 +1123,200 @@
   }
 }
 
+/* ---- 季節の飾り・誕生日の風船（design-advice.md 5.3b、Q-A46） ---- */
+/* 花びら：風の強さ（--drift）で流れながら、くるくる回って舞い落ちる */
+.sky__petal {
+  top: 0;
+  width: 10px;
+  height: 7px;
+  border-radius: 80% 0 80% 0;
+  background: #ffc4d8;
+  box-shadow: inset -1px -1px 0 rgb(230 120 160 / 0.35);
+  z-index: 2;
+  transform: translate(0, var(--y)) rotate(var(--turn));
+  animation: sky-petal var(--d) linear var(--delay) infinite;
+}
+
+.sky__petal--peach {
+  background: #ff9cc0;
+}
+
+.sky__leaf {
+  top: 0;
+  font-size: 14px;
+  line-height: 1;
+  z-index: 2;
+  transform: translate(0, var(--y)) rotate(var(--turn));
+  animation: sky-petal var(--d) linear var(--delay) infinite;
+}
+
+/* 凧：空の右寄りで風にゆれる */
+.sky__kite {
+  top: 26px;
+  left: 54%;
+  font-size: 24px;
+  line-height: 1;
+  transform: rotate(-8deg);
+  animation: sky-kite var(--d) ease-in-out infinite alternate;
+}
+
+.sky--with-ground .sky__kite {
+  top: 46px;
+}
+
+/* 星：ときどきまたたく */
+.sky__star {
+  color: #ffd84a;
+  font-size: 15px;
+  line-height: 1;
+  text-shadow: 0 0 3px rgb(190 140 0 / 0.55);
+  animation: sky-twinkle var(--d) ease-in-out var(--delay) infinite alternate;
+}
+
+/* こうもり・サンタのそり：右から左へ空を横切る */
+.sky__flyer {
+  left: 0;
+  font-size: 18px;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(calc(var(--at) * 100cqw));
+  animation: sky-fly var(--d) linear var(--delay) infinite;
+}
+
+.sky__flyer--bat {
+  font-size: 15px;
+}
+
+/* 電車と一緒のときは、右上の出典の文字の下を飛ぶ */
+.sky--with-ground .sky__flyer {
+  margin-top: 24px;
+}
+
+/* 地面の飾り（おひなさま・笹・かぼちゃ・ツリー）。電車が前を通る。吹き流しの左に置く */
+.sky__ground-deco {
+  right: 30px;
+  bottom: 2px;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.sky--with-ground .sky__ground-deco {
+  z-index: 0;
+  bottom: 16px;
+}
+
+/* バスの日は道路（下から 30px）の上に置く */
+.sky--with-ground:has(.parade__lane--road) .sky__ground-deco {
+  bottom: 28px;
+}
+
+/* こいのぼり：吹き流しと同じく、風が強いほど水平に近づいてはためく。頭がポール側（右） */
+.sky__koi {
+  position: absolute;
+  right: 1px;
+  width: 40px;
+  height: 13px;
+  transform-origin: right center;
+  clip-path: polygon(0 0, 18% 50%, 0 100%, 88% 100%, 100% 50%, 88% 0);
+  transform: rotate(var(--sock-angle));
+  animation: sky-flutter var(--d) ease-in-out infinite alternate;
+}
+
+.sky__koi--black {
+  background:
+    radial-gradient(circle at 80% 45%, #fff 0 2px, #000 2px 3px, transparent 3px),
+    repeating-linear-gradient(to left, #2b2f38 0 6px, #464c58 6px 9px);
+}
+
+.sky__koi--red {
+  width: 34px;
+  background:
+    radial-gradient(circle at 80% 45%, #fff 0 2px, #000 2px 3px, transparent 3px),
+    repeating-linear-gradient(to left, #e8453c 0 6px, #f17a6f 6px 9px);
+}
+
+.sky__koi--blue {
+  width: 28px;
+  background:
+    radial-gradient(circle at 80% 45%, #fff 0 2px, #000 2px 3px, transparent 3px),
+    repeating-linear-gradient(to left, #2f7fd8 0 6px, #63a3ea 6px 9px);
+}
+
+/* 風船：下から上へ、ゆれながら上る（色は1つの絵文字の色合いを変えて分ける） */
+.sky__balloon {
+  top: 0;
+  font-size: 20px;
+  line-height: 1;
+  z-index: 2;
+  transform: translate(0, var(--y));
+  animation: sky-rise var(--d) ease-in-out var(--delay) infinite;
+}
+
+.sky__balloon--1 {
+  filter: hue-rotate(200deg);
+}
+
+.sky__balloon--2 {
+  filter: hue-rotate(60deg);
+}
+
+.sky__balloon--3 {
+  filter: hue-rotate(280deg);
+}
+
+@keyframes sky-petal {
+  0% {
+    transform: translate(0, -12px) rotate(var(--turn));
+  }
+  50% {
+    transform: translate(calc(var(--drift) + 10px), calc(var(--fall) * 0.5)) rotate(calc(var(--turn) + 180deg));
+  }
+  100% {
+    transform: translate(calc(var(--drift) * 2 - 4px), var(--fall)) rotate(calc(var(--turn) + 360deg));
+  }
+}
+
+@keyframes sky-kite {
+  from {
+    transform: translate(-4px, 2px) rotate(-14deg);
+  }
+  to {
+    transform: translate(4px, -3px) rotate(6deg);
+  }
+}
+
+@keyframes sky-twinkle {
+  from {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes sky-fly {
+  from {
+    transform: translateX(calc(100cqw + 20px));
+  }
+  to {
+    transform: translateX(-120px);
+  }
+}
+
+@keyframes sky-rise {
+  0% {
+    transform: translate(0, calc(var(--fall) + 10px));
+  }
+  50% {
+    transform: translate(8px, calc(var(--fall) * 0.45));
+  }
+  100% {
+    transform: translate(-4px, -30px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* 止めて表示する（雲・雨は流れの途中の位置、吹き流しは風の強さの角度のまま） */
   .sky--still *,
@@ -1074,4 +1335,17 @@
     animation-duration: var(--d) !important;
     animation-iteration-count: infinite !important;
   }
+}
+
+/* ---- S5 お誕生日（5.3b） ---- */
+.birthday-row__date {
+  flex: none;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.birthday-date {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
 }

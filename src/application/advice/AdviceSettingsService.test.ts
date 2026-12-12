@@ -48,4 +48,21 @@ describe('AdviceSettingsService', () => {
     s = await service.load();
     expect(s.upcomingSourceIds).toEqual([]);
   });
+
+  it('誕生日を足す・消す。消すのは名前と日付が同じもので、無ければ保存しない（5.3b・Q-A46）', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-01T10:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    await service.addBirthday({ name: 'さくらちゃん', month: 6, day: 15 });
+    await service.addBirthday({ name: 'たろうくん', month: 12, day: 11 });
+    let s = await service.load();
+    expect(s.birthdays).toEqual([
+      { name: 'さくらちゃん', month: 6, day: 15 },
+      { name: 'たろうくん', month: 12, day: 11 },
+    ]);
+    await service.removeBirthday({ name: 'さくらちゃん', month: 6, day: 15 });
+    s = await service.load();
+    expect(s.birthdays).toEqual([{ name: 'たろうくん', month: 12, day: 11 }]);
+    await service.removeBirthday({ name: 'さくらちゃん', month: 6, day: 15 });
+    expect(await service.load()).toBe(s);
+  });
 });
