@@ -325,6 +325,40 @@
   }
 }
 
+/* 前回の準備のまま（design.md 5.16）。「準備OK」のバナーの代わりに同じ場所に出す（上部には固定しない） */
+.earlier-round {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.earlier-round__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.earlier-round__icon {
+  flex: none;
+}
+
+.earlier-round__detail {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.earlier-round__action {
+  margin-top: var(--space-1);
+}
+
 .check-list,
 .edit-list,
 .card-list {
@@ -945,6 +979,13 @@
 
 .badge svg path {
   stroke: var(--color-accent);
+}
+
+/* 一覧のカードの「前回のまま」（design.md 5.16） */
+.badge--warning {
+  padding: 2px var(--space-2);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .bottom-bar__inner > .bottom-bar__narrow {

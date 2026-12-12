@@ -26,6 +26,15 @@ export function targetDateStartsAt(date: LocalDate, switchHour: number): { date:
   return switchHour >= 24 ? { date, hour: 0 } : { date: date.plusDays(-1), hour: Math.max(0, switchHour) };
 }
 
+/**
+ * その日が対象日になる時刻（端末ローカル）を日時にしたもの（targetDateStartsAt の Date 版）。
+ * チェックリストの準備の区切り（これより前のチェックは前回の準備。design.md 5.16・Q27）に使う
+ */
+export function targetDateStartTime(date: LocalDate, switchHour: number): Date {
+  const start = targetDateStartsAt(date, switchHour);
+  return new Date(start.date.year, start.date.month - 1, start.date.day, start.hour);
+}
+
 /** どの日をお休みの日とみなすか（リストごと。AdviceSettings.dayOffRuleFor） */
 export interface DayOffRule {
   /** 土日・祝日（「土日祝日はお休み」。リストごと。オフならどの日もお休みにしない） */

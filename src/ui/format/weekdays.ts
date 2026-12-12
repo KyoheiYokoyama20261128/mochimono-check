@@ -2,6 +2,7 @@ import {
   adviceTargetDate,
   dayLabelText,
   targetDateStartsAt,
+  targetDateStartTime,
   type AdviceTarget,
   type DayLabel,
 } from '../../domain/advice/targetDate';
@@ -44,6 +45,16 @@ export function weekdaysMark(weekdays: readonly Weekday[]): string {
  */
 export function checklistTargetDay(now: Date): AdviceTarget {
   return adviceTargetDate(now, ADVICE_SWITCH_HOUR);
+}
+
+/** チェックリストの準備の区切り（対象日 day が対象日になる時刻。前の日の12時）。これより前のチェックは前回の準備（design.md 5.16） */
+export function checklistRoundStart(day: LocalDate): Date {
+  return targetDateStartTime(day, ADVICE_SWITCH_HOUR);
+}
+
+/** 前回の準備のときの説明「12/11(木) の分のチェックが残っています」。lastActionAt はいちばん新しいチェック・スキップの時刻（5.16） */
+export function earlierRoundText(lastActionAt: Date): string {
+  return `${shortDateText(checklistTargetDay(lastActionAt).date)} の分のチェックが残っています`;
 }
 
 /** 対象日に使わない持ち物の読み上げ「（明日は使いません）」 */

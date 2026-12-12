@@ -1354,3 +1354,59 @@ describe('1回だけスキップ（5.13）', () => {
     expect(copy.items.every((i) => i.skippedAt === null)).toBe(true);
   });
 });
+
+describe('前回の準備のまま（5.16・Q27）', () => {
+  // 区切り（対象日が対象日になる時刻）を at(20) とする
+  const roundStart = at(20);
+
+  it('チェックもスキップもなければ lastActionAt は null で、前回の準備ではない', () => {
+    const c = withItems();
+    expect(c.lastActionAt()).toBeNull();
+    expect(c.isFromEarlierRound(roundStart)).toBe(false);
+  });
+
+  it('いちばん新しいチェックが区切りより前なら前回の準備（準備OKでも）。ちょうど・後なら今回', () => {
+    const before = withItems().toggleItem('a', at(10)).toggleItem('b', at(19)).toggleItem('c', at(15));
+    expect(before.lastActionAt()).toEqual(at(19));
+    expect(before.isReady(DAY)).toBe(true);
+    expect(before.isFromEarlierRound(roundStart)).toBe(true);
+
+    expect(withItems().toggleItem('a', at(10)).toggleItem('b', at(20)).isFromEarlierRound(roundStart)).toBe(false);
+    expect(withItems().toggleItem('a', at(10)).toggleItem('b', at(21)).isFromEarlierRound(roundStart)).toBe(false);
+  });
+
+  it('スキップの方が新しければスキップの時刻で決める（今回スキップしたら今回の準備）', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).skipItem('c', at(25));
+    expect(c.lastActionAt()).toEqual(at(25));
+    expect(c.isFromEarlierRound(roundStart)).toBe(false);
+  });
+
+  it('外したチェック・やめたスキップは数えない', () => {
+    const c = withItems()
+      .toggleItem('a', at(10))
+      .toggleItem('b', at(25))
+      .toggleItem('b', at(26))
+      .skipItem('c', at(27))
+      .unskipItem('c', at(28));
+    expect(c.lastActionAt()).toEqual(at(10));
+    expect(c.isFromEarlierRound(roundStart)).toBe(true);
+  });
+
+  it('リセットより前の古いチェックは数えない（リセットしたら前回の準備ではない）', () => {
+    const c = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).reset(at(12));
+    expect(c.lastActionAt()).toBeNull();
+    expect(c.isFromEarlierRound(roundStart)).toBe(false);
+  });
+
+  it('前回のチェックの1つを外してまたチェックすると、いちばん新しい操作が今になり今回の準備になる（残りは前回のまま）', () => {
+    const before = withItems().toggleItem('a', at(10)).toggleItem('b', at(11)).toggleItem('c', at(12));
+    const retapped = before.toggleItem('a', at(30)).toggleItem('a', at(31));
+    expect(retapped.isReady(DAY)).toBe(true);
+    expect(retapped.isFromEarlierRound(roundStart)).toBe(false);
+    expect(retapped.checkOf('b')?.at).toEqual(at(11));
+  });
+
+  it('区切りが不正な日時なら ValidationError', () => {
+    expect(() => withItems().toggleItem('a', at(10)).isFromEarlierRound(new Date(Number.NaN))).toThrow(ValidationError);
+  });
+});

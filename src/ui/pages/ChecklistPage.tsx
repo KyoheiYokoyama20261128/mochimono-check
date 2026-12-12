@@ -12,6 +12,7 @@ import { TrainParade } from '../components/TrainParade';
 import { UndoToast } from '../components/UndoToast';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EarlierRoundNotice } from '../components/EarlierRoundNotice';
 import { GearIcon, PencilIcon, ResetIcon, SmileIcon } from '../components/icons';
 import { InfoItemAddSheet, type InfoItemAddRequest } from '../components/InfoItemAddSheet';
 import { KidsExitButton } from '../components/KidsExitButton';
@@ -32,7 +33,9 @@ import { formatCheckCaption, memberNameOf } from '../format/formatCheckCaption';
 import { resetConfirmText } from '../format/resetConfirm';
 import {
   addedOnlyOnNotice,
+  checklistRoundStart,
   checklistTargetDay,
+  earlierRoundText,
   isShownLater,
   notNeededText,
   ONLY_ON_MARK,
@@ -290,7 +293,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const expiredCount = checklist.expiredItems(day).length;
   const allSkippedCount = checklist.allSkippedCount();
   const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount, allSkippedCount);
-  const ready = checklist.isReady(day);
+  // 前回（前の対象日）の準備のまま準備OKなら、「準備OK」とアドバイスの代わりに「前回の準備のままです」を出す（design.md 5.16・Q27。
+  // チェックは外さない）。持ち物をタップしたら今回の準備になる
+  const earlierRound = checklist.isFromEarlierRound(checklistRoundStart(day));
+  const lastActionAt = checklist.lastActionAt();
+  const ready = checklist.isReady(day) && !earlierRound;
+  const readyFromEarlierRound = checklist.isReady(day) && earlierRound && lastActionAt !== null;
   // 曜日・日付の付いた持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9・5.10）
   const showDay = checklist.hasScheduledItems();
   const dayText = targetDayText(day, target.dayLabel);
@@ -347,6 +355,12 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             )
           }
         />
+        {readyFromEarlierRound && (
+          <EarlierRoundNotice
+            detail={earlierRoundText(lastActionAt)}
+            onReset={kids ? undefined : () => setConfirmingReset(true)}
+          />
+        )}
         <section className="check-summary" aria-label="チェックの状況">
           {showDay && <p className="check-summary__day">{dayText} の持ち物</p>}
           {showDay && total > 0 && neededCount === 0 ? (

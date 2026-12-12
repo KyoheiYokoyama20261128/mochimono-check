@@ -9,6 +9,7 @@ import {
   MAX_DAYS_OFF_TO_SKIP,
   skipDaysOff,
   targetDateStartsAt,
+  targetDateStartTime,
   weekdayText,
 } from './targetDate';
 
@@ -59,6 +60,24 @@ describe('targetDateStartsAt', () => {
     expect(s.date.toString()).toBe('2026-12-07');
     expect(s.hour).toBe(0);
     expect(adviceTargetDate(new Date(2026, 11, 7, 0), 24).date.toString()).toBe('2026-12-07');
+  });
+});
+
+describe('targetDateStartTime（design.md 5.16）', () => {
+  it('前の日の切り替え時刻の日時（端末ローカル）', () => {
+    expect(targetDateStartTime(LocalDate.parse('2026-12-11'), 12)).toEqual(at('2026-12-10T12:00:00'));
+    expect(targetDateStartTime(LocalDate.parse('2027-01-01'), 12)).toEqual(at('2026-12-31T12:00:00'));
+  });
+
+  it('adviceTargetDate と食い違わない（その時刻からその日が対象日、1ミリ秒前は前の日）', () => {
+    const date = LocalDate.parse('2026-12-11');
+    const start = targetDateStartTime(date, 12);
+    expect(adviceTargetDate(start, 12).date.equals(date)).toBe(true);
+    expect(adviceTargetDate(new Date(start.getTime() - 1), 12).date.toString()).toBe('2026-12-10');
+  });
+
+  it('切り替え時刻が 24 以上ならその日の 0 時', () => {
+    expect(targetDateStartTime(LocalDate.parse('2026-12-11'), 24)).toEqual(at('2026-12-11T00:00:00'));
   });
 });
 
