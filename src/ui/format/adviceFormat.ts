@@ -1,3 +1,4 @@
+import type { WeatherFailureReason } from '../../application/advice/WeatherGateway';
 import type { AdviceBasisWeather } from '../../domain/advice/Advice';
 import { dayLabelText, weekdayText, type DayLabel } from '../../domain/advice/targetDate';
 import type { LocalDate } from '../../domain/shared/LocalDate';
@@ -21,6 +22,20 @@ export function weatherSummary(w: AdviceBasisWeather): string {
   if (w.uvIndexMax !== null) parts.push(`UV ${Math.round(w.uvIndexMax)}（${uvIndexLevelLabel(uvIndexLevel(w.uvIndexMax))}）`);
   if (w.sunset !== null) parts.push(`日の入り ${w.sunset}`);
   return parts.join(' ');
+}
+
+/** 天気が取れなかった理由（「天気を取得できませんでした」の下に小さく出す。原因を調べる手がかり。design-advice.md 3.5） */
+export function weatherFailureText(reason: WeatherFailureReason): string {
+  switch (reason.kind) {
+    case 'timeout':
+      return '理由: 時間内に応答がありませんでした';
+    case 'network':
+      return '理由: 天気のサーバーと通信できませんでした';
+    case 'http':
+      return `理由: 天気のサーバーがエラーを返しました（${reason.status}）`;
+    case 'format':
+      return '理由: 天気のサーバーの応答が想定と違いました';
+  }
 }
 
 /** 情報の1行「給食：ごはん、…」（見出しが無ければ内容だけ） */

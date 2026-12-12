@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
-import { mapOpenMeteoResponse, mapOpenMeteoSun, OpenMeteoFormatError } from './OpenMeteoMapper';
+import { mapOpenMeteoResponse, mapOpenMeteoUv, OpenMeteoFormatError } from './OpenMeteoMapper';
 
 const date = LocalDate.of(2026, 12, 2);
 const fetchedAt = new Date('2026-12-01T12:00:00Z');
@@ -73,32 +73,24 @@ describe('mapOpenMeteoResponse', () => {
   });
 });
 
-describe('mapOpenMeteoSun（Q-A44）', () => {
-  const sun = (daily: Record<string, unknown>) => ({ daily: { time: ['2026-12-02'], ...daily } });
+describe('mapOpenMeteoUv（Q-A44）', () => {
+  const uv = (daily: Record<string, unknown>) => ({ daily: { time: ['2026-12-02'], ...daily } });
 
-  it('UV 指数（小数1桁）と日の入りの時刻 HH:MM', () => {
-    expect(mapOpenMeteoSun(sun({ uv_index_max: [3.25], sunset: ['2026-12-02T16:29'] }), date)).toEqual({
-      uvIndexMax: 3.3,
-      sunset: '16:29',
-    });
+  it('UV 指数（小数1桁）', () => {
+    expect(mapOpenMeteoUv(uv({ uv_index_max: [3.25] }), date)).toBe(3.3);
+    expect(mapOpenMeteoUv(uv({ uv_index_max: [0] }), date)).toBe(0);
   });
 
   it.each<[string, unknown]>([
     ['daily が無い', {}],
     ['JSON でない値', 'x'],
-    ['対象日が無い', { daily: { time: ['2026-12-03'], uv_index_max: [3], sunset: ['2026-12-03T16:29'] } }],
-  ])('%s → どちらも null', (_, json) => {
-    expect(mapOpenMeteoSun(json, date)).toEqual({ uvIndexMax: null, sunset: null });
-  });
-
-  it('片方だけ欠けても、もう片方は使う（JMA に UV が無いときなど）', () => {
-    expect(mapOpenMeteoSun(sun({ uv_index_max: [null], sunset: ['2026-12-02T16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: '16:29' });
-    expect(mapOpenMeteoSun(sun({ uv_index_max: [5] }), date)).toEqual({ uvIndexMax: 5, sunset: null });
-  });
-
-  it('不正な値は null（負の UV・別の日の日の入り・時刻でない）', () => {
-    expect(mapOpenMeteoSun(sun({ uv_index_max: [-1], sunset: ['2026-12-03T16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: null });
-    expect(mapOpenMeteoSun(sun({ uv_index_max: ['5'], sunset: ['16:29'] }), date)).toEqual({ uvIndexMax: null, sunset: null });
+    ['対象日が無い', { daily: { time: ['2026-12-03'], uv_index_max: [3] } }],
+    ['UV が無い（JMA に UV が無いときなど）', { daily: { time: ['2026-12-02'] } }],
+    ['UV が null', { daily: { time: ['2026-12-02'], uv_index_max: [null] } }],
+    ['負の UV', { daily: { time: ['2026-12-02'], uv_index_max: [-1] } }],
+    ['数でない', { daily: { time: ['2026-12-02'], uv_index_max: ['5'] } }],
+  ])('%s → null（失敗にしない）', (_, json) => {
+    expect(mapOpenMeteoUv(json, date)).toBeNull();
   });
 });
 

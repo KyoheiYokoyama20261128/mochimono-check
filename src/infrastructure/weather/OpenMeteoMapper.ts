@@ -14,7 +14,7 @@ export interface OpenMeteoMapOptions {
   morning: HourRange;
   evening: HourRange;
   fetchedAt: Date;
-  /** UV 指数・日の入り（別リクエスト。Q-A44）。省略・取れなければ null */
+  /** UV 指数（別リクエスト）・日の入り（端末で計算）。Q-A44。省略・取れなければ null */
   sun?: SunInfo | null;
 }
 
@@ -119,21 +119,16 @@ export function mapOpenMeteoResponse(json: unknown, options: OpenMeteoMapOptions
   });
 }
 
-const SUNSET = /^\d{4}-\d{2}-\d{2}T(([01]\d|2[0-3]):[0-5]\d)/;
-
 /**
- * UV 指数・日の入りの応答（daily=uv_index_max,sunset）→ SunInfo（Q-A44）。
- * 形が違う・値が欠けていても失敗にしない（その値を null にする）
+ * UV 指数の応答（daily=uv_index_max）→ UV 指数（最大。小数1桁）（Q-A44）。
+ * 形が違う・値が欠けている・負なら null（失敗にしない）。日の入りは通信せずに端末で計算する（sunsetTime）
  */
-export function mapOpenMeteoSun(json: unknown, date: LocalDate): SunInfo {
-  const none: SunInfo = { uvIndexMax: null, sunset: null };
-  if (!isRec(json) || !isRec(json.daily)) return none;
+export function mapOpenMeteoUv(json: unknown, date: LocalDate): number | null {
+  if (!isRec(json) || !isRec(json.daily)) return null;
   const daily = json.daily;
   const times = Array.isArray(daily.time) ? daily.time : [];
   const index = times.indexOf(date.toString());
-  if (index < 0) return none;
+  if (index < 0) return null;
   const uv = Array.isArray(daily.uv_index_max) ? optionalNum(daily.uv_index_max[index]) : null;
-  const rawSunset = Array.isArray(daily.sunset) ? daily.sunset[index] : null;
-  const m = typeof rawSunset === 'string' && rawSunset.startsWith(date.toString()) ? SUNSET.exec(rawSunset) : null;
-  return { uvIndexMax: uv !== null && uv >= 0 ? round1(uv) : null, sunset: m?.[1] ?? null };
+  return uv !== null && uv >= 0 ? round1(uv) : null;
 }

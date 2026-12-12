@@ -14,7 +14,7 @@
 - ルーティング: HashRouter（GitHub Pages 対策）
 - PWA: vite-plugin-pwa
 - PDF: pdfjs-dist（登録画面でだけ動的 import）
-- 天気: Open-Meteo（JMA モデル、API キー不要、フロントから直接）。UV 指数・日の入りはモデル指定なしの別リクエスト（失敗しても天気は止めない）
+- 天気: Open-Meteo（JMA モデル、API キー不要、フロントから直接）。必要な瞬間に送るのは天気本体の1本だけ。UV 指数はモデル指定なしの別リクエストを天気本体の後に（失敗しても天気は止めない）、日の入りは端末で計算（`sunsetTime`）。チェック画面を開いたら先読みし、取れた予報は `CachingWeatherGateway` で使い回す（design-advice.md 3.5・Q-A49）
 - 祝日: holidays-jp（`holidays-jp.github.io`、フロントから直接、端末に1日キャッシュ）。取れない年は `isJapaneseHoliday` の計算
 - AI: Gemini（無料枠）を Cloudflare Workers の中継サーバー（`worker/`）経由で呼ぶ
 - 状態管理ライブラリは使わない（Context + フック + リポジトリの購読）

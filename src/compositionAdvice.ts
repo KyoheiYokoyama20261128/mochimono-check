@@ -17,6 +17,7 @@ import {
   MORNING_HOURS,
   UPCOMING_INFO_DAYS,
   WEATHER_TIMEZONE,
+  WEATHER_UTC_OFFSET_MINUTES,
 } from './config/adviceDefaults';
 import { ADVICE_TEMPLATE } from './config/adviceTemplate';
 import type { AdviceRepository } from './domain/advice/AdviceRepository';
@@ -33,6 +34,7 @@ import { GeminiAdvisor } from './infrastructure/relay/GeminiAdvisor';
 import { GeminiEntryExtractionGateway } from './infrastructure/relay/GeminiEntryExtractionGateway';
 import { GeminiItemSuggestionGateway } from './infrastructure/relay/GeminiItemSuggestionGateway';
 import { RelayClient } from './infrastructure/relay/RelayClient';
+import { CachingWeatherGateway } from './infrastructure/weather/CachingWeatherGateway';
 import { OpenMeteoWeatherGateway } from './infrastructure/weather/OpenMeteoWeatherGateway';
 
 /** 明日のアドバイスまわりのサービス（design-advice.md 1.5） */
@@ -118,7 +120,17 @@ export const ADVICE_TEMPLATE_INSTANCE = AdviceTemplate.of(ADVICE_TEMPLATE);
 export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
   const weather =
     deps.weather ??
-    new OpenMeteoWeatherGateway({ clock: deps.clock, timezone: WEATHER_TIMEZONE, morning: MORNING_HOURS, evening: EVENING_HOURS });
+    // 取れた予報はしばらく覚えておく（チェック画面の先読み・複数のリストで使い回す。design-advice.md 3.5）
+    new CachingWeatherGateway(
+      new OpenMeteoWeatherGateway({
+        clock: deps.clock,
+        timezone: WEATHER_TIMEZONE,
+        utcOffsetMinutes: WEATHER_UTC_OFFSET_MINUTES,
+        morning: MORNING_HOURS,
+        evening: EVENING_HOURS,
+      }),
+      { clock: deps.clock },
+    );
   const holidays =
     deps.holidays === undefined ? new HolidaysJpCalendar({ clock: deps.clock, storage: holidayCacheStorage() }) : deps.holidays;
   const relay = deps.relay === undefined ? relayFromUrl(import.meta.env.VITE_ADVICE_RELAY_URL) : deps.relay;

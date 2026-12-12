@@ -81,7 +81,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound, device, stamps } = useServices();
+  const { checklistService, shared, sound, device, stamps, advice } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -113,6 +113,11 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // アドバイス（とパレード）を出すリストか（design-advice.md 5.2）。読み込むまでは出さない（前に読めた設定があればそれを使う）
   const adviceSettings = useAdviceSettings();
   const adviceEnabled = adviceSettings?.isAdviceEnabledFor(id) ?? false;
+  // 持ち物をチェックしているあいだに、アドバイスに使う天気を先に取っておく（準備OKになってから待たせない。design-advice.md 3.5）
+  const dayKey = day.toString();
+  useEffect(() => {
+    if (adviceEnabled) void advice.advice.prefetchWeather(id);
+  }, [advice, adviceEnabled, id, dayKey]);
   // 季節の飾り・誕生日はチェック画面の対象日で決める（お休み明けのアドバイスの日付ではない。design-advice.md 5.3b）
   const season = seasonalDecorationOf(day);
   const birthday = birthdayMessage(birthdaysOn(adviceSettings?.birthdays ?? [], day), target.dayLabel);

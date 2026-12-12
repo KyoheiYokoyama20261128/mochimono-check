@@ -10,7 +10,7 @@ import type { AdviceInfo, AdviceInfoFilter, AdviceInfoQuery, UpcomingEntry } fro
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 import type { FallbackAdvisor } from './FallbackAdvisor';
 import type { HolidayCalendar } from './HolidayCalendar';
-import { WeatherUnavailableError, type GeoPoint, type WeatherGateway } from './WeatherGateway';
+import { WeatherUnavailableError, type GeoPoint, type WeatherFailureReason, type WeatherGateway } from './WeatherGateway';
 
 export interface AdviceChecklistRef {
   id: string;
@@ -69,8 +69,8 @@ export type AdviceResult =
   /** 設定でこのリストには出さない */
   | { status: 'disabled' }
   | ({ status: 'ready'; advice: Advice } & TargetInfo)
-  /** 天気が取れない（保存しない。次に開いたとき再挑戦） */
-  | ({ status: 'weatherUnavailable'; entries: AdviceEntry[]; notices: AdviceEntry[] } & TargetInfo);
+  /** 天気が取れない（保存しない。次に開いたとき再挑戦）。reason は取れなかった理由（分かれば。画面に小さく出す） */
+  | ({ status: 'weatherUnavailable'; entries: AdviceEntry[]; notices: AdviceEntry[]; reason: WeatherFailureReason | null } & TargetInfo);
 
 export interface AdviceServiceDeps {
   repository: AdviceRepository;
@@ -152,8 +152,26 @@ export class AdviceService {
       throw new RegenerationLimitError(this.deps.regenerationLimit);
     }
     const made = await this.make(checklist, settings, target);
-    if (made.status !== 'made') throw new WeatherUnavailableError();
+    if (made.status !== 'made') throw new WeatherUnavailableError(made.reason === null ? undefined : { reason: made.reason });
     return this.deps.repository.replace(made.advice, this.deps.regenerationLimit);
+  }
+
+  /**
+   * チェック画面を開いたときに、そのリストの対象日の天気を先に取っておく（design-advice.md 3.5）。
+   * 準備OKになってから取り始めるのではなく、持ち物をチェックしているあいだに取り終えておき、待ち時間と取り損ねを減らす。
+   * 取った予報は天気の取得先（CachingWeatherGateway）が覚えていて、アドバイスを作るときに使う。
+   * アドバイスを出さないリスト・保存済みのアドバイスがあるリストでは取らない。失敗しても例外にしない（準備OKのときに取り直す）
+   */
+  async prefetchWeather(checklistId: string): Promise<void> {
+    try {
+      const settings = await this.deps.settings.load();
+      if (!settings.isAdviceEnabledFor(checklistId)) return;
+      const { date } = await this.resolveTarget({ id: checklistId }, settings);
+      if ((await this.deps.repository.find(checklistId, date)) !== null) return;
+      await this.deps.weather.fetchDaily(this.deps.location, date);
+    } catch {
+      // 先読みなので何もしない
+    }
   }
 
   /** 管理画面用: アドバイスを出すリストごとの対象日と保存済みアドバイス（対象日はリストごとに違うことがある） */
@@ -189,7 +207,7 @@ export class AdviceService {
     if (saved !== null) return { status: 'ready', advice: saved, ...info };
     const made = await this.make(checklist, settings, target, (phase) => emit({ phase, ai }));
     if (made.status === 'weatherUnavailable') {
-      return { status: 'weatherUnavailable', entries: made.entries, notices: made.notices, ...info };
+      return { status: 'weatherUnavailable', entries: made.entries, notices: made.notices, reason: made.reason, ...info };
     }
     // 相手が先に保存していれば、そちらを表示する
     emit({ phase: 'saving', ai });
@@ -198,7 +216,7 @@ export class AdviceService {
   }
 
   /** そのリストで使う語・使う資料（Q-A29） */
-  private filterFor(checklist: AdviceChecklistRef, settings: AdviceSettings): AdviceInfoFilter {
+  private filterFor(checklist: Pick<AdviceChecklistRef, 'id'>, settings: AdviceSettings): AdviceInfoFilter {
     return { audience: settings.audienceFor(checklist.id), usesSource: (id: string) => settings.usesSource(id, checklist.id) };
   }
 
@@ -217,7 +235,7 @@ export class AdviceService {
    * そのリストの対象日。基準の対象日がお休みの日（土日祝日で情報なし。リストの設定がオンのとき）なら、
    * 次のお休みでない日まで飛ばす（Q-A38）。その日の情報も一緒に返す
    */
-  private async resolveTarget(checklist: AdviceChecklistRef, settings: AdviceSettings): Promise<ResolvedTarget> {
+  private async resolveTarget(checklist: Pick<AdviceChecklistRef, 'id'>, settings: AdviceSettings): Promise<ResolvedTarget> {
     // リストごとの設定で、使う語・使う資料を絞る（Q-A29）
     const filter = this.filterFor(checklist, settings);
     const rule = settings.dayOffRuleFor(checklist.id);
@@ -234,7 +252,10 @@ export class AdviceService {
     settings: AdviceSettings,
     target: ResolvedTarget,
     onPhase: (phase: 'weather' | 'writing') => void = () => {},
-  ): Promise<{ status: 'made'; advice: Advice } | { status: 'weatherUnavailable'; entries: AdviceEntry[]; notices: AdviceEntry[] }> {
+  ): Promise<
+    | { status: 'made'; advice: Advice }
+    | { status: 'weatherUnavailable'; entries: AdviceEntry[]; notices: AdviceEntry[]; reason: WeatherFailureReason | null }
+  > {
     const { clock, weather, advisor, template, location } = this.deps;
     const { date, dayLabel } = target;
     const audience = settings.audienceFor(checklist.id);
@@ -244,7 +265,7 @@ export class AdviceService {
     try {
       forecast = await weather.fetchDaily(location, date);
     } catch (e) {
-      if (e instanceof WeatherUnavailableError) return { status: 'weatherUnavailable', entries, notices };
+      if (e instanceof WeatherUnavailableError) return { status: 'weatherUnavailable', entries, notices, reason: e.reason };
       throw e;
     }
     const context = AdviceContext.create({

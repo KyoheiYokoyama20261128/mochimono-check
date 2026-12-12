@@ -48,6 +48,40 @@ test('全部チェックすると準備OKになり、アドバイスのシート
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('チェック画面を開いた時点で天気を先に取っておき、準備OKのときは取り直さない（design-advice.md 3.5）', async ({ page }) => {
+  const forecasts: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.hostname === 'api.open-meteo.com' && url.searchParams.get('models') === 'jma_seamless') {
+      forecasts.push(url.searchParams.get('start_date') ?? '');
+    }
+  });
+  await createList(page, '保育園', ['着替え']);
+  await expect.poll(() => forecasts).toEqual(['2026-12-11']);
+
+  await row(page, '着替え').click();
+  await expect(page.getByRole('dialog').getByText(/天気データ：Open-Meteo/)).toBeVisible();
+  expect(forecasts).toEqual(['2026-12-11']);
+});
+
+test('天気が取れないときは理由を小さく出し、「もう一度」で取り直せる', async ({ page }) => {
+  let fail = true;
+  await page.route(
+    (url) => url.hostname === 'api.open-meteo.com',
+    (route) => (fail ? route.fulfill({ status: 503, json: {} }) : route.fallback()),
+  );
+  await createList(page, '保育園', ['着替え']);
+  await row(page, '着替え').click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByText('天気を取得できませんでした')).toBeVisible();
+  await expect(sheet.getByText('理由: 天気のサーバーがエラーを返しました（503）')).toBeVisible();
+
+  fail = false;
+  await sheet.getByRole('button', { name: 'もう一度' }).click();
+  await expect(sheet.getByText(/天気データ：Open-Meteo/)).toBeVisible();
+  await expect(sheet.getByText('天気を取得できませんでした')).toHaveCount(0);
+});
+
 test('チェックは再読み込みしても残り、一覧のカードに残りの持ち物が出る', async ({ page }) => {
   await createList(page, '保育園', ['着替え', '連絡帳', '水筒']);
   await row(page, '着替え').click();

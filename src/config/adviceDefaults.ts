@@ -5,6 +5,8 @@ export const ADVICE_LOCATION = { latitude: 35.65, longitude: 139.54 } as const;
 
 /** 天気の取得先のタイムゾーン */
 export const WEATHER_TIMEZONE = 'Asia/Tokyo';
+/** WEATHER_TIMEZONE の UTC からのずれ（分。日本は夏時間が無いので固定）。日の入りの計算に使う */
+export const WEATHER_UTC_OFFSET_MINUTES = 540;
 
 /** 登園の時間帯（時。開始以上・終了未満） */
 export const MORNING_HOURS = { from: 7, to: 9 } as const;

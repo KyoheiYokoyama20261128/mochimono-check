@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
-import { adviceHeading, infoLine, weatherSummary } from './adviceFormat';
+import { adviceHeading, infoLine, weatherFailureText, weatherSummary } from './adviceFormat';
 
 describe('adviceFormat', () => {
   it('見出しは今日／明日を出し分ける', () => {
@@ -49,5 +49,14 @@ describe('adviceFormat', () => {
   it('情報の1行', () => {
     expect(infoLine({ heading: '給食', content: 'ごはん' })).toBe('給食：ごはん');
     expect(infoLine({ heading: '', content: '上履きを持ち帰ります' })).toBe('上履きを持ち帰ります');
+  });
+
+  it.each<[Parameters<typeof weatherFailureText>[0], string]>([
+    [{ kind: 'timeout' }, '理由: 時間内に応答がありませんでした'],
+    [{ kind: 'network' }, '理由: 天気のサーバーと通信できませんでした'],
+    [{ kind: 'http', status: 429 }, '理由: 天気のサーバーがエラーを返しました（429）'],
+    [{ kind: 'format' }, '理由: 天気のサーバーの応答が想定と違いました'],
+  ])('天気が取れなかった理由 %o', (reason, text) => {
+    expect(weatherFailureText(reason)).toBe(text);
   });
 });
