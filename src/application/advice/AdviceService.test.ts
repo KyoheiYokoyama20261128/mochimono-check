@@ -147,10 +147,21 @@ describe('AdviceService.getOrCreate', () => {
     const r = await service.getOrCreate(list);
     expect(r.status).toBe('weatherUnavailable');
     expect(r.status === 'weatherUnavailable' && r.entries.map((e) => e.content)).toEqual(['上履きを持ち帰ります']);
+    expect(r.status === 'weatherUnavailable' && r.reason).toBeNull();
     expect(repository.advices).toHaveLength(0);
     fail = false;
     expect((await service.getOrCreate(list)).status).toBe('ready');
     expect(fetchDaily).toHaveBeenCalledTimes(2);
+  });
+
+  it('天気が取れなかった理由（分かれば）を結果に入れる（画面に小さく出す）', async () => {
+    const { service } = setup({
+      weather: async () => {
+        throw new WeatherUnavailableError({ reason: { kind: 'http', status: 429 } });
+      },
+    });
+    const r = await service.getOrCreate(list);
+    expect(r.status === 'weatherUnavailable' && r.reason).toEqual({ kind: 'http', status: 429 });
   });
 
   it('相手が先に保存していれば、それを表示する', async () => {
@@ -368,6 +379,16 @@ describe('AdviceService.regenerate', () => {
     expect(repository.advices[0]?.regenerationCount).toBe(0);
   });
 
+  it('作り直しで天気が取れなかったときも理由を渡す', async () => {
+    const { service } = setup({
+      weather: async () => {
+        throw new WeatherUnavailableError({ reason: { kind: 'timeout' } });
+      },
+    });
+    const error = await service.regenerate(list).catch((e: unknown) => e);
+    expect((error as WeatherUnavailableError).reason).toEqual({ kind: 'timeout' });
+  });
+
   it('listForTargets はリストごとの対象日と保存済み（対象外のリストは出さない）', async () => {
     const settings = AdviceSettings.defaults().update({ adviceTarget: 'selected', adviceChecklistIds: [list.id] }, null, now);
     const { service } = setup({ settings });
@@ -376,5 +397,50 @@ describe('AdviceService.regenerate', () => {
     expect(rows.map((r) => [r.checklistId, r.date.toString(), r.dayLabel, r.advice?.checklistId])).toEqual([
       ['list-1', '2026-12-02', 'tomorrow', 'list-1'],
     ]);
+  });
+});
+
+describe('AdviceService.prefetchWeather（design-advice.md 3.5）', () => {
+  it('アドバイスを出すリストで保存済みが無ければ、そのリストの対象日の天気を取る（アドバイスは作らない）', async () => {
+    const { service, fetchDaily, adviseSpy, repository } = setup();
+    await service.prefetchWeather(list.id);
+    expect(fetchDaily).toHaveBeenCalledTimes(1);
+    expect(fetchDaily.mock.calls[0]?.[1].toString()).toBe('2026-12-02');
+    expect(adviseSpy).not.toHaveBeenCalled();
+    expect(repository.advices).toHaveLength(0);
+  });
+
+  it('お休みの日を飛ばした対象日の天気を取る（アドバイスと同じ日）', async () => {
+    // 金曜の夜 → 明日の土曜はお休みの日（情報なし）なので、月曜の天気
+    const { service, fetchDaily } = setup({
+      clock: new Date('2026-12-04T21:00:00+09:00'),
+      info: { infoFor: async () => ({ entries: [], notices: [] }) },
+    });
+    await service.prefetchWeather(list.id);
+    expect(fetchDaily.mock.calls[0]?.[1].toString()).toBe('2026-12-07');
+  });
+
+  it('保存済みのアドバイスがあれば取らない', async () => {
+    const { service, fetchDaily } = setup();
+    await service.getOrCreate(list);
+    fetchDaily.mockClear();
+    await service.prefetchWeather(list.id);
+    expect(fetchDaily).not.toHaveBeenCalled();
+  });
+
+  it('アドバイスを出さないリストでは取らない', async () => {
+    const settings = AdviceSettings.defaults().update({ adviceTarget: 'selected', adviceChecklistIds: ['other'] }, null, now);
+    const { service, fetchDaily } = setup({ settings });
+    await service.prefetchWeather(list.id);
+    expect(fetchDaily).not.toHaveBeenCalled();
+  });
+
+  it('天気が取れなくても例外にしない', async () => {
+    const { service } = setup({
+      weather: async () => {
+        throw new WeatherUnavailableError({ reason: { kind: 'network' } });
+      },
+    });
+    await expect(service.prefetchWeather(list.id)).resolves.toBeUndefined();
   });
 });

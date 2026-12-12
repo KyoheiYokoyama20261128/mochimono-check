@@ -23,7 +23,7 @@ function fulfillExternal(route: Route): Promise<void> {
   return route.abort();
 }
 
-/** 予報（晴れ、最高 12℃・最低 3℃、雨なし）。UV・日の入りのリクエストにも同じ形で答える */
+/** 予報（晴れ、最高 12℃・最低 3℃、雨なし）。UV 指数のリクエストにも同じ形で答える（日の入りは端末で計算するので取らない） */
 function forecastFor(date: string) {
   const hours = Array.from({ length: 24 }, (_, h) => `${date}T${String(h).padStart(2, '0')}:00`);
   return {
@@ -36,7 +36,6 @@ function forecastFor(date: string) {
       precipitation_probability_max: [10],
       wind_speed_10m_max: [3],
       uv_index_max: [2],
-      sunset: [`${date}T16:29`],
     },
     hourly: {
       time: hours,

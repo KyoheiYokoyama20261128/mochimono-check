@@ -5,7 +5,7 @@ import type { AdviceEntry } from '../../domain/advice/AdviceContext';
 import type { AdviceBasisEntry, AdviceBasisNotice } from '../../domain/advice/Advice';
 import { dayLabelText, type DayLabel } from '../../domain/advice/targetDate';
 import type { LocalDate } from '../../domain/shared/LocalDate';
-import { infoLine, weatherSummary } from '../format/adviceFormat';
+import { infoLine, weatherFailureText, weatherSummary } from '../format/adviceFormat';
 import { shortDateText } from '../format/infoFormat';
 import { AdviceProgressView } from './AdviceProgressView';
 import { ResetIcon } from './icons';
@@ -262,6 +262,7 @@ function ResultBody({
     return (
       <>
         <p className="notice notice--warning">天気を取得できませんでした</p>
+        {result.reason !== null && <p className="advice__hint">{weatherFailureText(result.reason)}</p>}
         {onRetry && <RetryButton onRetry={onRetry} />}
         <DayInfo dayLabel={result.dayLabel} date={result.date} entries={result.entries} onAddItem={onAddItem} />
         <Upcoming entries={result.upcoming} onAddItem={onAddItem} />

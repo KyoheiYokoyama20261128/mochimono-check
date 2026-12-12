@@ -400,11 +400,13 @@ export class AdviceService {
   regenerate(checklist: { id: string; name: string }): Promise<AdviceResult>;
   /** 管理画面 S8 用: 対象日の保存済みアドバイスの一覧 */
   listForTargetDate(): Promise<{ date: LocalDate; dayLabel: 'today' | 'tomorrow'; advices: Advice[] }>;
+  /** チェック画面を開いたときに、そのリストの対象日の天気を先に取っておく（3.5。失敗しても例外にしない） */
+  prefetchWeather(checklistId: string): Promise<void>;
 }
 type AdviceResult =
   | { status: 'disabled' }  // 設定でこのリストには出さない
   | { status: 'ready'; advice: Advice; notices: InfoEntry[]; upcoming: UpcomingEntry[] }
-  | { status: 'weatherUnavailable'; entries: InfoEntry[]; notices: InfoEntry[]; upcoming: UpcomingEntry[] }; // 天気が取れない（保存しない。次に開いたとき再挑戦）
+  | { status: 'weatherUnavailable'; entries: InfoEntry[]; notices: InfoEntry[]; upcoming: UpcomingEntry[]; reason: WeatherFailureReason | null }; // 天気が取れない（保存しない。次に開いたとき再挑戦）。reason は取れなかった理由（3.5）
 ```
 - `upcoming`（Q-A41）: 「この先1週間の情報」。対象日の次の日から `UPCOMING_INFO_DAYS`（7。`src/config/adviceDefaults.ts`）日分の日付のある項目で、そのリストで使う語・使う資料（`usesSource`）に加えて `showsUpcoming` の資料だけ。**保存するアドバイス（`basis`）には入れず、Gemini にも渡さない**（`AdviceContext` に入れない）。保存済みのアドバイスを出すときも、開くたびに登録情報から集め直す（資料の登録・スイッチの切り替えがすぐ反映される）。`AdviceInfoQuery.upcomingFor(from, to, filter)` で受け取り、各項目に日付を持たせる（`UpcomingEntry` = `AdviceEntry` ＋ `date`）。
 - 段取り: ① 設定の `isAdviceEnabledFor` ② `adviceTargetDate(clock.now())` ③ そのリスト・対象日の保存済みを探す ④ 明日の情報・お知らせ・天気を集める ⑤ `AdviceContext`（リスト名・`isDayOff`）⑥ advisor ⑦ `Advice.create` ⑧ `saveIfAbsent`（作り直しは ⑧ が `replace`）。
@@ -464,7 +466,8 @@ export class ItemSuggestionService {
 
 | クラス | 責務 |
 |---|---|
-| `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 12秒（天気本体だけの制限時間）。UV・日の入りは同時に送り、天気本体が届いてから最大 1.5秒だけ待つ（間に合わなければ中止して `null`）。失敗したときは種類（`timeout` / `network` / `http`（ステータス）/ `format`）を `console.warn` に出す（応答の中身は出さない） |
+| `OpenMeteoWeatherGateway` | Open-Meteo の Forecast API を `fetch`（3.5）。応答を `OpenMeteoMapper` で `DailyForecast` に。タイムアウト 12秒（天気本体だけの制限時間）。**天気本体は単独で送り**、届いてから UV 指数を別に取る（最大 1.5秒。間に合わなければ中止して `null`）。日の入りは通信せずに端末で計算する（`sunsetTime`）。失敗したときは理由（`WeatherFailureReason`: `timeout` / `network` / `http`（ステータス）/ `format`）を `WeatherUnavailableError.reason` に入れ、`console.warn` にも出す（応答の中身は出さない） |
+| `CachingWeatherGateway` | `WeatherGateway` を包み、取れた予報をメモリに覚える（3.5）。同じ地点・日付の同時の取得は1回にまとめ、30分以内なら取り直さない。取り直しに失敗したら3時間以内に取れた予報を代わりに使う。失敗は覚えない |
 | `HolidaysJpCalendar` | `HolidayCalendar` の実装（Q-A44）。`https://holidays-jp.github.io/api/v1/date.json`（前年〜翌年の祝日。キー不要・CORS 可）を `fetch` して `HolidayTable` に。端末の localStorage `mochimono-check:holidays-jp:v1`（`{ schemaVersion: 1, fetchedAt, dates }`。ただのキャッシュなので形が違えば捨てて取り直す。migrations は持たない）に保存し、24時間以内なら取りに行かない。取れない・不正なら古いキャッシュ、それも無ければ `null`（計算で判定）。タイムアウト 5秒。例外は投げない |
 | `PdfJsReader` | `pdfjs-dist` でページ数・文字（`getTextContent()` を行ごとに並べ直す）・ページ画像（`page.render()` → JPEG）を返す |
 | `CanvasImagePreparer` | 写真を縮小して JPEG にする（向きの補正を含む） |
@@ -997,14 +1000,17 @@ GET https://api.open-meteo.com/v1/forecast
   &start_date=2026-12-02&end_date=2026-12-02
 ```
 - `precipitation_probability_max` が null・欠けていても失敗にしない（`DailyForecast` で `null`）。それ以外の必須値が欠けたら `WeatherUnavailableError`。
-- UV 指数・日の入り（Q-A44）は、上と並行してモデル指定なし（`best_match`。JMA モデルには UV が無いことがあるため）で取る。
+- UV 指数（Q-A44）は、モデル指定なし（`best_match`。JMA モデルには UV が無いため）の別リクエストで、**天気本体が届いてから**取る（Q-A49。天気本体と同時に走らせない）。
 ```
 GET https://api.open-meteo.com/v1/forecast
   ?latitude=35.65&longitude=139.54&timezone=Asia%2FTokyo
-  &daily=uv_index_max,sunset
+  &daily=uv_index_max
   &start_date=2026-12-02&end_date=2026-12-02
 ```
-  こちらが失敗・欠けても天気は失敗にしない（`uvIndexMax` / `sunset` が `null`）。制限時間は天気本体と共有しない: 天気本体は専用の 12秒、こちらは天気本体が届いてから最大 1.5秒だけ待って、間に合わなければ中止する（弱い回線で天気本体の邪魔をしないため）。`sunset` は `2026-12-02T16:29` の時刻部分 `16:29` を使う。
+  こちらが失敗・欠けても天気は失敗にしない（`uvIndexMax` が `null`）。制限時間は天気本体と共有しない: 天気本体は専用の 12秒、こちらは最大 1.5秒（天気本体と同じ接続を使うので、ふだんはすぐ届く）で、間に合わなければ中止する。
+- 日の入り（Q-A44・Q-A49）は通信せずに端末で計算する（`domain/weather/sunTimes.ts` の `sunsetTime(date, location, utcOffsetMinutes)`。NOAA の計算式。国立天文台の東京の値と1分以内で合う）。UV が取れないときも出る。ずれ（分）は `src/config/adviceDefaults.ts` の `WEATHER_UTC_OFFSET_MINUTES`（540）。
+- **先読みと使い回し**（Q-A49）: チェック画面（S2）を開いたら、アドバイスを出すリストで保存済みのアドバイスが無ければ、そのリストの対象日（お休みの日を飛ばした日）の天気を先に取っておく（`AdviceService.prefetchWeather`）。持ち物をチェックしているあいだに取り終えるので、準備OKになってから天気を待たない（待ち時間を伸ばさずに、取りに行ける時間を増やす）。取れた予報は `CachingWeatherGateway` が覚えていて（30分）、準備OKのアドバイス・ほかのリスト・「もう一度」で使い回す。同時に呼ばれたら取りに行くのは1回。先読みが失敗したら準備OKのときにもう一度取りに行き、それも失敗したら3時間以内に取れた予報があれば代わりに使う。覚えるのはメモリだけ（端末には保存しない）。
+- **取れなかった理由を画面に出す**（Q-A49）: 「天気を取得できませんでした」の下に、理由を小さく出す（「理由: 時間内に応答がありませんでした」「理由: 天気のサーバーと通信できませんでした」「理由: 天気のサーバーがエラーを返しました（503）」「理由: 天気のサーバーの応答が想定と違いました」。`weatherFailureText`）。スマホでは `console.warn` を見られないので、原因を調べる手がかりにする。
 - 無料・非商用での利用。出典「天気データ：Open-Meteo（気象庁のデータをもとに作成）」を表示し、「Open-Meteo」を `https://open-meteo.com/` へリンクする（CC BY 4.0。Q-A6 回答により気象庁のデータが元である旨も併記）。
 
 ### 3.6 セキュリティ対策
@@ -1166,7 +1172,7 @@ Gemini が使えないとき（中継サーバーなし・失敗・上限・「A
 - お休みの日（`isDayOff`）は、見出しの横に小さく「お休みの日」と出す。
 - 読み込み中は、パレードはすぐ走らせ、アドバイスの欄は薄い枠で表示する（シートの中なので、高さが変わってもチェック画面の持ち物は動かない）。
 - **作成中の進み具合**（Q-A40）: 薄い枠の中に、目安のバーと段階の一覧（登録情報を確認 → 天気予報を取得 → AI がアドバイスを作成 → 保存。済んだ段階に ✓、いまの段階を太字）を出す。段階は `AdviceService.getOrCreate(リスト, onProgress)` が `AdviceProgress`（`phase`・`ai`）で知らせる（同じリスト・日付を作っている途中に開き直しても、いまの段階から知らせる）。AI の待ち時間は前もって分からないので、バーは目安: AI の作成中は経過時間とともにゆっくり伸ばして9割で止め、「ふだん8秒ほどで出てきます（n秒経過）」、ふだんの時間を過ぎたら「時間がかかっています（n秒経過）。最大25秒ほどで、間に合わなければ天気からのアドバイスに切り替えます」と出す。ふだんの時間・最大の時間は `src/config/adviceDefaults.ts`（`ADVICE_AI_TYPICAL_SECONDS` = 8、`ADVICE_AI_TIMEOUT_SECONDS` = 25。後者は `GeminiAdvisor` の時間切れと同じ値）。保存済みのアドバイスを出すときは、すぐ結果に切り替わる。
-- 天気が取れない: 「天気を取得できませんでした」と、明日の情報・お知らせだけを出す（保存しない。次に開いたとき再挑戦）。その下に「もう一度」ボタンを出し、シートを閉じずに取り直せるようにする（2026-12-05）。アドバイスを読み込めなかった（通信のエラーなど）ときも、エラーの文の下に同じボタンを出す。押すと作成中の表示（進み具合）に戻して `getOrCreate` をやり直す（シートを開き直したときと同じ処理なので、作り直しの回数の上限（S8）には数えない。天気が取れなかったときは AI を呼ぶ前に止まっているので、やり直しで AI の呼び出しが余分に増えることもない）。
+- 天気が取れない: 「天気を取得できませんでした」と、明日の情報・お知らせだけを出す（保存しない。次に開いたとき再挑戦）。その下に取れなかった理由を小さく出す（3.5・Q-A49）。その下に「もう一度」ボタンを出し、シートを閉じずに取り直せるようにする（2026-12-05）。アドバイスを読み込めなかった（通信のエラーなど）ときも、エラーの文の下に同じボタンを出す。押すと作成中の表示（進み具合）に戻して `getOrCreate` をやり直す（シートを開き直したときと同じ処理なので、作り直しの回数の上限（S8）には数えない。天気が取れなかったときは AI を呼ぶ前に止まっているので、やり直しで AI の呼び出しが余分に増えることもない）。
 - 自分向けの語が未登録: 情報は全部出し、欄の下に小さく「対象のクラスで絞り込むには、設定で自分向けの語を登録してください」＋S7 へのリンク。
 - `source` は画面に出さない（AI かルールかで見た目を変えない）。
 - 読み上げ: アドバイスの文が届いたら、シートの中の `role="status"` の領域で読み上げる。
@@ -1296,17 +1302,17 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - `AdviceSettings`（Q-A41）: `upcomingSourceIds` の既定は空・`showsUpcoming`・`withUpcomingShown`（オン・オフ・同じ値）・`withoutSource` で消える・上限・古いスナップショット（値なし）は空。
 - `entryDrafts`: 年の解決、空の内容、上限で切る。
 - `AdviceTemplate`: 欄の数・id の重複・形式。`Advice.create`: 欄の不足・余分・空・改行・長すぎ。
-- `DailyForecast` / `weatherCode`、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0:00・11:59・12:00・23:59、月末・年末）・`isDayOff`（土日・祝日・情報の有無・リストの設定がオン／オフ）・`skipDaysOff`（飛ばさない・飛ばす・上限）・`isJapaneseHoliday`（2025〜2027年の全祝日、振替休日・国民の休日）・`AdviceSettings.treatsWeekendAsDayOff`・`AdviceSettings.isAdviceEnabledFor`。
+- `DailyForecast` / `weatherCode`、`sunsetTime`（調布・東京の暦の値と1分以内、地方時のずれ、白夜・極夜は `null`）、`RuleBasedAdvisor`（4.5）、`adviceTargetDate`（0:00・11:59・12:00・23:59、月末・年末）・`isDayOff`（土日・祝日・情報の有無・リストの設定がオン／オフ）・`skipDaysOff`（飛ばさない・飛ばす・上限）・`isJapaneseHoliday`（2025〜2027年の全祝日、振替休日・国民の休日）・`AdviceSettings.treatsWeekendAsDayOff`・`AdviceSettings.isAdviceEnabledFor`。
 - `AdviceContext.toExternalPayload`: **送る項目の一覧がスナップショットと一致すること**（ID・作成者・日時が含まれないこと、テンプレートが入ること）。
 
 ### 6.2 アプリケーション
-- `AdviceService`: 「この先1週間の情報」（Q-A41。対象日の次の日から7日分・スイッチがオンの資料だけ・そのリストで使わない資料は出ない・保存済みのアドバイスでも集め直す・`basis` と advisor に渡さない・天気が取れないときも返す）／設定で対象外のリストは `disabled`／リストごとに別のアドバイス／作り直しで置き換わり回数が増え、3回を超えると拒否／保存済みがあれば天気も advisor も呼ばない／同時に2回呼んでも生成は1回／天気失敗では保存しない／自分向けの語が未登録でも作る／`saveIfAbsent` が相手の保存を返したらそれを表示。偽の `WeatherGateway`・advisor と `InMemory*Repository`、固定の Clock。
+- `AdviceService`: 「この先1週間の情報」（Q-A41。対象日の次の日から7日分・スイッチがオンの資料だけ・そのリストで使わない資料は出ない・保存済みのアドバイスでも集め直す・`basis` と advisor に渡さない・天気が取れないときも返す）／設定で対象外のリストは `disabled`／リストごとに別のアドバイス／作り直しで置き換わり回数が増え、3回を超えると拒否／保存済みがあれば天気も advisor も呼ばない／同時に2回呼んでも生成は1回／天気失敗では保存しない／自分向けの語が未登録でも作る／`saveIfAbsent` が相手の保存を返したらそれを表示／天気が取れなかった理由を結果に入れる／`prefetchWeather`（対象日（お休みの日を飛ばした日）の天気を取る・保存済み・対象外のリストでは取らない・失敗しても例外にしない。Q-A49）。偽の `WeatherGateway`・advisor と `InMemory*Repository`、固定の Clock。
 - `FallbackAdvisor`: 主が無い・`useAi` が false・`AdvisorError(limit)`・例外・タイムアウト・欄の足りない応答 → 副の結果と理由。
 - `ItemSuggestionService`（Q-A43）: 偽の `ItemSuggestionGateway`。そろえた候補を返す（表記ゆれ・長すぎ・数量）、同じ見出し・内容は2回目に gateway を呼ばない、失敗は覚えない、gateway が無ければ `available` が false。`ChecklistService.addItems`: まとめて1回で保存、1件でも不正なら何も足さない、0件なら保存しない。
 - `InfoImportService`: 偽の `PdfReader` / `ImagePreparer` / `EntryExtractionGateway`。文字のある PDF は文字と画像で（10ページ超は文字だけ、描画に失敗したら文字だけ）・無い PDF は画像で送る、枚数・文字数の上限、差し替えで `id` が保たれる。
 
 ### 6.3 インフラ
-- `OpenMeteoMapper`: 保存しておいた応答 JSON（自分で作った例）からの変換、`precipitation_probability_max` が無い応答、欠けた値。UV 指数・日の入り（`mapOpenMeteoSun`。片方・両方が欠けても失敗にしない）。`HolidaysJpCalendar`: 取得・キャッシュ（24時間）・古いキャッシュへの切り替え・壊れたキャッシュ・タイムアウト。`isJapaneseHoliday` は一覧が含む年は一覧、含まない年は計算。**テストで実際の holidays-jp には接続しない**。**テストで実際の Open-Meteo には接続しない**（`fetch` を差し替える）。
+- `OpenMeteoMapper`: 保存しておいた応答 JSON（自分で作った例）からの変換、`precipitation_probability_max` が無い応答、欠けた値。UV 指数（`mapOpenMeteoUv`。欠けても失敗にしない）。`OpenMeteoWeatherGateway`: 天気本体を単独で先に送り、届いてから UV 指数（同時に走らせない）、UV の失敗・待ち切れでも天気は取れる、失敗の理由。`CachingWeatherGateway`: 同時の取得は1回、30分は使い回す、失敗は覚えない、3時間以内なら代わりに使う、端末の時刻が戻ったら使わない。`HolidaysJpCalendar`: 取得・キャッシュ（24時間）・古いキャッシュへの切り替え・壊れたキャッシュ・タイムアウト。`isJapaneseHoliday` は一覧が含む年は一覧、含まない年は計算。**テストで実際の holidays-jp には接続しない**。**テストで実際の Open-Meteo には接続しない**（`fetch` を差し替える）。
 - `RelayClient`: ステータスごとのエラー変換、タイムアウト、応答の検証。**実際の中継サーバー・Gemini には接続しない**。
 - `GeminiItemSuggestionGateway`（Q-A43）: 送る形が見出しと内容だけであること、`/v1/items` に送ること、応答の検証（不正な行を捨てる・形が違えば失敗）、失敗の理由の変換（429→`limit`）。`contract/relay.ts` の `validateItemsRequest` / `parseItemsResponse` の境界値。
 - LocalStorage の各リポジトリ: 往復変換・壊れたデータ・未来の schemaVersion。
@@ -1408,11 +1414,16 @@ export const VEHICLES: readonly VehicleConfig[] = [
 - **Q-A26. リスト名との関連の決め方** → **いったん Gemini に任せる**。外れが気になったら、資料の登録時に「どのリスト向けか」を選ばせる方法を検討する。
 - **Q-A27. 作り直しの回数** → **いったん1日3回**（リスト・対象日ごと）。
 - **Q-A46. 季節の景色・誕生日の電車**（2026-12-13。Claude からの提案）→ **提案の一覧の8つの季節の飾り**（お正月・ひなまつり・桜・こいのぼり・七夕・ハロウィン・落ち葉・クリスマス）を入れる。誕生日は**名前と月日を登録**し（何人でも。上限は10人とした）、**世帯で共有**する。出すのは**対象日が誕生日のとき**（前の日の12時からは「あしたは」）（5.3b）。
+- **Q-A49. 天気予報の取得の失敗がまだ多い**（2026-12-12。UV・日の入りを入れてから明らかに増えた。**待ち時間を伸ばす対策は取りたくない**）→ 原因は断定できていない（スマホでは失敗の種類を見られない）。UV・日の入りを入れる前と同じく「**必要な瞬間に Open-Meteo へ送るのは天気本体の1本だけ**」に戻し、取りに行ける時間を待ち時間の外で増やす（3.5）:
+  - 天気本体を単独で先に送り、UV 指数は届いてから同じ接続で取る（同時に走らせない。弱い回線・回線を共有する相手が多いときの、同時接続や回数の制限に当たりにくくする）。日の入りは端末で計算し、通信しない
+  - チェック画面を開いたら天気を先読みし（持ち物をチェックしているあいだに取る）、取れた予報を30分使い回す。取り直しに失敗したら3時間以内の予報を代わりに使う
+  - 天気本体の制限時間（12秒）・UV の待ち時間（1.5秒）は変えない
+  - 取れなかった理由を「天気を取得できませんでした」の下に小さく出す。まだ失敗が多ければ、その理由をもとに次の対策を考える
 - **Q-A48. 季節の飾りが絵文字でしょぼい**（2026-12-14）→ **いらすとやの絵に差し替える**。季節ごとに「空に動くもの1つ＋地面に置くもの1つ」（候補の一覧から利用者が選んだ組み合わせ。5.3b の表）。大きさは電車より少し大きめ（地面 56px・空 48px）。
 - **Q-A47. タップで汽笛**（2026-12-13。Claude からの提案）→ **在来線・新幹線・バスの3種類**の音にする。録音ではなく端末で合成する（5.3）。
 - **Q-A45. UV・日の入りの情報が画面に無い**（2026-12-12）→ **天気の要約（天気の行）に出す**。「UV 2（弱い）」「日の入り 16:29」の形（UV の呼び方は WHO の区分: 0〜2 弱い、3〜5 中程度、6〜7 強い、8〜10 非常に強い、11以上 極端に強い。`uvIndexLevel`）。取れなかった値は出さない。保存したアドバイスの元情報（`basis.weather`）に足して、作った時点の値を出す（それより前に作ったアドバイスには出ない。作り直すと出る）。ルール判定には使わない。
 - **Q-A44. 天気・UV・日の入り（Open-Meteo）、祝日判定（holidays-jp）を取り入れたい**（2026-12-11）→ 回答:
-  - UV・日の入り → **Gemini のアドバイスに渡すだけ**（日差しの強さ・お迎えの頃の暗さに触れられるように）。画面の天気の表示・ルール判定・保存する `basis` には入れない（**画面と `basis` は Q-A45 で変更**）。JMA モデルに UV が無いことがあるので、UV と日の入りはモデル指定なしの別リクエストで取り、失敗しても天気は止めない（3.5）。システム指示に「UV 指数が高い日は日差し、日の入りがお迎えの頃より早い日は暗さに触れてよい。一般的な持ち物（帽子・日焼け止め）を勧めるのは情報に書かれているときだけ」を足す（3.3。中継サーバーの再デプロイが必要。古い中継サーバーは知らない項目を無視するので、先にフロントを出しても動く）。
+  - UV・日の入り → **Gemini のアドバイスに渡すだけ**（日差しの強さ・お迎えの頃の暗さに触れられるように）。画面の天気の表示・ルール判定・保存する `basis` には入れない（**画面と `basis` は Q-A45 で変更**）。JMA モデルに UV が無いことがあるので、UV と日の入りはモデル指定なしの別リクエストで取り、失敗しても天気は止めない（3.5。**Q-A49 で、UV は天気本体の後に取り、日の入りは端末で計算するように変更**）。システム指示に「UV 指数が高い日は日差し、日の入りがお迎えの頃より早い日は暗さに触れてよい。一般的な持ち物（帽子・日焼け止め）を勧めるのは情報に書かれているときだけ」を足す（3.3。中継サーバーの再デプロイが必要。古い中継サーバーは知らない項目を無視するので、先にフロントを出しても動く）。
   - 祝日 → **計算＋一覧で補正**。holidays-jp の一覧が取れた年はそれを正とし（特例の年・将来の法改正に追従するため）、取れない年・オフラインは今までの計算で判定する（`HolidayTable`・`HolidayCalendar`・`HolidaysJpCalendar`。1日キャッシュ）。
 - **Q-A43. 「持ち物に追加」で、追加する内容を AI に判断してほしい**（2026-12-07。連絡事項から持ち物を足したときにうまく働くように）→ **押したときに AI が情報1件から持ち物の候補（名前・数量）を出し、選んでまとめて追加する**。これまでは内容の先頭30文字を名前の下書きにしていたため、「お弁当・水筒・レジャーシートを持たせてください」が1つの長い名前になり、給食の献立のような持ち物でない情報も下書きになっていた。回答:
   - Q1 呼ぶタイミング → **押したときに呼ぶ**（`/v1/items`、3.4a。アドバイスと一緒に作る案・読み取りのときに作る案は見送り。8.1）。
