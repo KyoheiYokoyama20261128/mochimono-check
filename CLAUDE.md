@@ -49,7 +49,7 @@
 - 曜日ごとの持ち物（design.md 5.9）: 持ち物ごとに「毎日」か「曜日（複数可）」。対象日（12時前は今日、12時以降は明日。`adviceTargetDate` と同じ規則で、お休みの日は飛ばさない）に使わない持ち物は隠さず薄く表示し、進捗・準備OKの数から外す。数える系のメソッド（`checkedCount` / `isReady` / `uncheckedItems` / `neededCount`）は対象日を必須の引数に取る
 - 今回だけの持ち物（design.md 5.10）: 使う日は「毎日」「曜日」「日付（1日だけ）」のどれか（`Item.onlyOn`。曜日と両方は持たない）。チェック画面では日付が対象日のときだけ表示し、日付が過ぎたもの（`expiredItems(day)`）は**次のリセットで削除**する（自動では消さない）。情報（アドバイスのシート・資料の中身 S10）からの「持ち物に追加」は追加シートを開くだけで直接は保存せず、日付は持って行く日のまま。AI（`/v1/items`）には持ち物の候補（名前・数量）だけを出させ、使う日は決めさせない（design-advice.md Q-A43）
 - 1回だけスキップ（design.md 5.13）: チェック画面で行を長押し→「今回はスキップ」。`Item.skippedAt > lastResetAt` で導出し（チェックと同じ考え方、保存しない）、数える系のメソッドから外す。次のリセットで外れる（日付で自動では外さない）。チェックとスキップは時刻が後の方を正とする
-- 子どもモード（design.md 5.14）: 使うかどうかは `AdviceSettings.kidsMode` で世帯で共有し、子どもモードに入るのはボタンを押した端末だけ（`KidsModeDeviceStore`）。読み上げは端末の音声合成（`Speaker`）で外部に送らず、効果音がオフなら読み上げない。［おとな］の2秒長押しで戻る
+- 子どもモード（design.md 5.14）: 使うかどうかは `AdviceSettings.kidsMode` で世帯で共有し、子どもモードに入るのはボタンを押した端末だけ（`KidsModeDeviceStore`）。持ち物の名前の読み上げはしない（削除済み）。［おとな］の2秒長押しで戻る
 - スタンプ帳（design.md 5.15）: 世帯で1日1個。対象日（チェック画面と同じ）に、利用者のタップでどれかのリストが準備OKになったときに押す（`StampService.stamp`。すでにあれば何もしない）。リセットで消えない。共有モードは `household_stamps`（書き込みは RPC `add_stamp` だけ）、ローカルは `mochimono-check:stamps:v1`。絵柄はその日の車両（`stampVehicleIndex`）。10個ごとに準備OKのシートでお祝い
 - リストの並び順（design.md 5.11）: `Checklist.sortOrder` で夫婦で共有する（共有モードは `checklists.sort_order`）。一覧の「並べ替え」モードの↑↓で動かす（`moveChecklist` は変わったリストだけ返す）。新しいリスト・複製・取り込みは末尾。`findAll` は `compareChecklists`（並び順→作成日時→ID）の順
 - 「今日／昨日」の判定は端末ローカルのタイムゾーン

@@ -4,22 +4,6 @@ import { setUp } from '../support';
 /** 子どもモード（design.md 5.14）。使うかは設定（世帯で共有）、入るのはその端末だけ */
 
 test.beforeEach(async ({ page }) => {
-  // 読み上げは偽物の音声合成に記録する（端末の声は使わない）
-  await page.addInitScript(() => {
-    const spoken: string[] = [];
-    (window as unknown as { __spoken: string[] }).__spoken = spoken;
-    class FakeUtterance {
-      lang = '';
-      rate = 1;
-      voice = null;
-      constructor(readonly text: string) {}
-    }
-    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: FakeUtterance });
-    Object.defineProperty(window, 'speechSynthesis', {
-      configurable: true,
-      value: { speak: (u: FakeUtterance) => spoken.push(u.text), cancel: () => undefined, getVoices: () => [] },
-    });
-  });
   await setUp(page);
   await page.goto('./');
 });
@@ -51,7 +35,7 @@ test('設定で使わないうちは［子どもモード］ボタンを出さ�
   await expect(page.getByRole('button', { name: '子どもモード' })).toHaveCount(0);
 });
 
-test('子どもモードを使う → ［子どもモード］で編集・リセットが消え、タップで読み上げる。［おとな］の2秒長押しで戻る', async ({ page }) => {
+test('子どもモードを使う → ［子どもモード］で編集・リセットが消え、タップでチェックできる。［おとな］の2秒長押しで戻る', async ({ page }) => {
   await page.goto('./#/settings');
   await page.getByRole('switch', { name: '子どもモードを使う' }).check();
   await expect(page.getByRole('switch', { name: '子どもモードを使う' })).toBeChecked();
@@ -66,7 +50,7 @@ test('子どもモードを使う → ［子どもモード］で編集・リセ
   await expect(exit).toBeVisible();
 
   await page.getByRole('checkbox', { name: /^連絡帳/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)).toEqual(['連絡帳']);
+  await expect(page.getByRole('checkbox', { name: /^連絡帳/ })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('準備OK')).toBeVisible();
   // 準備OKのシートは開く（「持ち物に追加」は出さない）
   const sheet = page.getByRole('dialog');

@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
 import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
-import { kidsSpeechText } from '../../domain/checklist/kidsSpeech';
 import { stampMilestoneMessage } from '../format/stampFormat';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { seasonalDecorationOf } from '../../domain/weather/seasonalScene';
@@ -186,16 +185,6 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         });
     },
     [checklistService, id, leaveIfGone, sound, stamp],
-  );
-
-  // 子どもモードのタップ: チェックの効果音に加えて持ち物の名前を読み上げる（iOS の制約でタップの処理の中で同期的に）
-  const kidsToggle = useCallback(
-    (itemId: string) => {
-      const item = shownRef.current.items.find((i) => i.id === itemId);
-      if (item !== undefined) sound.speaker.speak(kidsSpeechText(item.name, item.quantity));
-      toggle(itemId);
-    },
-    [sound, toggle],
   );
 
   // 長押し: 今の状態（スキップ中か）でシートを開く。toggle と同じく作り直さないよう ref のリストを読む
@@ -395,7 +384,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
                 label={item.label}
                 checked={checklist.isItemChecked(item.id)}
                 skipped={checklist.isItemSkipped(item.id)}
-                onToggle={kids ? kidsToggle : toggle}
+                onToggle={toggle}
                 onLongPress={kids ? undefined : openSkipMenu}
                 caption={kids ? undefined : captionOf(item.id)}
                 icon={item.icon}
