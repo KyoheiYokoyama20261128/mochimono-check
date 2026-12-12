@@ -32,6 +32,8 @@ export interface AdviceSettingsPayload {
   year_end_day_off: boolean;
   /** 「この先1週間の情報」に出す資料（20261211001800。Q-A41） */
   upcoming_source_ids: string[];
+  /** 誕生日（20261213001900。Q-A46） */
+  birthdays: { name: string; month: number; day: number }[];
 }
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */

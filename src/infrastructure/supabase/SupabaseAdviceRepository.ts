@@ -6,7 +6,7 @@ import { AdviceSettings, type AdviceTarget } from '../../domain/advice/AdviceSet
 import type { HouseholdId } from '../../domain/household/Member';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import type { ResumeEventSource } from '../BrowserLifecycle';
-import { basisFromRaw, keywordExclusionsFromRaw, sectionsFromRaw, sourceExclusionsFromRaw } from '../serialization/advice/AdviceMapper';
+import { basisFromRaw, birthdaysFromRaw, keywordExclusionsFromRaw, sectionsFromRaw, sourceExclusionsFromRaw } from '../serialization/advice/AdviceMapper';
 import { CorruptDataError } from '../serialization/errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../serialization/fieldReaders';
 import type { AdviceRemoteApi, AdviceSettingsPayload, DailyAdvicePayload } from './AdviceRemoteApi';
@@ -83,6 +83,7 @@ export const SupabaseAdviceRowMapper = {
       show_sky: s.showSky,
       year_end_day_off: s.yearEndIsDayOff,
       upcoming_source_ids: [...s.upcomingSourceIds],
+      birthdays: s.birthdays.map((b) => ({ name: b.name, month: b.month, day: b.day })),
     };
   },
 
@@ -109,6 +110,8 @@ export const SupabaseAdviceRowMapper = {
         yearEndIsDayOff: o.year_end_day_off !== false,
         // 列を足す前の Supabase（20261211001800 の前）でも読めるように、無ければ空（どの資料も出さない）
         upcomingSourceIds: stringArray(o.upcoming_source_ids ?? [], `${path}.upcoming_source_ids`),
+        // 列を足す前の Supabase（20261213001900 の前）でも読めるように、無ければ空
+        birthdays: birthdaysFromRaw(o.birthdays ?? [], `${path}.birthdays`),
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),
       });
