@@ -1,4 +1,7 @@
 import { AuthService } from './application/auth/AuthService';
+import { StampService } from './application/stamps/StampService';
+import { SupabaseStampRemoteApi } from './infrastructure/supabase/StampRemoteApi';
+import { SupabaseStampRepository } from './infrastructure/supabase/SupabaseStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
@@ -54,6 +57,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const api = new SupabaseChecklistRemoteApi(client);
   const adviceApi = new SupabaseAdviceRemoteApi(client);
   const infoApi = new SupabaseInfoRemoteApi(client);
+  const stampApi = new SupabaseStampRemoteApi(client);
   const auth = new AuthService(new SupabaseAuthGateway(client.auth));
   const household = new HouseholdService(
     new SupabaseHouseholdGateway(client),
@@ -93,6 +97,8 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         sky,
         device,
         share,
+        // スタンプ帳は世帯で1冊（design.md 5.15）
+        stamps: new StampService(new SupabaseStampRepository(stampApi, membership.householdId, { lifecycle }), clock),
         // 登録情報・設定・アドバイスは世帯で共有（design-advice.md 2.6）
         advice: createAdviceServices({
           repository: new SupabaseAdviceRepository(adviceApi, membership.householdId, { lifecycle }),

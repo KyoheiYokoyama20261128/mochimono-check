@@ -3,6 +3,7 @@ import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import type { DeviceUiStateStore } from './application/DeviceUiState';
 import type { Speaker } from './application/Speaker';
+import { StampService } from './application/stamps/StampService';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
 import type { SkyPreferenceStore } from './application/SkyPreference';
 import { ChecklistService } from './application/ChecklistService';
@@ -34,6 +35,8 @@ import {
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
 import { browserSpeechEnvironment, WebSpeechSpeaker } from './infrastructure/sound/WebSpeechSpeaker';
+import { InMemoryStampRepository } from './infrastructure/repository/InMemoryStampRepository';
+import { LocalStorageStampRepository } from './infrastructure/repository/LocalStorageStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
@@ -61,6 +64,8 @@ export interface Services {
   device: DeviceUiStateStore;
   /** 文章のコピー・共有シート（リストを文章で送る。design.md 5.8）。両モードで同じ（共有モードは SharedServices.share と同じもの） */
   share: TextShareGateway;
+  /** スタンプ帳（design.md 5.15）。ローカルモードは localStorage、共有モードは世帯で1冊 */
+  stamps: StampService;
   /** 明日のアドバイス（design-advice.md 1.5）。ローカルモードは localStorage、共有モードは世帯ごと */
   advice: AdviceServices;
   /** 共有モードのときだけ。UI はこの有無で共有モードの表示（誰が・世帯・ログアウトなど）を出し分ける */
@@ -146,8 +151,19 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     sky: new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage()),
     device: new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage()),
     share: options.share ?? createBrowserTextShareGateway(),
+    stamps: createLocalStampService(options, clock),
     advice: createLocalAdviceServices(options, clock, ids),
   };
+}
+
+/** ローカルモードのスタンプ帳（端末ごと。既存のリストとは別のキー）。localStorage が使えない環境ではメモリに持つ */
+export function createLocalStampService(options: CreateServicesOptions, clock: Clock): StampService {
+  const storage = options.storage ?? browserLocalStorage();
+  const eventSource = options.eventSource ?? (typeof window === 'undefined' ? undefined : window);
+  return new StampService(
+    storage === null ? new InMemoryStampRepository() : new LocalStorageStampRepository(storage, { eventSource }),
+    clock,
+  );
 }
 
 /**

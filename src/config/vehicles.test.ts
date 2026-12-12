@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { pickNextVehicle, runSeconds, VEHICLE_IMAGE_HEIGHT, VEHICLES } from './vehicles';
+import { hornOf, pickNextVehicle, runSeconds, VEHICLE_IMAGE_HEIGHT, VEHICLES } from './vehicles';
 
 // public/vehicles/ にある画像（ファイル名だけを見る。読み込みはしない）
 const images = new Set(Object.keys(import.meta.glob('/public/vehicles/*.png')));
@@ -46,5 +46,15 @@ describe('VEHICLES', () => {
   it('1台しかなければその車両', () => {
     const one = VEHICLES.slice(0, 1);
     expect(pickNextVehicle(one, one[0]!.id, () => 0.5).id).toBe(one[0]!.id);
+  });
+
+  it('汽笛はバスがバス、新幹線（かがやき・はやぶさ・こまち）が新幹線、ほかは在来線（Q-A47）', () => {
+    const horns = Object.fromEntries(VEHICLES.map((v) => [v.id, hornOf(v)]));
+    expect(horns['odakyu-bus']).toBe('horn-bus');
+    expect(horns['keio-bus']).toBe('horn-bus');
+    for (const id of ['kagayaki', 'hayabusa', 'komachi']) expect(horns[id]).toBe('horn-shinkansen');
+    expect(horns['yamanote-line']).toBe('horn-local');
+    // 速さ 220 の車両（新幹線）にだけ shinkansen を付ける
+    for (const v of VEHICLES) expect(v.shinkansen === true).toBe(v.speed === 220);
   });
 });

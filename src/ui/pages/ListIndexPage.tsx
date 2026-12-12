@@ -7,6 +7,8 @@ import { CreateChecklistSheet } from '../components/CreateChecklistSheet';
 import { ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../components/icons';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { PageHeader } from '../components/PageHeader';
+import { StampBookSheet } from '../components/StampBookSheet';
+import { StampMark } from '../components/StampMark';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
@@ -16,6 +18,7 @@ import { usePrefetchAdviceSettings } from '../hooks/useAdvice';
 import { useChecklists } from '../hooks/useChecklists';
 import { useMemberNames } from '../hooks/useMemberNames';
 import { useNow } from '../hooks/useNow';
+import { useStampBook } from '../hooks/useStampBook';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
@@ -31,6 +34,10 @@ export function ListIndexPage() {
   const navState = location.state as NavState | null;
   // リストを開いた直後から「準備OK」の横の「アドバイス」ボタンが出るよう、設定を先に読んでおく（design-advice.md 5.2）
   usePrefetchAdviceSettings();
+  // スタンプ帳の入口（design.md 5.15）。まだ1つも無ければ出さない
+  const stampBook = useStampBook();
+  const [stampBookOpen, setStampBookOpen] = useState(false);
+  const latestStamp = stampBook?.stamps.at(-1) ?? null;
   // 復元件数は履歴の state で受け取り、画面の state に移してから履歴からは消す
   // （戻る・再読み込みで「復元しました」がまた出ないように）
   const [restoredCount] = useState(() => navState?.restoredCount);
@@ -120,6 +127,13 @@ export function ListIndexPage() {
             )}
           </StatusMessage>
         )}
+        {state.status === 'ready' && !reordering && stampBook !== null && latestStamp !== null && (
+          <button type="button" className="stamp-entry" onClick={() => setStampBookOpen(true)}>
+            <StampMark day={latestStamp.day} size="small" />
+            <span className="stamp-entry__label">スタンプ帳 {stampBook.count}こ</span>
+            <ChevronRightIcon />
+          </button>
+        )}
         {state.status === 'ready' &&
           (state.data.length === 0 ? (
             <div className="empty-state">
@@ -148,6 +162,7 @@ export function ListIndexPage() {
             </ul>
           ))}
       </main>
+      <StampBookSheet open={stampBookOpen} onClose={() => setStampBookOpen(false)} book={stampBook} />
 
       <BottomActionBar>
         {reordering ? (
