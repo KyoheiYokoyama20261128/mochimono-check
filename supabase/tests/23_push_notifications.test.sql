@@ -147,6 +147,8 @@ select is((select count(*) from public.push_subscriptions where endpoint = 'http
   'leaving the household removes the subscriptions');
 
 -- ===== the relay (Cloudflare Workers) reads with the service key, outside RLS =====
+-- (granted explicitly by 20261217002400_relay_service_role_grants.sql: the local shim, like a project
+-- created without Supabase's default privileges, does not grant service_role anything by itself)
 select ok(
   has_table_privilege('service_role', 'public.push_subscriptions', 'select')
   and has_table_privilege('service_role', 'public.push_subscriptions', 'delete')
