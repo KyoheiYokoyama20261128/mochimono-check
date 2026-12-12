@@ -28,12 +28,11 @@ test('対象日がクリスマスの期間なら、空にクリスマスの飾�
   await createReadyList(page);
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('img', { name: /季節の飾り：クリスマス/ })).toBeVisible();
-  // いらすとやの絵（そり・ツリー）が読み込めている（Q-A48）
-  for (const selector of ['img.sky__flyer', 'img.sky__ground-deco']) {
-    const image = sheet.locator(selector);
-    await expect(image).toBeVisible();
-    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
-  }
+  // いらすとやのツリーが読み込めている（Q-A48）。空のサンタのそりは出さない（Q-A50）
+  const tree = sheet.locator('img.sky__ground-deco');
+  await expect(tree).toBeVisible();
+  await expect.poll(() => tree.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  await expect(sheet.locator('.sky__flyer')).toHaveCount(0);
   await expect(sheet.getByText(/おたんじょうび/)).toHaveCount(0);
   await expect(sheet.getByText('おめでとう', { exact: true })).toHaveCount(0);
 });

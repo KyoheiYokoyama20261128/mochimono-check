@@ -24,7 +24,8 @@ export const SEASONAL_IMAGES: Readonly<Record<SeasonalDecoration, SeasonalImages
   tanabata: { ground: 'sasa' },
   halloween: { ground: 'pumpkin', flyer: { image: 'witch', seconds: 12 } },
   autumnLeaves: { ground: 'autumn-tree', falling: { images: ['momiji', 'ichou'], count: 8, seconds: 7 } },
-  christmas: { ground: 'xmas-tree', flyer: { image: 'sleigh', seconds: 14 } },
+  // 空のサンタのそりは不要として外した（Q-A50）
+  christmas: { ground: 'xmas-tree' },
 };
 
 /** こいのぼりの絵（ポールと、風でなびく3つ。上から順） */

@@ -1162,7 +1162,7 @@
   animation: sky-twinkle var(--d) ease-in-out var(--delay) infinite alternate;
 }
 
-/* 魔女・サンタのそり（いらすとやの絵。左向き）：右から左へ空を横切る */
+/* 魔女（いらすとやの絵。左向き）：右から左へ空を横切る */
 .sky__flyer {
   top: 18px;
   left: 0;

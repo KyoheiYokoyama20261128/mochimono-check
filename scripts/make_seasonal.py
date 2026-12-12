@@ -39,7 +39,6 @@ SOURCES = {
     'witch': BASE + 'AVvXsEjJql08uH9dURz4lg_vLmz_Tn4TWHHbGtqqcfxU-ytq_1k7LaLvClQm7N-6eU1_de4VOgDZpxzYde4yHUUuU8C0dCZVDCD4CgfjXoGdMMjmcQStBdA5jFO2766ypJ6TMyLWQDC5IeRuMU5y/s800/majo_cat_houki.png',
     'leaves': BASE + 'AVvXsEhtK_RZXYA0yAPGSoajpLt2-Kto1iT2fjdDuyMS2Rmu7DYh4rGb5D54x3WY9x7kQkwsIYmqlJoyFCoIpTrP7MPLnNXaGx727w85T9L2psqgHN6Ny6TYabfvSIkC9Ulo2KVeCRZ-KAC-TzM/s800/kouyou_momiji_ichou.png',
     'autumn-tree': BASE + 'AVvXsEgnXHKdXsYjWMPH3pLLGNk_HEt5WAYq_aLTJDxqa_bvSEtoD7LvJ6ZiEmLRrlH3oelRszJ2mQSQKwHYO2w2Ev8SRe8dqp_UthBgqfpHpkg0oDPZhweOVZfHjZCjhCrsKdQ-MCoF3l0uByg/s800/tree3_aki.png',
-    'sleigh': BASE + 'AVvXsEhasFqsrJOCngyIX122yMSzNNK4ZI_Gbdi8UbnvVdq7AZDP3Y0vYexcccWClwgkeOtueMdseelbtZmJQxG-0Xvu11GA0ilprAs3QtZWWMEqT2gE-p8KoHzs2ooaSR6v4ObCHPgCh6gaskE/s800/santa_tonakai_sori.png',
     'xmas-tree': BASE + 'AVvXsEhz1ViP7KuCOxeAcs4_ohy_3a_6lXVtWwJ-YF208SmtAEhc45nkEEzkpMStMO5xiN3DxeJZZIT3eoHNbPYKCBNjqWP_QCEjt7nbAOP2jIrKk8MAuPw3D-daj5dTsY0ChMt69Jo06snHMIQ/s800/christmastree_decoration.png',
 }
 
@@ -110,8 +109,8 @@ def main():
     for name in ['kadomatsu', 'hina', 'sakura-tree', 'sasa', 'pumpkin', 'autumn-tree', 'xmas-tree']:
         made.append(save(to_height(trim(fetch(src_dir, name)), GROUND), name))
 
-    # 空を横切る（サンタのそり・魔女。どちらも左向きで、右から左へ飛ぶ）。まわりの星・プレゼントの粒は外す
-    for name in ['sleigh', 'witch']:
+    # 空を横切る（魔女。左向きで、右から左へ飛ぶ）。まわりの星は外す
+    for name in ['witch']:
         made.append(save(to_height(trim(largest(fetch(src_dir, name))), FLYER), name))
 
     # 凧：糸巻きと垂れた糸を外し、凧の本体（足まで）だけにする

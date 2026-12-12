@@ -27,6 +27,5 @@
 | autumn-tree.png | 落ち葉の地面 | [秋の木のイラスト](https://www.irasutoya.com/2015/03/blog-post_845.html) | 切り抜き・縮小 |
 | momiji.png・ichou.png | 落ち葉の舞う葉 | [紅葉のイラスト「赤いもみじと黄色いイチョウ」](https://www.irasutoya.com/2012/09/blog-post_4.html) | もみじとイチョウを別々に切り出して縮小 |
 | xmas-tree.png | クリスマスの地面 | [飾り付けられたクリスマスツリーのイラスト](https://www.irasutoya.com/2015/11/blog-post_497.html) | 切り抜き・縮小 |
-| sleigh.png | クリスマスの空 | [トナカイのソリに乗って走るサンタのイラスト](https://www.irasutoya.com/2015/12/blog-post_63.html) | まわりの星・粒を外して切り抜き・縮小 |
 
 いらすとやへのアクセスは必要な分だけ、1 件ずつ間隔をあけて行うこと。
