@@ -1153,6 +1153,32 @@
   top: 40px;
 }
 
+/*
+ * てるてる坊主（Q-A51）：空の上の端からひもで吊るし、ひもの上の端を中心に振り子のようにゆれる。止めるときはまっすぐ吊るす。
+ * 左上の天気の文字・右上の出典（とシートの ×）のあいだに置く
+ */
+.sky__hanging {
+  top: -4px;
+  left: calc(100% - 172px);
+  width: auto;
+  height: 56px;
+  transform-origin: 50% 0;
+  animation: sky-pendulum var(--d) ease-in-out infinite alternate;
+}
+
+/*
+ * 花火（Q-A51）：空のあちこちで1つずつ、小さな点からぱっと開いて消える。止めるときは全部開いたまま描く。
+ * 昼の青い空では点が薄く見えるので、細い影を付ける（絵の色は変えない）
+ */
+.sky__burst {
+  top: var(--y);
+  width: auto;
+  height: 48px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px rgb(20 30 70 / 0.55));
+  animation: sky-burst var(--d) ease-out var(--delay) infinite;
+}
+
 /* 星：ときどきまたたく */
 .sky__star {
   color: #ffd84a;
@@ -1180,10 +1206,10 @@
   bottom: 28px;
 }
 
-/* 電車パレードが無いときの出典の表記（季節の飾りはいらすとやの絵なので） */
+/* 電車パレードが無いときの出典の表記（季節の飾りはいらすとやの絵なので）。電車の出典と同じく、シートの × の下に置く */
 .sky__credit {
   z-index: 3;
-  top: 4px;
+  top: 24px;
   right: 8px;
   color: rgb(42 52 64 / 0.75);
   font-size: 10px;
@@ -1283,6 +1309,39 @@
   }
   to {
     transform: translate(4px, -3px) rotate(6deg);
+  }
+}
+
+@keyframes sky-pendulum {
+  from {
+    transform: rotate(-9deg);
+  }
+  to {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes sky-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  6% {
+    opacity: 1;
+  }
+  22% {
+    transform: scale(1);
+  }
+  30% {
+    opacity: 1;
+  }
+  42% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
   }
 }
 

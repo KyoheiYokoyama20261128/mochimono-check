@@ -7,10 +7,15 @@ const on = (month: number, day: number, year = 2027) => seasonalDecorationOf(Loc
 describe('seasonalDecorationOf（design-advice.md 5.3b）', () => {
   it.each([
     ['newYear', 1, 1, 1, 7],
+    ['snowman', 1, 8, 1, 31],
+    ['setsubun', 2, 1, 2, 3],
+    ['snowman', 2, 4, 2, 28],
     ['hinamatsuri', 3, 1, 3, 3],
     ['sakura', 3, 25, 4, 10],
     ['koinobori', 4, 20, 5, 5],
+    ['rainySeason', 6, 1, 6, 30],
     ['tanabata', 7, 1, 7, 7],
+    ['summer', 7, 8, 8, 31],
     ['halloween', 10, 25, 10, 31],
     ['autumnLeaves', 11, 1, 11, 30],
     ['christmas', 12, 1, 12, 25],
@@ -24,15 +29,26 @@ describe('seasonalDecorationOf（design-advice.md 5.3b）', () => {
   });
 
   it('どの期間でもない日は null', () => {
-    expect(on(1, 8)).toBeNull();
-    expect(on(6, 15)).toBeNull();
+    expect(on(3, 10)).toBeNull();
+    expect(on(4, 15)).toBeNull();
+    expect(on(5, 20)).toBeNull();
+    expect(on(9, 15)).toBeNull();
+    expect(on(10, 1)).toBeNull();
     expect(on(12, 26)).toBeNull();
     expect(on(12, 31)).toBeNull();
   });
 
-  it('年によらない（うるう年も同じ）', () => {
+  it('年によらない（うるう年も同じ。2/29 は雪だるま）', () => {
     expect(on(12, 11, 2026)).toBe('christmas');
+    expect(on(2, 29, 2028)).toBe('snowman');
     expect(on(3, 1, 2028)).toBe('hinamatsuri');
+  });
+
+  it('雪だるまは節分をはさんで1月・2月に出る（同じ飾りを2つの期間に出せる）', () => {
+    expect(SEASONAL_PERIODS.filter((p) => p.decoration === 'snowman')).toHaveLength(2);
+    expect(on(1, 31)).toBe('snowman');
+    expect(on(2, 2)).toBe('setsubun');
+    expect(on(2, 4)).toBe('snowman');
   });
 
   it('期間は重ならない', () => {
@@ -50,5 +66,9 @@ describe('seasonalDecorationOf（design-advice.md 5.3b）', () => {
   it('読み上げの名前', () => {
     expect(seasonalDecorationLabel('koinobori')).toBe('こいのぼり');
     expect(seasonalDecorationLabel('autumnLeaves')).toBe('落ち葉');
+    expect(seasonalDecorationLabel('snowman')).toBe('雪だるま');
+    expect(seasonalDecorationLabel('setsubun')).toBe('節分');
+    expect(seasonalDecorationLabel('rainySeason')).toBe('梅雨');
+    expect(seasonalDecorationLabel('summer')).toBe('ひまわりと花火');
   });
 });
