@@ -62,7 +62,7 @@ describe('ChecklistService', () => {
     expect((await repo.findById(id))?.isItemSkipped(sheet)).toBe(true);
     c = await service.unskipItem(id, sheet);
     expect(c.isReady(DAY)).toBe(false);
-    c = await service.skipItem(id, sheet);
+    await service.skipItem(id, sheet);
     clock.advanceMinutes(1);
     c = (await service.reset(id, DAY)).checklist;
     expect(c.isItemSkipped(sheet)).toBe(false);
