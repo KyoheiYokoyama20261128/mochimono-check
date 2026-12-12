@@ -96,6 +96,44 @@ test('チェックは再読み込みしても残り、一覧のカードに残�
   await expect(card).toContainText('あと：連絡帳、水筒');
 });
 
+test('前の晩の準備は次の日の朝まで準備OK。12時を過ぎると「前回の準備のままです」になり、そこからリセットして始められる（design.md 5.16）', async ({ page }) => {
+  await createList(page, '保育園', ['着替え', '連絡帳']);
+  await row(page, '着替え').click();
+  await row(page, '連絡帳').click();
+  await expect(page.getByText('準備OK')).toBeVisible();
+  await page.getByRole('dialog').getByText('閉じる', { exact: true }).click();
+
+  // 次の日 12/11(金) 7:30。対象日は今日 12/11 で、前の晩の準備と同じ回
+  await page.clock.setFixedTime(new Date('2026-12-11T07:30:00+09:00'));
+  await page.reload();
+  await expect(page.getByText('準備OK')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'アドバイス' })).toBeVisible();
+  await expect(page.getByText('前回の準備のままです')).toHaveCount(0);
+
+  // 12/11(金) 19:00。対象日は明日 12/12 なので、前の晩のチェックは前回の準備
+  await page.clock.setFixedTime(new Date('2026-12-11T19:00:00+09:00'));
+  await page.reload();
+  await expect(page.getByText('前回の準備のままです')).toBeVisible();
+  await expect(page.getByText('12/11(金) の分のチェックが残っています')).toBeVisible();
+  await expect(page.getByText('準備OK')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'アドバイス' })).toHaveCount(0);
+  // チェックは外さない（自動でリセットしない）
+  await expect(row(page, '着替え')).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByRole('button', { name: /一覧/ }).click();
+  const card = page.getByRole('link', { name: /保育園/ });
+  await expect(card).toContainText('前回のまま');
+  await expect(card).not.toContainText('準備OK');
+  await card.click();
+
+  // 今までどおり確認ダイアログを出してからリセットする
+  await page.getByRole('button', { name: 'リセットして準備を始める' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'リセット' }).click();
+  await expect(row(page, '着替え')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByText('前回の準備のままです')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '元に戻す' })).toBeVisible();
+});
+
 test('リセットしたあと「元に戻す」でチェックが戻る（design.md 5.12）', async ({ page }) => {
   await createList(page, '保育園', ['着替え', '連絡帳']);
   await row(page, '着替え').click();

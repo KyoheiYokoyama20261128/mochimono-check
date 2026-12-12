@@ -3,7 +3,9 @@ import { LocalDate } from '../../domain/shared/LocalDate';
 import { Item } from '../../domain/checklist/Item';
 import {
   addedOnlyOnNotice,
+  checklistRoundStart,
   checklistTargetDay,
+  earlierRoundText,
   isShownLater,
   noItemsOnDayText,
   notNeededText,
@@ -123,5 +125,19 @@ describe('shownFromText / isShownLater / addedOnlyOnNotice（design.md 5.10・Q2
     );
     expect(quotedNames(['お弁当', '水筒', '帽子'])).toBe('「お弁当」「水筒」「帽子」');
     expect(quotedNames(['お弁当', '水筒', '帽子', '着替え', 'タオル'])).toBe('「お弁当」「水筒」「帽子」ほか2件');
+  });
+});
+
+describe('前回の準備のまま（design.md 5.16）', () => {
+  // TZ=Asia/Tokyo 固定
+  const jst = (t: string) => new Date(`${t}+09:00`);
+
+  it('区切りは対象日の前の日の12時', () => {
+    expect(checklistRoundStart(LocalDate.parse('2026-12-12'))).toEqual(jst('2026-12-11T12:00:00'));
+  });
+
+  it('説明はいちばん新しい操作の時刻の対象日（12時前は今日、12時以降は明日の分）', () => {
+    expect(earlierRoundText(jst('2026-12-10T20:00:00'))).toBe('12/11(金) の分のチェックが残っています');
+    expect(earlierRoundText(jst('2026-12-11T07:30:00'))).toBe('12/11(金) の分のチェックが残っています');
   });
 });

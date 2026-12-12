@@ -13,7 +13,7 @@ import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
 import { formatRemainingItems } from '../format/remainingItems';
-import { checklistTargetDay, noItemsOnDayText } from '../format/weekdays';
+import { checklistRoundStart, checklistTargetDay, noItemsOnDayText } from '../format/weekdays';
 import { usePrefetchAdviceSettings } from '../hooks/useAdvice';
 import { useChecklists } from '../hooks/useChecklists';
 import { useMemberNames } from '../hooks/useMemberNames';
@@ -207,7 +207,10 @@ function ChecklistCard({
   const neededCount = checklist.neededCount(target.date);
   const checkedCount = checklist.checkedCount(target.date);
   const lastChecked = checklist.lastChecked();
-  const ready = checklist.isReady(target.date);
+  // 前回（前の対象日）の準備のまま準備OKなら「準備OK」ではなく「前回のまま」（design.md 5.16・Q27）
+  const earlierRound = checklist.isFromEarlierRound(checklistRoundStart(target.date));
+  const ready = checklist.isReady(target.date) && !earlierRound;
+  const readyFromEarlierRound = checklist.isReady(target.date) && earlierRound;
   // 残りが少ないときは名前を出す（開かずに分かるように。design.md 4.1 S1）
   const remaining = formatRemainingItems(
     checklist.uncheckedItems(target.date).map((i) => i.name),
@@ -225,6 +228,7 @@ function ChecklistCard({
             準備OK
           </span>
         )}
+        {readyFromEarlierRound && <span className="badge badge--warning">前回のまま</span>}
       </div>
       <div className="list-card__meta">
         <span className="list-card__progress">{progress}</span>

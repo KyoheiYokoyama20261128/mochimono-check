@@ -523,6 +523,30 @@ export class Checklist {
     return this.lastChecked()?.at ?? null;
   }
 
+  /**
+   * いま有効なチェック・スキップのうち、いちばん新しい時刻（design.md 5.16）。リセットより前の古いものは数えない。
+   * 1件もなければ null
+   */
+  lastActionAt(): Date | null {
+    let latest: number | null = null;
+    for (const item of this.items) {
+      for (const at of [this.isChecked(item) ? item.checkedAt : null, this.isSkipped(item) ? item.skippedAt : null]) {
+        if (at !== null && (latest === null || at.getTime() > latest)) latest = at.getTime();
+      }
+    }
+    return latest === null ? null : new Date(latest);
+  }
+
+  /**
+   * 前回の準備のままか（design.md 5.16・Q27）。いちばん新しいチェック・スキップ（lastActionAt）が roundStart
+   * （チェック画面の対象日の区切り。前の日の12時。targetDateStartTime）より前なら true。チェックもスキップもなければ false。
+   * 表示と案内だけに使い、チェックは外さない（自動でリセットしない。Q1）
+   */
+  isFromEarlierRound(roundStart: Date): boolean {
+    const last = this.lastActionAt();
+    return last !== null && last.getTime() < toTime(roundStart, 'roundStart');
+  }
+
   /** 最後のリセット（いつ・誰が）。リセットしていなければ null */
   lastReset(): ActionRecord | null {
     return this.lastResetAtMs === null ? null : { at: new Date(this.lastResetAtMs), by: this.lastResetBy };
