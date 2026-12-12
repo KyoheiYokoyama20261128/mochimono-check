@@ -18,6 +18,7 @@ import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
 import { LastResetLabel } from '../components/LastResetLabel';
 import { PageHeader } from '../components/PageHeader';
+import { SkipSheet, type SkipTarget } from '../components/SkipSheet';
 import { Progress } from '../components/Progress';
 import { ReadyBanner } from '../components/ReadyBanner';
 import { targetDayText } from '../format/adviceFormat';
@@ -74,7 +75,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound } = useServices();
+  const { checklistService, shared, sound, device } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -89,6 +90,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const [infoAdd, setInfoAdd] = useState<InfoItemAddRequest | null>(null);
   // 情報から足した今回だけの持ち物で、まだこの画面に出ないもの（いつから出るかを知らせる。design.md 5.10・Q21）
   const [addedLater, setAddedLater] = useState<{ names: readonly string[]; date: LocalDate } | null>(null);
+  // 長押しで開く「今回はスキップ」のシート（design.md 5.13）
+  const [skipTarget, setSkipTarget] = useState<SkipTarget | null>(null);
+  // 「長押しすると…」の案内。この端末で一度スキップしたら出さない
+  const [skipHintDone, setSkipHintDone] = useState(() => device.skipHintDone());
   const id = checklist.id;
   // 対象日（曜日ごとの持ち物を数える日。12時前は今日、12時以降は明日。design.md 5.9）
   const target = checklistTargetDay(now);
@@ -141,6 +146,34 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     },
     [checklistService, id, leaveIfGone, sound],
   );
+
+  // 長押し: 今の状態（スキップ中か）でシートを開く。toggle と同じく作り直さないよう ref のリストを読む
+  const openSkipMenu = useCallback((itemId: string) => {
+    const current = shownRef.current;
+    const item = current.items.find((i) => i.id === itemId);
+    if (item === undefined) return;
+    setSkipTarget({ itemId, label: item.name, skipped: current.isItemSkipped(itemId) });
+  }, []);
+
+  // スキップ・やめる（design.md 5.13）。失敗したらシートにエラーを出す（リストが消されていたら一覧に戻る）
+  const changeSkip = async (action: () => Promise<unknown>) => {
+    setResetUndo(null);
+    try {
+      await action();
+    } catch (e) {
+      if (leaveIfGone(e)) return;
+      throw e;
+    }
+    setSkipTarget(null);
+    setError(null);
+  };
+  const skip = (itemId: string) =>
+    changeSkip(async () => {
+      await checklistService.skipItem(id, itemId);
+      device.markSkipHintDone();
+      setSkipHintDone(true);
+    });
+  const unskip = (itemId: string) => changeSkip(() => checklistService.unskipItem(id, itemId));
 
   // 終わった今回だけの持ち物（日付が対象日より前）も、確認に出した個数と同じ日で削除する（design.md 5.10）
   const reset = async () => {
@@ -212,7 +245,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）と、削除する終わった今回だけの持ち物の数
   const allCheckedCount = checklist.allCheckedCount();
   const expiredCount = checklist.expiredItems(day).length;
-  const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount);
+  const allSkippedCount = checklist.allSkippedCount();
+  const resetConfirm = resetConfirmText(checklist.name, allCheckedCount, expiredCount, allSkippedCount);
   const ready = checklist.isReady(day);
   // 曜日・日付の付いた持ち物があるリストだけ対象日を出す（無いリストは今までどおり。design.md 5.9・5.10）
   const showDay = checklist.hasScheduledItems();
@@ -223,7 +257,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const lastReset = shared ? checklist.lastReset() : null;
   const captionOf = (itemId: string): string | undefined => {
     if (!shared) return undefined;
-    const record = checklist.checkOf(itemId);
+    const record = checklist.checkOf(itemId) ?? checklist.skipOf(itemId);
     return record === null ? undefined : formatCheckCaption(record.at, now, memberNameOf(names, record.by));
   };
 
@@ -300,7 +334,9 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
                 itemId={item.id}
                 label={item.label}
                 checked={checklist.isItemChecked(item.id)}
+                skipped={checklist.isItemSkipped(item.id)}
                 onToggle={toggle}
+                onLongPress={openSkipMenu}
                 caption={captionOf(item.id)}
                 icon={item.icon}
                 dayMark={
@@ -311,6 +347,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             ))}
           </ul>
         )}
+        {total > 0 && !skipHintDone && <p className="skip-hint">持ち物を長押しすると「今回はスキップ」できます</p>}
       </main>
 
       <BottomActionBar>
@@ -318,7 +355,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
           type="button"
           className="button button--secondary"
           onClick={() => setConfirmingReset(true)}
-          disabled={allCheckedCount === 0 && expiredCount === 0}
+          disabled={allCheckedCount === 0 && allSkippedCount === 0 && expiredCount === 0}
         >
           <ResetIcon />
           リセット
@@ -355,6 +392,8 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         onAddMany={addMany}
         onAdded={reportAdded}
       />
+
+      <SkipSheet target={skipTarget} onClose={() => setSkipTarget(null)} onSkip={skip} onUnskip={unskip} />
 
       <ConfirmDialog
         open={confirmingReset}

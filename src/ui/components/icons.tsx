@@ -33,6 +33,13 @@ export const EmptyCircleIcon = (p: IconProps) => (
     <circle cx="12" cy="12" r="9.5" />
   </Svg>
 );
+/** 今回だけスキップ（design.md 5.13）。丸に横線 */
+export const SkipCircleIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9.5" strokeDasharray="3.2 2.6" />
+    <path d="M7.5 12h9" strokeWidth="2.6" />
+  </Svg>
+);
 export const BackIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M15 5l-7 7 7 7" />

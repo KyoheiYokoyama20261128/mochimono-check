@@ -435,6 +435,49 @@
   color: var(--color-text-muted);
 }
 
+/* 今回だけスキップ（design.md 5.13）: 薄く表示し、取り消し線は付けない（チェック済みと区別する）。印は灰色の「今回なし」 */
+.check-row--skipped {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.check-row--skipped .check-row__label {
+  color: var(--color-text-muted);
+}
+
+.check-row--skipped .check-row__picture {
+  opacity: 0.45;
+}
+
+.skip-mark {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+/* 長押しで iPhone の文字選択・メニューを出さない（5.13） */
+.check-row {
+  -webkit-touch-callout: none;
+}
+
+/* 一覧の下の案内「持ち物を長押しすると…」（端末で一度スキップするまで） */
+.skip-hint {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
 /* D2 の曜日のボタン（月〜日の7つ。押すとオン・オフ。design.md 5.9） */
 .weekday-picker {
   display: grid;
@@ -1711,4 +1754,12 @@
   .undo-toast {
     animation: none;
   }
+}
+
+/* 長押しのシートの説明（design.md 5.13） */
+.skip-sheet__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 1.6;
 }
