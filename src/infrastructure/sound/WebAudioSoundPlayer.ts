@@ -126,6 +126,8 @@ interface Tone {
   offset: number;
   duration: number;
   peak: number;
+  /** 立ち上がってから peak のまま保つ時間（秒）。その後 duration の終わりまでに消える。省略時は保たずにすぐ消え始める */
+  sustain?: number;
 }
 
 const ATTACK = 0.008;
@@ -158,6 +160,24 @@ export const SOUNDS: Readonly<Record<SoundKind, readonly Tone[]>> = {
     duration: i === READY_NOTES.length - 1 ? 0.3 : 0.22,
     peak: 0.12,
   })),
+  // 汽笛（design-advice.md 5.3・Q-A47）。2つの音を同時に鳴らして和音にする。のこぎり波は音量の割に大きく聞こえるので peak は低め
+  // 在来線「ファーン」: 低めの短3度（F#4・A#4 付近）
+  'horn-local': [
+    { type: 'sawtooth', frequency: 370, offset: 0, duration: 0.75, peak: 0.05, sustain: 0.45 },
+    { type: 'sawtooth', frequency: 466, offset: 0, duration: 0.75, peak: 0.04, sustain: 0.45 },
+  ],
+  // 新幹線「ファァーン」: 高めで少し長い
+  'horn-shinkansen': [
+    { type: 'sawtooth', frequency: 554, offset: 0, duration: 0.9, peak: 0.045, sustain: 0.6 },
+    { type: 'sawtooth', frequency: 698, offset: 0, duration: 0.9, peak: 0.035, sustain: 0.6 },
+  ],
+  // バス「プップー」: 短い「プッ」と少し長い「プー」
+  'horn-bus': [
+    { type: 'square', frequency: 400, offset: 0, duration: 0.12, peak: 0.04, sustain: 0.07 },
+    { type: 'square', frequency: 500, offset: 0, duration: 0.12, peak: 0.03, sustain: 0.07 },
+    { type: 'square', frequency: 400, offset: 0.2, duration: 0.45, peak: 0.04, sustain: 0.3 },
+    { type: 'square', frequency: 500, offset: 0.2, duration: 0.45, peak: 0.03, sustain: 0.3 },
+  ],
 };
 
 /** 音の長さ（秒）。最後の音が止まるまで */
@@ -425,6 +445,7 @@ export class WebAudioSoundPlayer implements SoundPlayer {
     // 0 から立ち上げ、ほぼ 0 まで下げてから止める（クリック音を出さない）
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(tone.peak, at + ATTACK);
+    if (tone.sustain !== undefined) gain.gain.setValueAtTime(tone.peak, at + ATTACK + tone.sustain);
     gain.gain.exponentialRampToValueAtTime(SILENT, at + tone.duration);
     oscillator.connect(gain);
     gain.connect(context.destination);

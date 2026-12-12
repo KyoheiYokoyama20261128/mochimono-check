@@ -3,8 +3,13 @@
  * （WebAudioSoundPlayer / LocalSoundPreferenceStore）。
  */
 
-/** 'check' = 持ち物をチェックした「ポン」、'ready' = そのチェックで準備OKになった「ピロリン」 */
-export type SoundKind = 'check' | 'ready';
+/**
+ * 'check' = 持ち物をチェックした「ポン」、'ready' = そのチェックで準備OKになった「ピロリン」、
+ * 'horn-*' = 電車パレードの車両をタップしたときの汽笛（design-advice.md 5.3・Q-A47。在来線・新幹線・バス）
+ */
+export type SoundKind = 'check' | 'ready' | HornKind;
+
+export type HornKind = 'horn-local' | 'horn-shinkansen' | 'horn-bus';
 
 export interface SoundPlayer {
   /**

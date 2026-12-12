@@ -1,3 +1,5 @@
+import type { HornKind } from '../application/SoundFeedback';
+
 /** 電車パレードの車両（design-advice.md 5.3。画像は public/vehicles/、出典・加工は docs/vehicles.md） */
 export type VehicleKind = 'train' | 'bus';
 
@@ -15,6 +17,14 @@ export interface VehicleConfig {
   imageWidth: number;
   /** 走る速さ（画面上の px/秒）。省略時は種類ごとの既定（PARADE_TIMING.speed） */
   speed?: number;
+  /** 新幹線。タップの汽笛を新幹線の音にする（hornOf。Q-A47） */
+  shinkansen?: boolean;
+}
+
+/** タップで鳴らす汽笛の種類（design-advice.md 5.3・Q-A47）。バスはバス、新幹線は新幹線、ほかは在来線 */
+export function hornOf(vehicle: Pick<VehicleConfig, 'kind' | 'shinkansen'>): HornKind {
+  if (vehicle.kind === 'bus') return 'horn-bus';
+  return vehicle.shinkansen === true ? 'horn-shinkansen' : 'horn-local';
 }
 
 /** 車両画像の高さ（px） */
@@ -23,9 +33,9 @@ export const VEHICLE_IMAGE_HEIGHT = 112;
 export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'odakyu-line', name: '小田急線', kind: 'train', image: 'vehicles/odakyu-line.png', color: '#2288CC', imageWidth: 490 },
   { id: 'keio-line', name: '京王線', kind: 'train', image: 'vehicles/keio-line.png', color: '#DD0077', imageWidth: 490 },
-  { id: 'kagayaki', name: 'かがやき', kind: 'train', image: 'vehicles/kagayaki.png', color: '#5AA9DC', accentColor: '#B87333', imageWidth: 1288, speed: 220 },
-  { id: 'hayabusa', name: 'はやぶさ', kind: 'train', image: 'vehicles/hayabusa.png', color: '#00895A', accentColor: '#E8457C', imageWidth: 1144, speed: 220 },
-  { id: 'komachi', name: 'こまち', kind: 'train', image: 'vehicles/komachi.png', color: '#C8102E', imageWidth: 1152, speed: 220 },
+  { id: 'kagayaki', name: 'かがやき', kind: 'train', image: 'vehicles/kagayaki.png', color: '#5AA9DC', accentColor: '#B87333', imageWidth: 1288, speed: 220, shinkansen: true },
+  { id: 'hayabusa', name: 'はやぶさ', kind: 'train', image: 'vehicles/hayabusa.png', color: '#00895A', accentColor: '#E8457C', imageWidth: 1144, speed: 220, shinkansen: true },
+  { id: 'komachi', name: 'こまち', kind: 'train', image: 'vehicles/komachi.png', color: '#C8102E', imageWidth: 1152, speed: 220, shinkansen: true },
   { id: 'sobu-line', name: '総武線', kind: 'train', image: 'vehicles/sobu-line.png', color: '#FFD400', imageWidth: 490 },
   { id: 'yamanote-line', name: '山手線', kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32', imageWidth: 490 },
   { id: 'chuo-rapid', name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png', color: '#F15A22', imageWidth: 490 },

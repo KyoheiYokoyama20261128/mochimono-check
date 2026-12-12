@@ -15,6 +15,8 @@ import {
   type WebAudioEnvironment,
 } from './WebAudioSoundPlayer';
 
+const ATTACK_PLUS_SUSTAIN = (tone: { sustain?: number }) => 0.008 + (tone.sustain ?? 0);
+
 type ParamCall = [method: string, value: number, time: number];
 
 class FakeParam implements AudioParamLike {
@@ -408,6 +410,52 @@ describe('WebAudioSoundPlayer', () => {
     expect(soundDuration('check')).toBeLessThan(0.6);
     expect(soundDuration('ready')).toBeLessThan(0.6);
     for (const tone of [...SOUNDS.check, ...SOUNDS.ready]) expect(tone.peak).toBeLessThanOrEqual(0.2);
+  });
+
+  it('汽笛は3種類とも2音の和音で、在来線より新幹線が高い。バスは「プッ」「プー」の2回（Q-A47）', () => {
+    const lowest = (kind: 'horn-local' | 'horn-shinkansen') => Math.min(...SOUNDS[kind].map((t) => t.frequency));
+    expect(lowest('horn-shinkansen')).toBeGreaterThan(lowest('horn-local'));
+    for (const kind of ['horn-local', 'horn-shinkansen'] as const) {
+      expect(SOUNDS[kind]).toHaveLength(2);
+      expect(new Set(SOUNDS[kind].map((t) => t.offset))).toEqual(new Set([0]));
+    }
+    const busOffsets = [...new Set(SOUNDS['horn-bus'].map((t) => t.offset))];
+    expect(busOffsets).toHaveLength(2);
+    // どれも 1 秒以内・音量は控えめ（のこぎり波・矩形波は大きく聞こえるので 0.06 まで）
+    for (const kind of ['horn-local', 'horn-shinkansen', 'horn-bus'] as const) {
+      expect(soundDuration(kind)).toBeLessThan(1);
+      for (const tone of SOUNDS[kind]) {
+        expect(tone.peak).toBeLessThanOrEqual(0.06);
+        expect(ATTACK_PLUS_SUSTAIN(tone)).toBeLessThan(tone.duration);
+      }
+    }
+  });
+
+  it('汽笛は立ち上げたあと peak のまま保ってから消える（sustain）', () => {
+    const { player, context } = setup();
+    player.prime();
+    player.play('horn-local');
+    expect(context!.oscillators).toHaveLength(2);
+    const [osc] = context!.oscillators;
+    const [gain] = context!.gains;
+    const tone = SOUNDS['horn-local'][0]!;
+    const at = osc!.startedAt!;
+    expect(osc!.type).toBe('sawtooth');
+    const calls = gain!.gain.calls;
+    expect(calls[0]).toEqual(['set', 0, at]);
+    expect(calls[1]![0]).toBe('linear');
+    expect(calls[2]![0]).toBe('set');
+    expect(calls[2]![1]).toBe(tone.peak);
+    expect(calls[2]![2]).toBeCloseTo(at + 0.008 + tone.sustain!);
+    expect(calls[3]![0]).toBe('exp');
+    expect(calls[3]![2]).toBeCloseTo(at + tone.duration);
+  });
+
+  it('効果音が OFF なら汽笛も鳴らさない', () => {
+    const { player, created } = setup({ enabled: false });
+    player.prime();
+    player.play('horn-bus');
+    expect(created()).toBe(0);
   });
 
   it('prime していなくても play で AudioContext を作って鳴らす（resume も試みる）', () => {
