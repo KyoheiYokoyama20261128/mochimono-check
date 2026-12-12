@@ -85,6 +85,21 @@ export function AppSettingsPage() {
           </Link>
         </section>
 
+        <section className="card" aria-labelledby="push-title">
+          <h2 id="push-title" className="card__title">
+            通知
+          </h2>
+          <p className="card__text">
+            {shared
+              ? '準備がまだのとき・今回だけの持ち物がある日・相手が準備OKにしたときに、iPhone に通知を送ります。'
+              : '通知は、夫婦で共有するモードで使えます。'}
+          </p>
+          <Link to="/settings/notifications" state={FORWARD} className="link-row">
+            <span>通知の設定</span>
+            <ChevronRightIcon />
+          </Link>
+        </section>
+
         <SoundSection sound={sound} />
 
         <MotionSection

@@ -36,6 +36,8 @@ import { SupabaseAdviceRepository, SupabaseAdviceSettingsRepository } from './in
 import { SupabaseInfoRemoteApi } from './infrastructure/supabase/InfoRemoteApi';
 import { SupabaseInfoRepository } from './infrastructure/supabase/SupabaseInfoRepository';
 import { createAdviceServices } from './compositionAdvice';
+import { createPushService } from './compositionPush';
+import { SupabasePushSubscriptionRegistry } from './infrastructure/supabase/SupabasePushSubscriptionRegistry';
 import { SystemClock } from './infrastructure/SystemClock';
 import { BrowserTextShareGateway } from './infrastructure/TextShareGateway';
 import { UuidGenerator } from './infrastructure/UuidGenerator';
@@ -76,6 +78,12 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const parade = new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage());
   const sky = new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage());
   const device = new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage());
+  // 通知（design.md 5.17）。受け取るかは端末ごと、送るのは中継サーバー
+  const push = createPushService({
+    relayUrl: import.meta.env.VITE_ADVICE_RELAY_URL,
+    token: async () => (await client.auth.getSession()).data.session?.access_token ?? null,
+    registry: new SupabasePushSubscriptionRegistry(client),
+  });
 
   return {
     session,
@@ -110,7 +118,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
           weather: options.weather,
           holidays: options.holidays,
         }),
-        shared: { membership, household, auth, session, connection, share },
+        shared: { membership, household, auth, session, connection, share, push },
       };
     },
   };

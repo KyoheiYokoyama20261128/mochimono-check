@@ -10,6 +10,7 @@ import {
 } from '../../../domain/advice/Advice';
 import { AdviceSettings, type AdviceTarget, type KeywordExclusion, type SourceExclusion } from '../../../domain/advice/AdviceSettings';
 import type { Birthday } from '../../../domain/advice/birthdays';
+import { NotificationSettings, type NotificationSettingsSnapshot } from '../../../domain/notification/NotificationSettings';
 import { LocalDate } from '../../../domain/shared/LocalDate';
 import { CorruptDataError } from '../errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../fieldReaders';
@@ -32,7 +33,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 7;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 8;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -46,6 +47,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   5: (root) => ({ ...root, schemaVersion: 6, birthdays: [] }),
   // v6 → v7: 子どもモードを使うか（design.md 5.14・Q25。既定は使わない）
   6: (root) => ({ ...root, schemaVersion: 7, kidsMode: false }),
+  // v7 → v8: 通知の設定（design.md 5.17・Q28。既定はどのリストも通知しない。ローカルモードでは使わないが形式はそろえる）
+  7: (root) => ({ ...root, schemaVersion: 8, notification: NotificationSettings.defaults().toSnapshot() }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -81,6 +84,7 @@ export interface AdviceSettingsDto {
   upcomingSourceIds: string[];
   birthdays: Birthday[];
   kidsMode: boolean;
+  notification: NotificationSettingsSnapshot;
   updatedAt: string | null;
 }
 
@@ -131,6 +135,20 @@ export function sourceExclusionsFromRaw(v: unknown, path: string, keys = { sourc
     const o = rec(x, `${path}[${i}]`);
     return { sourceId: requireString(o, keys.sourceId, `${path}[${i}]`), checklistIds: stringArray(o[keys.ids], `${path}[${i}].${keys.ids}`) };
   });
+}
+
+/** 通知の設定（localStorage の形。値の検証は NotificationSettings.restore） */
+function notificationFromRaw(v: unknown, path: string): NotificationSettingsSnapshot {
+  const o = rec(v, path);
+  const at = o.notReadyAt;
+  if (typeof at !== 'string') throw new CorruptDataError(`${path}.notReadyAt が不正です`);
+  return {
+    checklistIds: stringArray(o.checklistIds, `${path}.checklistIds`),
+    notReady: bool(o, 'notReady', path),
+    notReadyAt: at,
+    upcoming: bool(o, 'upcoming', path),
+    partnerReady: bool(o, 'partnerReady', path),
+  };
 }
 
 function numberOrNull(obj: Record<string, unknown>, key: string, path: string): number | null {
@@ -299,6 +317,7 @@ export const AdviceMapper = {
       upcomingSourceIds: snap.upcomingSourceIds,
       birthdays: snap.birthdays,
       kidsMode: snap.kidsMode,
+      notification: snap.notification,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
   },
@@ -321,6 +340,7 @@ export const AdviceMapper = {
         upcomingSourceIds: stringArray(o.upcomingSourceIds, 'upcomingSourceIds'),
         birthdays: birthdaysFromRaw(o.birthdays, 'birthdays'),
         kidsMode: bool(o, 'kidsMode', 'adviceSettings'),
+        notification: notificationFromRaw(o.notification, 'notification'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
       }),

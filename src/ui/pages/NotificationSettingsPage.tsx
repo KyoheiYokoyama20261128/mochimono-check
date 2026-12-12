@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { SharedServices } from '../../composition';
+import type { PushDeviceStatus, VapidKeyPair } from '../../application/push/PushService';
+import type { Checklist } from '../../domain/checklist/Checklist';
+import type { NotificationChanges, NotificationSettings } from '../../domain/notification/NotificationSettings';
+import { PageHeader } from '../components/PageHeader';
+import { errorMessage } from '../format/errorMessage';
+import { NOT_READY_TIME_OPTIONS } from '../format/notificationTimes';
+import { useAdviceSettings } from '../hooks/useAdvice';
+import { useChecklists } from '../hooks/useChecklists';
+import { useServices } from '../ServiceContext';
+
+/** 通知の設定（design.md 5.17）。何を通知するかは世帯で共通、受け取るかは端末ごと */
+export function NotificationSettingsPage() {
+  const { advice, shared } = useServices();
+  const settings = useAdviceSettings();
+  const lists = useChecklists();
+  const [error, setError] = useState<string | null>(null);
+  // 保存が終わるまでは押した値を見せる（保存後は設定の通知で settings が変わる）
+  const [pending, setPending] = useState<NotificationSettings | null>(null);
+  const saving = useRef(0);
+  const notification = pending ?? settings?.notification ?? null;
+
+  const run = (next: NotificationSettings, change: () => Promise<unknown>) => {
+    setError(null);
+    setPending(next);
+    saving.current += 1;
+    change()
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => {
+        saving.current -= 1;
+        if (saving.current === 0) setPending(null);
+      });
+  };
+
+  return (
+    <div className="page">
+      <PageHeader title="通知の設定" back={{ parent: '/settings', label: '設定' }} />
+      <main className="page__content">
+        {shared === undefined ? (
+          <section className="card" aria-labelledby="push-local-title">
+            <h2 id="push-local-title" className="card__title">
+              通知
+            </h2>
+            <p className="card__text">
+              通知は、夫婦で共有するモードで使えます（送るのは共有のサーバーです）。このアプリは端末の中だけで使うモードで動いています。
+            </p>
+          </section>
+        ) : (
+          <>
+            {error && (
+              <p className="form-error form-error--block" role="alert">
+                {error}
+              </p>
+            )}
+            <DeviceSection shared={shared} hasLists={notification?.hasLists ?? false} />
+            {notification === null || lists.status !== 'ready' ? (
+              <div className="page" aria-busy="true" />
+            ) : (
+              <>
+                <p className="card__text">ここから下の設定は世帯のメンバーと共通です。</p>
+                <ListsSection
+                  notification={notification}
+                  lists={lists.data}
+                  onToggle={(listId, on) => run(notification.withList(listId, on), () => advice.settings.setNotificationList(listId, on))}
+                />
+                <KindsSection
+                  notification={notification}
+                  onChange={(changes) => run(notification.with(changes), () => advice.settings.updateNotification(changes))}
+                />
+                <DayOffSection />
+              </>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+type DeviceState = { status: 'loading' } | { status: 'loaded'; device: PushDeviceStatus };
+
+/** 「この端末」: 受け取るかのスイッチと、試しに送る */
+function DeviceSection({ shared, hasLists }: { shared: SharedServices; hasLists: boolean }) {
+  const { push } = shared;
+  const inputId = useId();
+  const [state, setState] = useState<DeviceState>({ status: 'loading' });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const reload = useCallback(async () => {
+    setState({ status: 'loaded', device: await push.status() });
+  }, [push]);
+
+  useEffect(() => {
+    let alive = true;
+    push.status().then(
+      (device) => {
+        if (alive) setState({ status: 'loaded', device });
+      },
+      () => {
+        if (alive) setState({ status: 'loaded', device: { kind: 'unreachable' } });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [push]);
+
+  const toggle = (on: boolean) => {
+    setBusy(true);
+    setNotice(null);
+    // 許可を求めるのはタップの中（iPhone はタップの中でないと聞かない）
+    const change = on ? push.enable() : push.disable().then(() => 'disabled' as const);
+    change
+      .then((result) => {
+        if (result === 'denied') setNotice({ kind: 'error', text: '通知が許可されませんでした。' });
+        return reload();
+      })
+      .catch((e: unknown) => setNotice({ kind: 'error', text: errorMessage(e) }))
+      .finally(() => setBusy(false));
+  };
+
+  const sendTest = () => {
+    setBusy(true);
+    setNotice(null);
+    push
+      .sendTest()
+      .then((sent) =>
+        setNotice(
+          sent > 0
+            ? { kind: 'ok', text: '試しの通知を送りました。届かないときは、iPhone の通知の設定を確かめてください。' }
+            : { kind: 'error', text: 'この端末の受け取りの記録が見つかりませんでした。受け取るをオフにしてから、もう一度オンにしてください。' },
+        ),
+      )
+      .catch((e: unknown) => setNotice({ kind: 'error', text: errorMessage(e) }))
+      .finally(() => setBusy(false));
+  };
+
+  const device = state.status === 'loaded' ? state.device : null;
+  return (
+    <section className="card" aria-labelledby="push-device-title" aria-busy={state.status === 'loading'}>
+      <h2 id="push-device-title" className="card__title">
+        この端末
+      </h2>
+      {device === null && <p className="card__text">確かめています…</p>}
+      {device !== null && device.kind !== 'ready' && <p className="card__text">{unavailableText(device.kind)}</p>}
+      {device?.kind === 'notConfigured' && push.canGenerateKeys && <KeyGenerator shared={shared} />}
+      {device?.kind === 'ready' && (
+        <>
+          <label className="switch-row" htmlFor={inputId}>
+            <span className="switch-row__label">この端末で受け取る</span>
+            <input
+              id={inputId}
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={device.subscribed}
+              disabled={busy || (device.permission === 'denied' && !device.subscribed)}
+              onChange={(e) => toggle(e.currentTarget.checked)}
+            />
+          </label>
+          {device.permission === 'denied' ? (
+            <p className="card__text">通知が許可されていません。iPhone の「設定」→「通知」→「持ち物」で許可してください。</p>
+          ) : (
+            <p className="card__text">夫婦それぞれの端末でオンにします。オフにすると、この端末には届かなくなります。</p>
+          )}
+          {device.subscribed && !hasLists && <p className="card__text">下の「通知するリスト」でリストを選ぶと届きます。</p>}
+          {device.subscribed && (
+            <button type="button" className="button button--secondary" disabled={busy} onClick={sendTest}>
+              この端末に試しに送る
+            </button>
+          )}
+        </>
+      )}
+      {notice && (
+        <p className={notice.kind === 'ok' ? 'notice' : 'form-error form-error--block'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
+          {notice.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function unavailableText(kind: Exclude<PushDeviceStatus['kind'], 'ready'>): string {
+  switch (kind) {
+    case 'needsHomeScreen':
+      return 'iPhone では、ホーム画面に追加したアプリで通知を受け取れます（iOS 16.4 以降）。Safari の共有ボタンから「ホーム画面に追加」して、そちらから開いてください。';
+    case 'unsupported':
+      return 'このブラウザは通知に対応していません。';
+    case 'noRelay':
+      return 'このアプリには、通知を送るサーバー（中継サーバー）が設定されていません。';
+    case 'notConfigured':
+      return '通知の準備ができていません（中継サーバーに通知の鍵が登録されていません。手順は docs/push-setup.md）。';
+    case 'unreachable':
+      return '通知を送るサーバーにつながりません。通信できるところで、この画面を開き直してください。';
+  }
+}
+
+/** 設定する人向け: 中継サーバーに登録する鍵を、この端末の中で作る（どこにも送らない） */
+function KeyGenerator({ shared }: { shared: SharedServices }) {
+  const [pair, setPair] = useState<VapidKeyPair | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const make = () => {
+    setNotice(null);
+    shared.push.generateKeys().then(setPair, (e: unknown) => setNotice(errorMessage(e)));
+  };
+  const copy = () => {
+    if (pair === null) return;
+    shared.share.copy(pair.privateJwk).then(
+      () => setNotice('コピーしました。中継サーバーのシークレット VAPID_PRIVATE_KEY に貼り付けてください。'),
+      () => setNotice('コピーできませんでした。値を長押しして選んでください。'),
+    );
+  };
+  return (
+    <details className="push-keys">
+      <summary>設定する人向け: 通知の鍵を作る</summary>
+      <p className="card__text">
+        中継サーバー（Cloudflare）のシークレット <code>VAPID_PRIVATE_KEY</code> に登録する値を、この端末の中で作ります。作った値はどこにも送りません。人に見せないでください。
+      </p>
+      {pair === null ? (
+        <button type="button" className="button button--secondary" onClick={make}>
+          通知の鍵を作る
+        </button>
+      ) : (
+        <>
+          <p className="push-keys__value" aria-label="VAPID_PRIVATE_KEY の値">
+            {pair.privateJwk}
+          </p>
+          <button type="button" className="button button--secondary" onClick={copy}>
+            コピー
+          </button>
+        </>
+      )}
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+    </details>
+  );
+}
+
+/** 通知するリスト（世帯で共通。既定はオフ） */
+function ListsSection({
+  notification,
+  lists,
+  onToggle,
+}: {
+  notification: NotificationSettings;
+  lists: readonly Checklist[];
+  onToggle: (listId: string, on: boolean) => void;
+}) {
+  return (
+    <section className="card" aria-labelledby="push-lists-title">
+      <h2 id="push-lists-title" className="card__title">
+        通知するリスト
+      </h2>
+      <p className="card__text">オンにしたリストだけを通知します。新しいリストはオフです。</p>
+      {lists.length === 0 && <p className="card__text">リストがまだありません。</p>}
+      {lists.map((l) => (
+        <label key={l.id} className="switch-row">
+          <span className="switch-row__label">{l.name}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={notification.notifies(l.id)}
+            onChange={(e) => onToggle(l.id, e.currentTarget.checked)}
+          />
+        </label>
+      ))}
+    </section>
+  );
+}
+
+/** 通知の種類と「準備がまだ」の時刻（世帯で共通） */
+function KindsSection({
+  notification: n,
+  onChange,
+}: {
+  notification: NotificationSettings;
+  onChange: (changes: NotificationChanges) => void;
+}) {
+  const notReadyId = useId();
+  const timeId = useId();
+  const upcomingId = useId();
+  const partnerId = useId();
+  return (
+    <section className="card" aria-labelledby="push-kinds-title">
+      <h2 id="push-kinds-title" className="card__title">
+        通知の種類
+      </h2>
+      <label className="switch-row" htmlFor={notReadyId}>
+        <span className="switch-row__label">準備がまだ</span>
+        <input
+          id={notReadyId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={n.notReady}
+          onChange={(e) => onChange({ notReady: e.currentTarget.checked })}
+        />
+      </label>
+      <p className="card__text">決めた時刻に、準備OKになっていないリストと、まだの持ち物を知らせます。</p>
+      <div className="field">
+        <label htmlFor={timeId} className="field__label">
+          知らせる時刻
+        </label>
+        <select
+          id={timeId}
+          className="field__input"
+          value={n.notReadyAt}
+          disabled={!n.notReady}
+          onChange={(e) => onChange({ notReadyAt: e.currentTarget.value })}
+        >
+          {NOT_READY_TIME_OPTIONS.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label className="switch-row" htmlFor={upcomingId}>
+        <span className="switch-row__label">今回だけの持ち物の予告</span>
+        <input
+          id={upcomingId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={n.upcoming}
+          onChange={(e) => onChange({ upcoming: e.currentTarget.checked })}
+        />
+      </label>
+      <p className="card__text">今回だけの持ち物がある日の前の日の12時（チェック画面に出はじめる時刻）に知らせます。</p>
+      <label className="switch-row" htmlFor={partnerId}>
+        <span className="switch-row__label">相手が準備OKにした</span>
+        <input
+          id={partnerId}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={n.partnerReady}
+          onChange={(e) => onChange({ partnerReady: e.currentTarget.checked })}
+        />
+      </label>
+      <p className="card__text">世帯のほかのメンバーが準備OKにしたときに知らせます（同じリスト・同じ日は1回だけ）。</p>
+    </section>
+  );
+}
+
+function DayOffSection() {
+  return (
+    <section className="card" aria-labelledby="push-dayoff-title">
+      <h2 id="push-dayoff-title" className="card__title">
+        お休みの日
+      </h2>
+      <p className="card__text">
+        「準備がまだ」は、準備する日（夜の通知なら次の日）がお休みの日（アドバイスの設定の「土日祝日はお休みの日とみなす」がオンのリストで、土日・祝日・年末年始でその日の情報が無い日）なら送りません。金曜の夜は届かず、日曜の夜に月曜の分が届きます。その日に今回だけの持ち物があれば送ります。
+      </p>
+      <p className="card__text">今回だけの持ち物の予告と、相手が準備OKにした通知は、お休みの日でも送ります。</p>
+    </section>
+  );
+}

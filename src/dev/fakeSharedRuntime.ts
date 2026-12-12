@@ -23,6 +23,7 @@ import type { Membership } from '../application/household/HouseholdGateway';
 import { HouseholdService } from '../application/household/HouseholdService';
 import { SerialExecutor } from '../application/SerialExecutor';
 import { SharedSessionController } from '../application/SharedSessionController';
+import { createPushService } from '../compositionPush';
 import { createLocalRepository, createSoundServices, type AppRuntime, type Services } from '../composition';
 import type { Checklist } from '../domain/checklist/Checklist';
 import type { HouseholdId, Member } from '../domain/household/Member';
@@ -268,6 +269,12 @@ export function createFakeAppRuntime(): AppRuntime {
   ]);
   const infoApi = withNetwork(new FakeInfoRemoteApi(), ['fetchSources']);
   const stampApi = withNetwork(new FakeStampRemoteApi(), ['fetchStamps']);
+  // 通知は中継サーバーが無いので使えない（設定の画面の「この端末」は「通知の準備ができていません」系の表示になる）
+  const push = createPushService({
+    relayUrl: undefined,
+    token: async () => null,
+    registry: { save: async () => {}, remove: async () => {} },
+  });
 
   return {
     mode: 'shared',
@@ -302,7 +309,7 @@ export function createFakeAppRuntime(): AppRuntime {
             ids,
             member,
           }),
-          shared: { membership: m, household, auth, session, connection, share },
+          shared: { membership: m, household, auth, session, connection, share, push },
         };
       },
     },

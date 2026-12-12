@@ -1,7 +1,9 @@
 import type { AdviceSettings, AdviceSettingsSnapshot } from '../../domain/advice/AdviceSettings';
 import type { Birthday } from '../../domain/advice/birthdays';
+import type { NotificationChanges } from '../../domain/notification/NotificationSettings';
 import type { Clock } from '../../domain/shared/Clock';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
+import { SerialExecutor } from '../SerialExecutor';
 import type { AdviceSettingsRepository } from './AdviceSettingsRepository';
 
 type Changes = Partial<
@@ -11,8 +13,13 @@ type Changes = Partial<
   >
 >;
 
-/** アドバイスの設定の読み書き（共有モードでは世帯で1つ。後勝ち） */
+/**
+ * アドバイスの設定の読み書き（共有モードでは世帯で1つ。後勝ち）。
+ * 変更は受け付けた順に1つずつ「最新を読む → 変える → 保存」する（続けて押したとき、前の変更を古い設定で上書きしないように）
+ */
 export class AdviceSettingsService {
+  private readonly serial = new SerialExecutor();
+
   constructor(
     private readonly repository: AdviceSettingsRepository,
     private readonly clock: Clock,
@@ -34,6 +41,16 @@ export class AdviceSettingsService {
 
   async setWeekendDayOff(checklistId: string, dayOff: boolean): Promise<AdviceSettings> {
     return this.apply((s) => s.withWeekendDayOff(checklistId, dayOff, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** このリストを通知する・しない（世帯で共通。design.md 5.17） */
+  async setNotificationList(checklistId: string, on: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withNotificationList(checklistId, on, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 通知の種類・「準備がまだ」の時刻を変える（世帯で共通。design.md 5.17） */
+  async updateNotification(changes: NotificationChanges): Promise<AdviceSettings> {
+    return this.apply((s) => s.withNotification(changes, this.member.currentMemberId(), this.clock.now()));
   }
 
   /** 自分向けの語をこのリストで使う・使わない（Q-A29） */
@@ -58,25 +75,31 @@ export class AdviceSettingsService {
 
   /** 誕生日を消す（名前・月・日が同じものを1件。無ければ保存しない） */
   async removeBirthday(birthday: Birthday): Promise<void> {
-    const current = await this.repository.load();
-    const next = current.withBirthdayRemoved(birthday, this.member.currentMemberId(), this.clock.now());
-    if (next !== current) await this.repository.save(next);
+    return this.serial.run(async () => {
+      const current = await this.repository.load();
+      const next = current.withBirthdayRemoved(birthday, this.member.currentMemberId(), this.clock.now());
+      if (next !== current) await this.repository.save(next);
+    });
   }
 
   /** 削除した資料の設定（使わないリスト・この先1週間の情報）を消す（無ければ保存しない） */
   async forgetSource(sourceId: string): Promise<void> {
-    const current = await this.repository.load();
-    const next = current.withoutSource(sourceId, this.member.currentMemberId(), this.clock.now());
-    if (next !== current) await this.repository.save(next);
+    return this.serial.run(async () => {
+      const current = await this.repository.load();
+      const next = current.withoutSource(sourceId, this.member.currentMemberId(), this.clock.now());
+      if (next !== current) await this.repository.save(next);
+    });
   }
 
   subscribe(listener: () => void): () => void {
     return this.repository.subscribe(listener);
   }
 
-  private async apply(change: (s: AdviceSettings) => AdviceSettings): Promise<AdviceSettings> {
-    const next = change(await this.repository.load());
-    await this.repository.save(next);
-    return next;
+  private apply(change: (s: AdviceSettings) => AdviceSettings): Promise<AdviceSettings> {
+    return this.serial.run(async () => {
+      const next = change(await this.repository.load());
+      await this.repository.save(next);
+      return next;
+    });
   }
 }

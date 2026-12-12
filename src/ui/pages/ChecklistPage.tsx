@@ -155,6 +155,16 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   const stamp = useCallback(() => {
     stamps.stamp(dayRef.current).catch((e: unknown) => console.warn('[mochimono-check] スタンプを押せませんでした', e));
   }, [stamps]);
+  // 自分のタップで準備OKになり、保存できたら、相手の端末に知らせる（共有モード。設定でオンのとき。design.md 5.17）。
+  // 失敗してもチェックは止めず、何も出さない
+  const adviceSettingsRef = useRef(adviceSettings);
+  useEffect(() => {
+    adviceSettingsRef.current = adviceSettings;
+  }, [adviceSettings]);
+  const announceReady = useCallback(() => {
+    const settings = adviceSettingsRef.current;
+    if (shared !== undefined && settings !== null) void shared.push.announceReady(id, settings);
+  }, [shared, id]);
   // タップしたときに画面に出ていたリスト（効果音の判定用。toggle を作り直さないよう ref で持つ）
   const shownRef = useRef(checklist);
   useEffect(() => {
@@ -175,20 +185,26 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
       // 次の操作をしたら、リセットを元に戻す機会は終わり（design.md 5.12）
       setResetUndo(null);
       const before = shownRef.current;
+      let ready = false;
       checklistService
         .toggleItem(id, itemId, (after) => {
           setError(null);
           const kind = checkFeedback(before, after, itemId, dayRef.current, checklistRoundStart(dayRef.current));
           if (kind !== null) sound.player.play(kind);
           if (kind === 'ready') stamp();
+          ready = kind === 'ready';
           // 自分のタップで準備OKになった瞬間だけ自動で開く（すでに準備OK・相手の操作では開かない）
           if (kind === 'ready' && adviceEnabledRef.current) setAdviceOpen(true);
+        })
+        .then(() => {
+          // 相手に知らせるのは保存できてから（画面は保存を待たずに変わる）
+          if (ready) announceReady();
         })
         .catch((e: unknown) => {
           if (!leaveIfGone(e)) setError(errorMessage(e));
         });
     },
-    [checklistService, id, leaveIfGone, sound, stamp],
+    [checklistService, id, leaveIfGone, sound, stamp, announceReady],
   );
 
   // 長押し: 今の状態（スキップ中か）でシートを開く。toggle と同じく作り直さないよう ref のリストを読む
@@ -226,6 +242,7 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     if (!becameReady(before, after, dayRef.current, checklistRoundStart(dayRef.current))) return;
     sound.player.play('ready');
     stamp();
+    announceReady();
     if (adviceEnabledRef.current) setAdviceOpen(true);
   };
   const unskip = async (itemId: string) => {
