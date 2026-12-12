@@ -30,3 +30,10 @@ export class ChecklistNotFoundError extends DomainError {
     super(`リストが見つかりません（${checklistId}）`);
   }
 }
+
+/** リセットのあとに別のリセットがあったため、リセットを元に戻せない（design.md 5.12） */
+export class ResetUndoUnavailableError extends DomainError {
+  constructor() {
+    super('その後にリセットされたため、元に戻せませんでした');
+  }
+}

@@ -1,4 +1,4 @@
-import { Checklist, type ChecklistId } from '../domain/checklist/Checklist';
+import { Checklist, resetUndoOf, type ChecklistId, type ResetUndo } from '../domain/checklist/Checklist';
 import type {
   ChecklistChangeEvent,
   ChecklistRepository,
@@ -155,8 +155,20 @@ export class ChecklistService {
    * 全チェックを外し、終わった今回だけの持ち物（日付が day より前）を削除する（design.md 5.10）。
    * day はチェック画面の対象日（UI が now から求める。リセットの確認に出す個数と同じ日で数えるため）
    */
-  reset(id: ChecklistId, day: LocalDate): Promise<Checklist> {
-    return this.modify(id, (c, now) => c.reset(now, this.members.currentMemberId(), day));
+  reset(id: ChecklistId, day: LocalDate): Promise<{ checklist: Checklist; undo: ResetUndo }> {
+    let undo: ResetUndo | null = null;
+    return this.modify(id, (c, now) => {
+      const next = c.reset(now, this.members.currentMemberId(), day);
+      undo = resetUndoOf(c, next);
+      return next;
+    }).then((checklist) => ({ checklist, undo: undo as ResetUndo }));
+  }
+
+  /**
+   * リセットを元に戻す（design.md 5.12）。その後にリセットされていれば ResetUndoUnavailableError で、何も保存しない
+   */
+  undoReset(undo: ResetUndo): Promise<Checklist> {
+    return this.modify(undo.checklistId, (c, now) => c.undoReset(undo, now));
   }
 
   /**

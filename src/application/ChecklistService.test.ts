@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChecklistChangeEvent } from '../domain/checklist/ChecklistRepository';
-import { ChecklistNotFoundError, ItemNotFoundError, ValidationError } from '../domain/checklist/errors';
+import { ChecklistNotFoundError, ItemNotFoundError, ResetUndoUnavailableError, ValidationError } from '../domain/checklist/errors';
 import { InMemoryChecklistRepository } from '../infrastructure/repository/InMemoryChecklistRepository';
 import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { ChecklistService } from './ChecklistService';
@@ -68,7 +68,7 @@ describe('ChecklistService', () => {
     expect(c.lastCheckedAt()).toEqual(clock.now());
 
     clock.advanceMinutes(1);
-    c = await service.reset(id, DAY);
+    c = (await service.reset(id, DAY)).checklist;
     expect(c.checkedCount(DAY)).toBe(0);
     expect(c.lastResetAt).toEqual(clock.now());
 
@@ -181,9 +181,35 @@ describe('ChecklistService', () => {
     await service.addItem(id, '着替え', 3);
     await service.addItem(id, 'お弁当', 1, null, null, LocalDate.of(2026, 11, 27));
     await service.addItem(id, '絵の具', 1, null, null, DAY);
-    const c = await service.reset(id, DAY);
+    const { checklist: c } = await service.reset(id, DAY);
     expect(c.items.map((i) => i.name)).toEqual(['着替え', '絵の具']);
     expect((await service.get(id))?.items.map((i) => i.name)).toEqual(['着替え', '絵の具']);
+  });
+
+  it('undoReset でリセット前のチェックと削除した今回だけの持ち物に戻り、保存される（5.12）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    await service.addItem(id, '着替え', 3);
+    const added = await service.addItem(id, 'お弁当', 1, null, null, LocalDate.of(2026, 11, 27));
+    clock.advanceMinutes(1);
+    await service.toggleItem(id, added.items[0]!.id);
+    clock.advanceMinutes(1);
+    const { undo } = await service.reset(id, DAY);
+    clock.advanceMinutes(1);
+    const c = await service.undoReset(undo);
+    expect(c.items.map((i) => i.name)).toEqual(['着替え', 'お弁当']);
+    expect(c.isItemChecked(added.items[0]!.id)).toBe(true);
+    expect(c.lastResetAt).toBeNull();
+    expect((await service.get(id))?.toSnapshot()).toEqual(c.toSnapshot());
+  });
+
+  it('その後にリセットされていたら undoReset は ResetUndoUnavailableError で、保存しない（5.12）', async () => {
+    const { id } = await service.createChecklist('保育園');
+    await service.addItem(id, '着替え', 3);
+    const { undo } = await service.reset(id, DAY);
+    clock.advanceMinutes(1);
+    const { checklist: again } = await service.reset(id, DAY);
+    await expect(service.undoReset(undo)).rejects.toBeInstanceOf(ResetUndoUnavailableError);
+    expect((await service.get(id))?.toSnapshot()).toEqual(again.toSnapshot());
   });
 
   it('deleteChecklist（存在しなくてもエラーにしない）', async () => {
@@ -362,7 +388,7 @@ describe('ChecklistService: 誰がチェック／リセットしたか（9.8）'
     let c = await service.toggleItem(id, itemId);
     expect(c.checkOf(itemId)).toEqual({ at: clock.now(), by: 'm-papa' });
     clock.advanceMinutes(1);
-    c = await service.reset(id, DAY);
+    c = (await service.reset(id, DAY)).checklist;
     expect(c.lastReset()).toEqual({ at: clock.now(), by: 'm-papa' });
     const stored = await repo.findById(id);
     expect(stored?.lastResetBy).toBe('m-papa');
