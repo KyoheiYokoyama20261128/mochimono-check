@@ -16,5 +16,15 @@ export interface Env {
   DAILY_LIMIT_ITEMS?: string;
   /** `wrangler secret put GEMINI_API_KEY` で登録する。ログ・応答には絶対に出さない */
   GEMINI_API_KEY: string;
+  /** 通知（/v1/push/ready・test。design.md 5.17）の1日の上限（合計）。未設定なら 0 回（いつも 429） */
+  DAILY_LIMIT_PUSH?: string;
+  /** 通知の送る元の鍵（VAPID。P-256 の JWK の JSON）。シークレット。ログ・応答には絶対に出さない */
+  VAPID_PRIVATE_KEY?: string;
+  /** 通知の送る元の連絡先（https の URL か mailto:）。プッシュサービスに渡す */
+  VAPID_SUBJECT?: string;
+  /** Supabase の URL（https://<project>.supabase.co）。シークレット */
+  SUPABASE_URL?: string;
+  /** Supabase のサービスの鍵（service_role / secret key。RLS の外で読む）。シークレット。ログ・応答には絶対に出さない */
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   COUNTERS: CounterStore;
 }

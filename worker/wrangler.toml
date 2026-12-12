@@ -12,6 +12,10 @@ preview_urls = false
 [observability]
 enabled = true
 
+# 通知の定期実行（30分ごと。日本時間の時刻は中継サーバーが +9時間で計算する。docs/design.md 5.17）
+[triggers]
+crons = ["0,30 * * * *"]
+
 [vars]
 # 許可するオリジン（カンマ区切り・完全一致）。GitHub Pages のオリジン
 ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
@@ -23,6 +27,14 @@ DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"
 # 「持ち物に追加」で AI が出す持ち物の候補（/v1/items。docs/design-advice.md 3.4a）
 DAILY_LIMIT_ITEMS = "100"
+# 通知（/v1/push/ready・test の合計。docs/design.md 5.17）
+DAILY_LIMIT_PUSH = "100"
+# 通知の送る元の連絡先（プッシュサービスに渡す。メールアドレスではなくアプリの URL にする）
+VAPID_SUBJECT = "https://kyoheiyokoyama20261128.github.io/mochimono-check/"
+# 通知の鍵・Supabase は vars に書かない。シークレットで登録する（手順は docs/push-setup.md）:
+#   npx wrangler secret put VAPID_PRIVATE_KEY          （アプリの［通知の鍵を作る］で作った JWK）
+#   npx wrangler secret put SUPABASE_URL               （https://<project>.supabase.co）
+#   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY  （Supabase のサービスの鍵。RLS の外で読む）
 
 [[kv_namespaces]]
 binding = "COUNTERS"

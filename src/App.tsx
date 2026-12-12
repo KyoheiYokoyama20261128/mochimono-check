@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
 import type { AppRuntime, Services } from './composition';
+import { listenForPushNavigation } from './infrastructure/push/pushNavigation';
 import { ConnectionBanner } from './ui/components/ConnectionBanner';
 import { PageHeaderBannerContext } from './ui/components/PageHeader';
 import { ChecklistEditPage } from './ui/pages/ChecklistEditPage';
@@ -50,6 +52,7 @@ const router = createHashRouter([
       { path: '/settings', lazy: async () => ({ Component: (await settingsPages()).AppSettingsPage }) },
       { path: '/settings/invite', lazy: async () => ({ Component: (await settingsPages()).InvitePage }) },
       { path: '/settings/advice', lazy: async () => ({ Component: (await settingsPages()).AdviceSettingsPage }) },
+      { path: '/settings/notifications', lazy: async () => ({ Component: (await settingsPages()).NotificationSettingsPage }) },
       { path: '/info', lazy: async () => ({ Component: (await infoPages()).InfoSourcesPage }) },
       { path: '/info/new', lazy: async () => ({ Component: (await infoPages()).InfoImportPage }) },
       { path: '/info/:id', lazy: async () => ({ Component: (await infoPages()).InfoSourcePage }) },
@@ -61,6 +64,11 @@ const router = createHashRouter([
 ]);
 
 function MainApp({ services }: { services: Services }) {
+  // 通知（design.md 5.17）: 起動したら購読の記録を新しくし（共有モード）、通知を押されたらその画面を開く
+  useEffect(() => {
+    void services.shared?.push.sync();
+  }, [services]);
+  useEffect(() => listenForPushNavigation((path) => void router.navigate(path)), []);
   return (
     <ServiceProvider services={services}>
       {services.shared === undefined ? (

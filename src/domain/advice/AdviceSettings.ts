@@ -1,6 +1,7 @@
 import { ValidationError } from '../checklist/errors';
 import type { MemberId } from '../household/Member';
 import { AudienceKeywords } from '../info/AudienceKeywords';
+import { NotificationSettings, type NotificationChanges, type NotificationSettingsSnapshot } from '../notification/NotificationSettings';
 import { normalizeBirthdays, type Birthday } from './birthdays';
 import type { DayOffRule } from './targetDate';
 
@@ -45,6 +46,8 @@ export interface AdviceSettingsSnapshot {
   birthdays: Birthday[];
   /** 子どもモードを使うか（世帯で共有。既定はオフ。design.md 5.14・Q25）。子どもモードで表示するかは端末ごと */
   kidsMode: boolean;
+  /** 通知の設定（世帯で共有。既定はどのリストも通知しない。design.md 5.17・Q28）。値の無い古い設定は既定 */
+  notification: NotificationSettingsSnapshot;
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -125,6 +128,7 @@ export class AdviceSettings {
     readonly upcomingSourceIds: readonly string[],
     readonly birthdays: readonly Birthday[],
     readonly kidsMode: boolean,
+    readonly notification: NotificationSettings,
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
@@ -133,11 +137,12 @@ export class AdviceSettings {
 
   /**
    * 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・
-   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない・子どもモードは使わない）
+   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない・子どもモードは使わない・どのリストも通知しない）
    */
   static defaults(): AdviceSettings {
     return new AdviceSettings(
-      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), false, null, null,
+      AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), false,
+      NotificationSettings.defaults(), null, null,
     );
   }
 
@@ -165,6 +170,8 @@ export class AdviceSettings {
       normalizeBirthdays(s.birthdays),
       // 足す前に保存した設定（値が無い）は使わない
       s.kidsMode === true,
+      // 足す前に保存した設定（値が無い）は既定（どのリストも通知しない）
+      NotificationSettings.restore(s.notification),
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -236,6 +243,7 @@ export class AdviceSettings {
         | 'upcomingSourceIds'
         | 'birthdays'
         | 'kidsMode'
+        | 'notification'
       >
     >,
     actor: MemberId | null,
@@ -243,6 +251,16 @@ export class AdviceSettings {
   ): AdviceSettings {
     const s = this.toSnapshot();
     return AdviceSettings.restore({ ...s, ...changes, updatedBy: actor, updatedAt: now });
+  }
+
+  /** 通知の設定を変える（design.md 5.17） */
+  withNotification(changes: NotificationChanges, actor: MemberId | null, now: Date): AdviceSettings {
+    return this.update({ notification: this.notification.with(changes).toSnapshot() }, actor, now);
+  }
+
+  /** リストを通知する・しない（design.md 5.17） */
+  withNotificationList(checklistId: string, on: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    return this.update({ notification: this.notification.withList(checklistId, on).toSnapshot() }, actor, now);
   }
 
   /** リストの「アドバイスを出す」を切り替える（adviceTarget が 'selected' のときに使う） */
@@ -324,6 +342,7 @@ export class AdviceSettings {
       upcomingSourceIds: [...this.upcomingSourceIds],
       birthdays: this.birthdays.map((b) => ({ ...b })),
       kidsMode: this.kidsMode,
+      notification: this.notification.toSnapshot(),
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

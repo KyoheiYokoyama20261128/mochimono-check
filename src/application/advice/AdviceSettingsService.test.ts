@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { InMemoryAdviceSettingsRepository } from '../../infrastructure/repository/InMemoryAdviceRepository';
 import { FixedClock } from '../../testing/fakes';
 import { FixedCurrentMemberProvider } from '../CurrentMemberProvider';
@@ -20,6 +21,72 @@ describe('AdviceSettingsService', () => {
     expect(s.treatsWeekendAsDayOff('b')).toBe(false);
     expect(s.updatedBy).toBe('m-1');
     expect(s.updatedAt).toEqual(now);
+  });
+
+  it('通知するリスト・種類を変える（design.md 5.17）', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    const now = new Date('2026-12-12T11:00:00Z');
+    const service = new AdviceSettingsService(repo, new FixedClock(now), new FixedCurrentMemberProvider('m-1'));
+    await service.setNotificationList('a', true);
+    await service.updateNotification({ notReadyAt: '21:00', partnerReady: false });
+    const s = await service.load();
+    expect(s.notification.notifies('a')).toBe(true);
+    expect(s.notification.notifies('b')).toBe(false);
+    expect(s.notification.notReadyAt).toBe('21:00');
+    expect(s.notification.partnerReady).toBe(false);
+    expect(s.updatedBy).toBe('m-1');
+    await service.setNotificationList('a', false);
+    expect((await service.load()).notification.hasLists).toBe(false);
+  });
+
+  it('続けて変えても、前の変更を古い設定で上書きしない（1つずつ読んで保存する）', async () => {
+    // 読み込みも保存も時間がかかる保存先（共有モードの通信のように）
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    class SlowRepository extends InMemoryAdviceSettingsRepository {
+      override async load() {
+        const s = this.settings;
+        await tick();
+        return s;
+      }
+      override async save(settings: AdviceSettings) {
+        await tick();
+        await super.save(settings);
+      }
+    }
+    const repo = new SlowRepository();
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-12T11:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    await Promise.all([
+      service.setNotificationList('a', true),
+      service.updateNotification({ partnerReady: false }),
+      service.updateNotification({ notReadyAt: '21:00' }),
+      service.update({ kidsMode: true }),
+    ]);
+    const s = await service.load();
+    expect(s.notification.notifies('a')).toBe(true);
+    expect(s.notification.partnerReady).toBe(false);
+    expect(s.notification.notReadyAt).toBe('21:00');
+    expect(s.kidsMode).toBe(true);
+  });
+
+  it('1つの変更が失敗しても、次の変更は行う', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    let fail = true;
+    const save = repo.save.bind(repo);
+    repo.save = async (settings) => {
+      if (fail) {
+        fail = false;
+        throw new Error('保存できません');
+      }
+      await save(settings);
+    };
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-12T11:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    const first = service.setNotificationList('a', true);
+    const second = service.updateNotification({ upcoming: false });
+    await expect(first).rejects.toThrow('保存できません');
+    await second;
+    const s = await service.load();
+    expect(s.notification.notifies('a')).toBe(false);
+    expect(s.notification.upcoming).toBe(false);
   });
 
   it('語・資料をリストごとに使う・使わない。削除した資料の行を消す（Q-A29）', async () => {

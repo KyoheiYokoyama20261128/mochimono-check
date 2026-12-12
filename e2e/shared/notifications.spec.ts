@@ -1,0 +1,53 @@
+import { expect, test, type Page } from '@playwright/test';
+import { setUp } from '../support';
+
+/**
+ * 通知の設定（design.md 5.17）。共有モードの偽物（src/dev/fakeSharedRuntime.ts）には中継サーバーが無いので、
+ * 「この端末」は使えない理由を出し、世帯で共通の設定（通知するリスト・種類・時刻）だけを切り替える
+ */
+
+test.beforeEach(async ({ page }) => {
+  await setUp(page);
+  await page.goto('./');
+});
+
+async function joinPapasHousehold(page: Page) {
+  await page.getByRole('textbox', { name: 'メールアドレス' }).fill('mama@example.com');
+  await page.getByRole('button', { name: 'コードを送る' }).click();
+  await page.getByRole('textbox', { name: '6桁のコード' }).fill('123456');
+  await page.getByRole('button', { name: /招待コードで参加する/ }).click();
+  await page.getByRole('textbox', { name: '招待コード' }).fill('K7Q-4MZ');
+  await page.getByRole('textbox', { name: '表示名' }).fill('ママ');
+  await page.getByRole('button', { name: '参加する' }).click();
+  await expect(page.getByRole('link', { name: /保育園/ })).toBeVisible();
+}
+
+test('通知するリスト（既定はオフ）・種類・時刻を切り替えると保存され、開き直しても残る', async ({ page }) => {
+  await joinPapasHousehold(page);
+  await page.getByRole('link', { name: 'アプリの設定' }).click();
+  await page.getByRole('link', { name: '通知の設定' }).click();
+  await expect(page.getByRole('heading', { name: '通知の設定' })).toBeVisible();
+
+  // 中継サーバーが無いビルドなので、この端末では受け取れない
+  await expect(page.getByText('通知を送るサーバー（中継サーバー）が設定されていません')).toBeVisible();
+
+  const list = page.getByRole('switch', { name: '保育園' });
+  await expect(list).not.toBeChecked();
+  await list.check();
+  await expect(list).toBeChecked();
+
+  await page.getByRole('switch', { name: '相手が準備OKにした' }).uncheck();
+  await page.getByRole('combobox', { name: '知らせる時刻' }).selectOption('21:00');
+
+  // 戻って開き直しても残る（世帯の設定として保存されている）
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await page.getByRole('link', { name: '通知の設定' }).click();
+  await expect(page.getByRole('switch', { name: '保育園' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: '相手が準備OKにした' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: '準備がまだ' })).toBeChecked();
+  await expect(page.getByRole('combobox', { name: '知らせる時刻' })).toHaveValue('21:00');
+
+  // 「準備がまだ」をオフにすると時刻は選べない
+  await page.getByRole('switch', { name: '準備がまだ' }).uncheck();
+  await expect(page.getByRole('combobox', { name: '知らせる時刻' })).toBeDisabled();
+});

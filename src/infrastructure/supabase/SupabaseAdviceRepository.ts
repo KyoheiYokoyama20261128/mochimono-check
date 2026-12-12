@@ -1,17 +1,17 @@
 import type { AdviceSettingsRepository } from '../../application/advice/AdviceSettingsRepository';
 import { OfflineError } from '../../application/errors';
-import { Advice, RegenerationLimitError } from '../../domain/advice/Advice';
+import { RegenerationLimitError, type Advice } from '../../domain/advice/Advice';
 import type { AdviceRepository } from '../../domain/advice/AdviceRepository';
-import { AdviceSettings, type AdviceTarget } from '../../domain/advice/AdviceSettings';
+import { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import type { HouseholdId } from '../../domain/household/Member';
-import { LocalDate } from '../../domain/shared/LocalDate';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { ResumeEventSource } from '../BrowserLifecycle';
-import { basisFromRaw, birthdaysFromRaw, keywordExclusionsFromRaw, sectionsFromRaw, sourceExclusionsFromRaw } from '../serialization/advice/AdviceMapper';
-import { CorruptDataError } from '../serialization/errors';
-import { isRecord, parseDate, requireNumber, requireString } from '../serialization/fieldReaders';
-import type { AdviceRemoteApi, AdviceSettingsPayload, DailyAdvicePayload } from './AdviceRemoteApi';
+import type { AdviceRemoteApi } from './AdviceRemoteApi';
 import { remoteErrorCode, toAppError, toRemoteCallError } from './errors';
 import { RemoteChangeNotifier } from './RemoteChangeNotifier';
+import { SupabaseAdviceRowMapper } from './SupabaseAdviceRowMapper';
+
+export { SupabaseAdviceRowMapper };
 
 export interface SupabaseAdviceRepositoryOptions {
   lifecycle?: ResumeEventSource;
@@ -19,111 +19,6 @@ export interface SupabaseAdviceRepositoryOptions {
   coalesceMs?: number;
   closeDelayMs?: number;
 }
-
-function rec(v: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(v)) throw new CorruptDataError(`${path} がオブジェクトではありません`);
-  return v;
-}
-
-function stringArray(v: unknown, path: string): string[] {
-  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new CorruptDataError(`${path} が不正です`);
-  return v as string[];
-}
-
-/** daily_advices の行 ⇔ Advice（design-advice.md 2.6） */
-export const SupabaseAdviceRowMapper = {
-  toPayload(a: Advice): DailyAdvicePayload {
-    return {
-      checklist_id: a.checklistId,
-      date: a.date.toString(),
-      sections: a.sections.map((s) => ({ ...s })),
-      source: a.source,
-      fallback_reason: a.fallbackReason,
-      basis: a.basis,
-      generated_at: a.generatedAt.toISOString(),
-    };
-  },
-
-  fromRow(v: unknown, path = 'daily_advice'): Advice {
-    const o = rec(v, path);
-    const source = o.source;
-    const reason = o.fallback_reason ?? null;
-    if (source !== 'gemini' && source !== 'rule') throw new CorruptDataError(`${path}.source が不正です`);
-    if (reason !== null && reason !== 'unavailable' && reason !== 'limit' && reason !== 'invalid') {
-      throw new CorruptDataError(`${path}.fallback_reason が不正です`);
-    }
-    try {
-      return Advice.restore({
-        checklistId: requireString(o, 'checklist_id', path),
-        date: LocalDate.parse(requireString(o, 'date', path)),
-        sections: sectionsFromRaw(o.sections, `${path}.sections`),
-        source,
-        fallbackReason: reason,
-        regenerationCount: requireNumber(o, 'regeneration_count', path),
-        basis: basisFromRaw(o.basis, `${path}.basis`),
-        generatedAt: parseDate(o, 'generated_at', path),
-      });
-    } catch (e) {
-      if (e instanceof CorruptDataError) throw e;
-      throw new CorruptDataError(`${path} が不正です`, { cause: e });
-    }
-  },
-
-  settingsToPayload(s: AdviceSettings): AdviceSettingsPayload {
-    const snap = s.toSnapshot();
-    return {
-      audience_keywords: [...s.audience.words],
-      advice_target: s.adviceTarget,
-      advice_checklist_ids: [...s.adviceChecklistIds],
-      no_day_off_checklist_ids: [...s.noDayOffChecklistIds],
-      keyword_exclusions: snap.keywordExclusions.map((x) => ({ word: x.word, checklist_ids: x.checklistIds })),
-      source_exclusions: snap.sourceExclusions.map((x) => ({ source_id: x.sourceId, checklist_ids: x.checklistIds })),
-      use_ai: s.useAi,
-      show_parade: s.showParade,
-      show_sky: s.showSky,
-      year_end_day_off: s.yearEndIsDayOff,
-      upcoming_source_ids: [...s.upcomingSourceIds],
-      birthdays: s.birthdays.map((b) => ({ name: b.name, month: b.month, day: b.day })),
-      kids_mode: s.kidsMode,
-    };
-  },
-
-  settingsFromRow(v: unknown, path = 'household_advice_settings'): AdviceSettings {
-    const o = rec(v, path);
-    if (typeof o.use_ai !== 'boolean') throw new CorruptDataError(`${path}.use_ai が不正です`);
-    try {
-      return AdviceSettings.restore({
-        audienceKeywords: stringArray(o.audience_keywords, `${path}.audience_keywords`),
-        adviceTarget: requireString(o, 'advice_target', path) as AdviceTarget,
-        adviceChecklistIds: stringArray(o.advice_checklist_ids, `${path}.advice_checklist_ids`),
-        noDayOffChecklistIds: stringArray(o.no_day_off_checklist_ids, `${path}.no_day_off_checklist_ids`),
-        // 列を足す前の行（マイグレーション前の Supabase）でも読めるように、無ければ空
-        keywordExclusions: keywordExclusionsFromRaw(o.keyword_exclusions ?? [], `${path}.keyword_exclusions`, { word: 'word', ids: 'checklist_ids' }),
-        sourceExclusions: sourceExclusionsFromRaw(o.source_exclusions ?? [], `${path}.source_exclusions`, {
-          sourceId: 'source_id',
-          ids: 'checklist_ids',
-        }),
-        useAi: o.use_ai,
-        // 列を足す前の Supabase（20261204001100 の前）でも読めるように、無ければ出す
-        showParade: o.show_parade !== false,
-        showSky: o.show_sky !== false,
-        // 列を足す前の Supabase（20261205001200 の前）でも読めるように、無ければお休み
-        yearEndIsDayOff: o.year_end_day_off !== false,
-        // 列を足す前の Supabase（20261211001800 の前）でも読めるように、無ければ空（どの資料も出さない）
-        upcomingSourceIds: stringArray(o.upcoming_source_ids ?? [], `${path}.upcoming_source_ids`),
-        // 列を足す前の Supabase（20261213001900 の前）でも読めるように、無ければ空
-        birthdays: birthdaysFromRaw(o.birthdays ?? [], `${path}.birthdays`),
-        // 列を足す前の Supabase（20261214002100 の前）でも読めるように、無ければ使わない
-        kidsMode: o.kids_mode === true,
-        updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
-        updatedAt: parseDate(o, 'updated_at', path),
-      });
-    } catch (e) {
-      if (e instanceof CorruptDataError) throw e;
-      throw new CorruptDataError(`${path} が不正です`, { cause: e });
-    }
-  },
-};
 
 const isNetwork = (e: unknown) => e instanceof OfflineError || toRemoteCallError(e).kind === 'network';
 

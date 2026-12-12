@@ -24,6 +24,9 @@ export function relayFailureOf(status: number): RelayFailure {
   return 'unavailable';
 }
 
+/** 中継サーバーの端点（design-advice.md 3章。/v1/push/* は design.md 5.17） */
+export type RelayPath = '/v1/advice' | '/v1/extract' | '/v1/items' | '/v1/push/config' | '/v1/push/ready' | '/v1/push/test';
+
 export interface RelayClientOptions {
   /** 中継サーバーの URL（末尾の / なし。VITE_ADVICE_RELAY_URL） */
   baseUrl: string;
@@ -44,7 +47,8 @@ export class RelayClient {
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  async post(path: '/v1/advice' | '/v1/extract' | '/v1/items', body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  /** token はログインのアクセストークン（/v1/push/ready・test。Authorization: Bearer で送る） */
+  async post(path: RelayPath, body: unknown, timeoutMs: number, signal?: AbortSignal, token?: string): Promise<unknown> {
     signal?.throwIfAborted();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -55,7 +59,7 @@ export class RelayClient {
       try {
         res = await this.fetchFn(`${this.baseUrl}${path}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(token !== undefined ? { Authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify(body),
           signal: controller.signal,
           credentials: 'omit',

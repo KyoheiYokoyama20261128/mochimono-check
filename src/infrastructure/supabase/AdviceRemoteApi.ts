@@ -3,40 +3,9 @@ import { subscribePostgresChanges } from './realtime';
 import { request as call } from './request';
 import type { RemoteChannelHandlers } from './RemoteChangeNotifier';
 
-/** daily_advices の行（household_id を除く） */
-export interface DailyAdviceRow {
-  checklist_id: string;
-  date: string;
-  sections: unknown;
-  source: string;
-  fallback_reason: string | null;
-  basis: unknown;
-  regeneration_count: number;
-  generated_at: string;
-}
+import type { AdviceSettingsPayload, DailyAdvicePayload } from './adviceRows';
 
-/** save_daily_advice / regenerate_daily_advice に渡す形 */
-export type DailyAdvicePayload = Omit<DailyAdviceRow, 'regeneration_count'>;
-
-/** save_advice_settings に渡す形 */
-export interface AdviceSettingsPayload {
-  audience_keywords: string[];
-  advice_target: string;
-  advice_checklist_ids: string[];
-  no_day_off_checklist_ids: string[];
-  keyword_exclusions: { word: string; checklist_ids: string[] }[];
-  source_exclusions: { source_id: string; checklist_ids: string[] }[];
-  use_ai: boolean;
-  show_parade: boolean;
-  show_sky: boolean;
-  year_end_day_off: boolean;
-  /** 「この先1週間の情報」に出す資料（20261211001800。Q-A41） */
-  upcoming_source_ids: string[];
-  /** 誕生日（20261213001900。Q-A46） */
-  birthdays: { name: string; month: number; day: number }[];
-  /** 子どもモードを使うか（20261214002100。design.md 5.14・Q25） */
-  kids_mode: boolean;
-}
+export type { AdviceSettingsPayload, DailyAdvicePayload, DailyAdviceRow } from './adviceRows';
 
 /** アドバイスと設定の通信部分（失敗は RemoteCallError）。実装は SupabaseAdviceRemoteApi、テストでは偽物 */
 export interface AdviceRemoteApi {

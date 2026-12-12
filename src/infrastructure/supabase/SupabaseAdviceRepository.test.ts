@@ -80,8 +80,15 @@ describe('SupabaseAdviceRowMapper', () => {
       .withKeywordUsed('さくら', 'swim', false, 'member-1', at)
       .withSourceUsed('src-1', 'swim', false, 'member-1', at)
       .withUpcomingShown('src-2', true, 'member-1', at)
-      .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, 'member-1', at);
+      .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, 'member-1', at)
+      .withNotificationList('list-1', true, 'member-1', at)
+      .withNotification({ notReady: false, notReadyAt: '19:00', partnerReady: false }, 'member-1', at);
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
+    expect(payload.notify_checklist_ids).toEqual(['list-1']);
+    expect(payload.notify_not_ready).toBe(false);
+    expect(payload.notify_not_ready_at).toBe('19:00');
+    expect(payload.notify_upcoming).toBe(true);
+    expect(payload.notify_partner_ready).toBe(false);
     expect(payload.birthdays).toEqual([{ name: 'さくらちゃん', month: 6, day: 15 }]);
     expect(payload.keyword_exclusions).toEqual([{ word: 'さくら', checklist_ids: ['swim'] }]);
     expect(payload.source_exclusions).toEqual([{ source_id: 'src-1', checklist_ids: ['swim'] }]);
@@ -116,6 +123,19 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).birthdays).toEqual([]);
     // kids_mode（20261214002100）の前の行は子どもモードを使わない
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).kidsMode).toBe(false);
+    // notify_*（20261216002300）の前の行は、どのリストも通知しない（種類はオン・20:30）
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).notification).toEqual(AdviceSettings.defaults().notification);
+  });
+
+  it('通知の時刻の形が違えば壊れたデータ（design.md 5.17）', () => {
+    const row = {
+      ...SupabaseAdviceRowMapper.settingsToPayload(AdviceSettings.defaults()),
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_not_ready_at: '20:15' })).toThrow(CorruptDataError);
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_not_ready_at: 2030 })).toThrow(CorruptDataError);
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_checklist_ids: 'a' })).toThrow(CorruptDataError);
   });
 
   it('birthdays の形が違えば壊れたデータ', () => {

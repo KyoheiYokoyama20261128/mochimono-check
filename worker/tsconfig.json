@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "../contract/relay.ts"]
+  "include": ["src", "../contract/relay.ts", "../contract/push.ts"]
 }

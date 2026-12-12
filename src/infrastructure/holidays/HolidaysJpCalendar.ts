@@ -1,10 +1,10 @@
 import type { HolidayCalendar } from '../../application/advice/HolidayCalendar';
 import type { Clock } from '../../domain/shared/Clock';
 import { HolidayTable } from '../../domain/shared/japaneseHolidays';
-import { LocalDate } from '../../domain/shared/LocalDate';
+import { HOLIDAYS_JP_ENDPOINT, parseDates, parseHolidaysJp } from './holidaysJp';
 
-/** holidays-jp の祝日の一覧（前年〜翌年。キー不要・CORS 可。design-advice.md Q-A44） */
-export const HOLIDAYS_JP_ENDPOINT = 'https://holidays-jp.github.io/api/v1/date.json';
+export { HOLIDAYS_JP_ENDPOINT, parseHolidaysJp } from './holidaysJp';
+
 
 /** 端末に置くキャッシュのキー。ただのキャッシュなので、形が違えば捨てて取り直す（migrations は持たない） */
 export const HOLIDAYS_JP_CACHE_KEY = 'mochimono-check:holidays-jp:v1';
@@ -29,27 +29,6 @@ export interface HolidaysJpCalendarOptions {
   timeoutMs?: number;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function parseDates(dates: readonly string[]): LocalDate[] | null {
-  try {
-    return dates.map((d) => {
-      if (!DATE.test(d)) throw new Error(d);
-      return LocalDate.parse(d);
-    });
-  } catch {
-    return null;
-  }
-}
-
-/** holidays-jp の応答（{"2026-01-01":"元日", ...}）→ 日付の並び。不正・空なら null */
-export function parseHolidaysJp(json: unknown): string[] | null {
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) return null;
-  const entries = Object.entries(json as Record<string, unknown>);
-  if (entries.length === 0 || !entries.every(([k, v]) => DATE.test(k) && typeof v === 'string')) return null;
-  const dates = entries.map(([k]) => k).sort();
-  return parseDates(dates) === null ? null : dates;
-}
 
 /**
  * holidays-jp から祝日の一覧を取る（Q-A44）。24時間以内のキャッシュがあれば取りに行かない。

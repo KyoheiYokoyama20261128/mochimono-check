@@ -107,6 +107,8 @@ const config = {
         globIgnores: ['pdfjs/**', 'assets/pdf.worker*', 'assets/pdf-*'],
         navigateFallback: `${BASE}index.html`,
         cleanupOutdatedCaches: true,
+        // 通知の受け取りと、押したときの画面の移動（public/push-sw.js。design.md 5.17）
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

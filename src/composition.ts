@@ -40,6 +40,7 @@ import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalP
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
 import { browserAudioEnvironment, WebAudioSoundPlayer } from './infrastructure/sound/WebAudioSoundPlayer';
+import type { PushService } from './application/push/PushService';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
 import { SystemClock } from './infrastructure/SystemClock';
 import { BrowserTextShareGateway, type TextShareGateway } from './infrastructure/TextShareGateway';
@@ -85,6 +86,8 @@ export interface SharedServices {
   session: SharedSessionController;
   connection: ConnectionStatusSource;
   share: TextShareGateway;
+  /** 通知（design.md 5.17）。この端末で受け取るか・試しに送る・相手に準備OKを知らせる */
+  push: PushService;
 }
 
 /** 起動時の構成。Supabase の設定が無ければローカルモード（第1段階と同じ） */

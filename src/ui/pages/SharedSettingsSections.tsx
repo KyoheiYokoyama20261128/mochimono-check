@@ -213,6 +213,9 @@ export function AccountSection({ shared }: { shared: SharedServices }) {
   const email = sessionState.status === 'ready' ? sessionState.email : null;
 
   const signOut = async () => {
+    // この端末の通知の購読をやめる（ログアウトした端末に世帯の通知が届かないように。design.md 5.17）。
+    // 届かなくても長くは待たない（残った記録は送るときに消える）
+    await Promise.race([shared.push.disable().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3000))]);
     // 次にログインしたときは一覧から始める
     void navigate('/', { replace: true });
     await shared.auth.signOut();
