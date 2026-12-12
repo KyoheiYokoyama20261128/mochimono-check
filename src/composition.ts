@@ -2,7 +2,6 @@ import type { HolidayCalendar } from './application/advice/HolidayCalendar';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import type { DeviceUiStateStore } from './application/DeviceUiState';
-import type { Speaker } from './application/Speaker';
 import { StampService } from './application/stamps/StampService';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
 import type { SkyPreferenceStore } from './application/SkyPreference';
@@ -34,7 +33,6 @@ import {
   type StorageLike,
 } from './infrastructure/repository/LocalStorageChecklistRepository';
 import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
-import { browserSpeechEnvironment, WebSpeechSpeaker } from './infrastructure/sound/WebSpeechSpeaker';
 import { InMemoryStampRepository } from './infrastructure/repository/InMemoryStampRepository';
 import { LocalStorageStampRepository } from './infrastructure/repository/LocalStorageStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
@@ -76,8 +74,6 @@ export interface Services {
 export interface SoundServices {
   player: SoundPlayer;
   preference: SoundPreferenceStore;
-  /** 子どもモードの持ち物の読み上げ（design.md 5.14） */
-  speaker: Speaker;
 }
 
 /** 共有モードで所属が決まったあとに UI が使うもの（design.md 9.10） */
@@ -196,9 +192,7 @@ const READY_SAMPLE_URL = `${import.meta.env.BASE_URL}sounds/junbi-ok.mp3`;
 export function createSoundServices(storage: SoundPreferenceStorageLike | null): SoundServices {
   const preference = new LocalSoundPreferenceStore(storage);
   const player = new WebAudioSoundPlayer(preference, browserAudioEnvironment(), { readySampleUrl: READY_SAMPLE_URL });
-  // 子どもモードの読み上げ（design.md 5.14）。効果音の設定がオフなら読み上げない
-  const speaker = new WebSpeechSpeaker(preference, browserSpeechEnvironment());
-  return { player, preference, speaker };
+  return { player, preference };
 }
 
 /** ブラウザの共有シート・クリップボード。navigator が無い環境（テスト）では、どちらも使えないものとして作る */
