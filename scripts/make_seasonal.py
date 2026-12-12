@@ -36,7 +36,6 @@ SOURCES = {
     'koinobori': BASE + 'AVvXsEg9ioAdiNnH9Ipl6ycyyziU0MLNOqoowWq2CQHXQ5xZmeo5ibKPq1Ur1XM-G_VoJRUKdqUrRy6ni5W3YsUA9LQFNNslCo8moSr49Hp02V7wynjAx0zDfhpMcc_VglNhzveOThnmMmceZN7s/s800/koinobori.png',
     'sasa': BASE + 'AVvXsEiTT0s13ARETAoqKNxIsnok2c8ilJUijJ_cJBTpKeDBmO2x0ExC3-C6uilrwq9AMOONq5blRLqMSknext5VflmeU_p8gi011u8ylJ2-6umPoHkUNzJEVh7IEAX1E5cqRwlPVMnW5PBW5wNP/s800/sasanoha.png',
     'pumpkin': BASE + 'AVvXsEjKHJAV1lEusjT9YVA-fJy6W8p5poWBP0FnMTobeztZ0dnfwygV9Mvl_76RPKjPKq1QbYPlkAWAbULU7MkuEkOi9JcCkY8WeiayzAfzjrHt7_-yLuDlMehIJ-3HZ6TSCGZdvFat1gqMM93y/s800/halloween_pumpkin1.png',
-    'witch': BASE + 'AVvXsEjJql08uH9dURz4lg_vLmz_Tn4TWHHbGtqqcfxU-ytq_1k7LaLvClQm7N-6eU1_de4VOgDZpxzYde4yHUUuU8C0dCZVDCD4CgfjXoGdMMjmcQStBdA5jFO2766ypJ6TMyLWQDC5IeRuMU5y/s800/majo_cat_houki.png',
     'leaves': BASE + 'AVvXsEhtK_RZXYA0yAPGSoajpLt2-Kto1iT2fjdDuyMS2Rmu7DYh4rGb5D54x3WY9x7kQkwsIYmqlJoyFCoIpTrP7MPLnNXaGx727w85T9L2psqgHN6Ny6TYabfvSIkC9Ulo2KVeCRZ-KAC-TzM/s800/kouyou_momiji_ichou.png',
     'autumn-tree': BASE + 'AVvXsEgnXHKdXsYjWMPH3pLLGNk_HEt5WAYq_aLTJDxqa_bvSEtoD7LvJ6ZiEmLRrlH3oelRszJ2mQSQKwHYO2w2Ev8SRe8dqp_UthBgqfpHpkg0oDPZhweOVZfHjZCjhCrsKdQ-MCoF3l0uByg/s800/tree3_aki.png',
     'xmas-tree': BASE + 'AVvXsEhz1ViP7KuCOxeAcs4_ohy_3a_6lXVtWwJ-YF208SmtAEhc45nkEEzkpMStMO5xiN3DxeJZZIT3eoHNbPYKCBNjqWP_QCEjt7nbAOP2jIrKk8MAuPw3D-daj5dTsY0ChMt69Jo06snHMIQ/s800/christmastree_decoration.png',
@@ -44,7 +43,7 @@ SOURCES = {
 
 # 画面に出す高さ（px）の 2 倍で保存する（CSS の高さと合わせる）
 GROUND = 112  # 地面の飾り 56px
-FLYER = 96  # 空を横切る・凧 48px
+KITE = 96  # 凧 48px
 FALLING = 40  # 舞う花びら・葉（表示は 18px。少し大きめに作って縮める）
 POLE = 168  # こいのぼりのポール 84px（吹き流しのポールと同じ）
 
@@ -109,13 +108,9 @@ def main():
     for name in ['kadomatsu', 'hina', 'sakura-tree', 'sasa', 'pumpkin', 'autumn-tree', 'xmas-tree']:
         made.append(save(to_height(trim(fetch(src_dir, name)), GROUND), name))
 
-    # 空を横切る（魔女。左向きで、右から左へ飛ぶ）。まわりの星は外す
-    for name in ['witch']:
-        made.append(save(to_height(trim(largest(fetch(src_dir, name))), FLYER), name))
-
     # 凧：糸巻きと垂れた糸を外し、凧の本体（足まで）だけにする
     kite = fetch(src_dir, 'kite')
-    made.append(save(to_height(trim(kite.crop((0, 0, kite.width, 615))), FLYER), 'kite'))
+    made.append(save(to_height(trim(kite.crop((0, 0, kite.width, 615))), KITE), 'kite'))
 
     # 舞うもの：桜の花びら3枚・桃の花1輪・もみじ・イチョウ
     petals = parts(fetch(src_dir, 'sakura-petals'))

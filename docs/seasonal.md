@@ -23,7 +23,6 @@
 | koi-pole.png・koi-streamer.png・koi-blue.png・koi-red.png | こいのぼり | [こどもの日のイラスト「鯉のぼり」](https://www.irasutoya.com/2012/03/blog-post_04.html) | ポール（玉つき）・吹き流し・青い鯉・赤い鯉を別々に切り出し、左右反転（頭をポール側の右に）して同じ倍率で縮小。ポールに掛かった黒い綱は外した |
 | sasa.png | 七夕の地面 | [七夕のイラスト「笹の葉と短冊・背景無し」](https://www.irasutoya.com/2012/05/blog-post_6377.html) | 切り抜き・縮小 |
 | pumpkin.png | ハロウィンの地面 | [ハロウィンのイラスト「かぼちゃのランタン１」](https://www.irasutoya.com/2012/08/blog-post_21.html) | 切り抜き・縮小 |
-| witch.png | ハロウィンの空 | [ハロウィンのイラスト「ホウキに乗った魔女と黒猫」](https://www.irasutoya.com/2012/08/blog-post_26.html) | まわりの星を外して切り抜き・縮小 |
 | autumn-tree.png | 落ち葉の地面 | [秋の木のイラスト](https://www.irasutoya.com/2015/03/blog-post_845.html) | 切り抜き・縮小 |
 | momiji.png・ichou.png | 落ち葉の舞う葉 | [紅葉のイラスト「赤いもみじと黄色いイチョウ」](https://www.irasutoya.com/2012/09/blog-post_4.html) | もみじとイチョウを別々に切り出して縮小 |
 | xmas-tree.png | クリスマスの地面 | [飾り付けられたクリスマスツリーのイラスト](https://www.irasutoya.com/2015/11/blog-post_497.html) | 切り抜き・縮小 |

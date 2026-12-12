@@ -7,8 +7,6 @@ import type { SeasonalDecoration } from '../domain/weather/seasonalScene';
 export interface SeasonalImages {
   /** 地面（空の下の端）に置く絵 */
   ground?: string;
-  /** 空を右から左へ横切る絵（左向き）と、横切る秒数 */
-  flyer?: { image: string; seconds: number };
   /** 空でゆれる絵（凧） */
   swaying?: string;
   /** 舞い落ちる絵（順に使い回す）・数・秒数 */
@@ -22,7 +20,8 @@ export const SEASONAL_IMAGES: Readonly<Record<SeasonalDecoration, SeasonalImages
   // こいのぼりは吹き流しの代わりに立てる（ポール・吹き流し・青い鯉・赤い鯉の4枚。KOINOBORI_IMAGES）
   koinobori: {},
   tanabata: { ground: 'sasa' },
-  halloween: { ground: 'pumpkin', flyer: { image: 'witch', seconds: 12 } },
+  // 空を横切る魔女と黒猫は不要として外した（Q-A50）
+  halloween: { ground: 'pumpkin' },
   autumnLeaves: { ground: 'autumn-tree', falling: { images: ['momiji', 'ichou'], count: 8, seconds: 7 } },
   // 空のサンタのそりは不要として外した（Q-A50）
   christmas: { ground: 'xmas-tree' },
@@ -40,7 +39,6 @@ export function allSeasonalImageNames(): string[] {
   for (const images of Object.values(SEASONAL_IMAGES)) {
     if (images.ground !== undefined) names.add(images.ground);
     if (images.swaying !== undefined) names.add(images.swaying);
-    if (images.flyer !== undefined) names.add(images.flyer.image);
     for (const name of images.falling?.images ?? []) names.add(name);
   }
   return [...names];

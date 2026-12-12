@@ -1162,21 +1162,6 @@
   animation: sky-twinkle var(--d) ease-in-out var(--delay) infinite alternate;
 }
 
-/* 魔女（いらすとやの絵。左向き）：右から左へ空を横切る */
-.sky__flyer {
-  top: 18px;
-  left: 0;
-  width: auto;
-  height: 48px;
-  transform: translateX(calc(var(--at) * 100cqw));
-  animation: sky-fly var(--d) linear var(--delay) infinite;
-}
-
-/* 電車と一緒のときは、右上の出典の文字の下を飛ぶ */
-.sky--with-ground .sky__flyer {
-  top: 42px;
-}
-
 /* 地面の飾り（門松・おひなさま・桜の木・笹・かぼちゃ・秋の木・ツリー）。電車が前を通る。吹き流し（風で左に伸びる）にかからない所に置く */
 .sky__ground-deco {
   right: 72px;
@@ -1312,14 +1297,6 @@
   }
 }
 
-@keyframes sky-fly {
-  from {
-    transform: translateX(calc(100cqw + 20px));
-  }
-  to {
-    transform: translateX(-120px);
-  }
-}
 
 @keyframes sky-rise {
   0% {

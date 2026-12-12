@@ -145,7 +145,7 @@ function DecoImage({ name, className, style }: { name: string; className: string
  * 視差効果を減らす設定で止めるときは、--x・--y の位置に止めて描く
  */
 function SeasonLayer({ season }: { season: SeasonalDecoration }) {
-  const { ground, flyer, swaying, falling } = SEASONAL_IMAGES[season];
+  const { ground, swaying, falling } = SEASONAL_IMAGES[season];
   return (
     <>
       {falling !== undefined &&
@@ -174,9 +174,6 @@ function SeasonLayer({ season }: { season: SeasonalDecoration }) {
             ✦
           </span>
         ))}
-      {flyer !== undefined && (
-        <DecoImage name={flyer.image} className="sky__flyer" style={{ '--d': `${flyer.seconds}s`, '--delay': '-3s', '--at': '0.55' }} />
-      )}
       {ground !== undefined && <DecoImage name={ground} className="sky__ground-deco" />}
     </>
   );

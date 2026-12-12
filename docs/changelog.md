@@ -98,3 +98,4 @@
 - 更新: 2026-12-12 Q-A49 を反映。UV・日の入りを入れてから天気予報の取得の失敗が多い（待ち時間を伸ばす対策は取りたくない）。**天気本体を単独で先に送り、UV 指数は届いてから取る**（同時に走らせない）。**日の入りは端末で計算**（`sunsetTime`。通信しない）。**チェック画面を開いたら天気を先読み**し（`AdviceService.prefetchWeather`）、取れた予報を `CachingWeatherGateway` で30分使い回す（失敗したら3時間以内の予報を代わりに使う）。制限時間は変えない。**取れなかった理由を「天気を取得できませんでした」の下に小さく出す**（`WeatherUnavailableError.reason`）（1.2・1.3・3.5・5.2・6章・8章）
 - 更新: 2026-12-12 `docs/design.md` 5.14・Q25 を変更。**子どもモードの持ち物の名前の読み上げを削除**（不要と判断。`Speaker`・`WebSpeechSpeaker`・`kidsSpeechText` を外し、タップでは大人の表示と同じくチェックの効果音だけを鳴らす）
 - 更新: 2026-12-12 Q-A50 を記録。季節の飾りの動くものを見直す。まず**クリスマスの空のサンタのそりを削除**（不要と判断。クリスマスは地面のツリーだけ。`public/seasonal/sleigh.png`・`scripts/make_seasonal.py`・`docs/seasonal.md` からも外す）（5.3b・8章）
+- 更新: 2026-12-12 Q-A50 の続き。**ハロウィンの空の魔女と黒猫も削除**（ハロウィンは地面のかぼちゃだけ。`public/seasonal/witch.png` も消す）。空を横切る飾りが無くなったので、その仕組み（`SeasonalImages.flyer`・`.sky__flyer`・`sky-fly`）も外す（5.3b・8章）
