@@ -93,6 +93,23 @@ describe('NotificationSettings の通知する日（design.md 5.17・Q29）', ()
     expect(NotificationSettings.restore(s.toSnapshot())).toEqual(s);
   });
 
+  it('届く曜日（Q30）: 夜の時刻（12時以降）なら持って行く日の前の日、朝ならその日', () => {
+    const s = on.withDays('a', { weekdays: [1, 2, 3, 4, 5], holidays: false }).withDays('b', { weekdays: [1], holidays: true });
+    // 20:30（既定）: 月〜金の分は日〜木に届く。月曜の分は日曜に届く
+    expect(s.arrivesDayBefore(12)).toBe(true);
+    expect(s.arrivalWeekdays('a', 12)).toEqual([0, 1, 2, 3, 4]);
+    expect(s.arrivalWeekdays('b', 12)).toEqual([0]);
+    // 12:00 ちょうどは次の日の分
+    expect(s.with({ notReadyAt: '12:00' }).arrivalWeekdays('b', 12)).toEqual([0]);
+    // 朝（11:30・07:00）はその日に届く
+    expect(s.with({ notReadyAt: '11:30' }).arrivesDayBefore(12)).toBe(false);
+    expect(s.with({ notReadyAt: '07:00' }).arrivalWeekdays('a', 12)).toEqual([1, 2, 3, 4, 5]);
+    // 日曜の分は土曜に届く（週をまたぐ）。すべての日・どの日も選ばないとき
+    expect(on.withDays('a', { weekdays: [0, 6], holidays: false }).arrivalWeekdays('a', 12)).toEqual([5, 6]);
+    expect(on.arrivalWeekdays('a', 12)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(on.withDays('a', { weekdays: [], holidays: true }).arrivalWeekdays('a', 12)).toEqual([]);
+  });
+
   it('どの日も選ばないこともできる（「準備がまだ」が届かない）。すべての日に戻すと持たない', () => {
     const none = on.withDays('a', { weekdays: [], holidays: false });
     expect(none.notReadyOn('a', MON, false)).toBe(false);

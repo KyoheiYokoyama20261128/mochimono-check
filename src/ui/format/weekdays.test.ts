@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { Item } from '../../domain/checklist/Item';
 import {
+  weekdayRunsText,
   addedOnlyOnNotice,
   checklistRoundStart,
   checklistTargetDay,
@@ -139,5 +140,27 @@ describe('前回の準備のまま（design.md 5.16）', () => {
   it('説明はいちばん新しい操作の時刻の対象日（12時前は今日、12時以降は明日の分）', () => {
     expect(earlierRoundText(jst('2026-12-10T20:00:00'))).toBe('12/11(金) の分のチェックが残っています');
     expect(earlierRoundText(jst('2026-12-11T07:30:00'))).toBe('12/11(金) の分のチェックが残っています');
+  });
+});
+
+describe('weekdayRunsText（通知が届く日。design.md 5.17・Q30）', () => {
+  it('続く曜日は「〜」でつなぎ、2つまでは「・」で並べる', () => {
+    expect(weekdayRunsText([0, 1, 2, 3, 4])).toBe('日〜木');
+    expect(weekdayRunsText([1, 2, 3, 4, 5])).toBe('月〜金');
+    expect(weekdayRunsText([0])).toBe('日');
+    expect(weekdayRunsText([5, 6])).toBe('金・土');
+    expect(weekdayRunsText([1, 3, 5])).toBe('月・水・金');
+  });
+
+  it('週をまたいで続く曜日もつなぎ、並びは月曜始まりで、つながりの最初の曜日の順', () => {
+    expect(weekdayRunsText([6, 0])).toBe('土・日');
+    expect(weekdayRunsText([6, 0, 1])).toBe('土〜月');
+    expect(weekdayRunsText([0, 2, 3, 4])).toBe('火〜木・日');
+    expect(weekdayRunsText([5, 6, 0, 2])).toBe('火・金〜日');
+  });
+
+  it('7曜日すべては「毎日」、空なら空文字', () => {
+    expect(weekdayRunsText([0, 1, 2, 3, 4, 5, 6])).toBe('毎日');
+    expect(weekdayRunsText([])).toBe('');
   });
 });

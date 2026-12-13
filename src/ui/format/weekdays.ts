@@ -40,6 +40,27 @@ export function weekdaysMark(weekdays: readonly Weekday[]): string {
 }
 
 /**
+ * 曜日の並びを、続く曜日を「〜」でつないだ文にする（通知が届く日。design.md 5.17・Q30）。
+ * 例: 日〜木・月〜金・土・日・月・水・金・火〜木・日。週をまたいで続く曜日もつなぐ（土〜月）。
+ * 並びは月曜始まりで、つながりの最初の曜日の順。7曜日すべては「毎日」。空なら空文字
+ */
+export function weekdayRunsText(weekdays: readonly Weekday[]): string {
+  const set = new Set(weekdays);
+  if (set.size === 7) return '毎日';
+  const runs: Weekday[][] = [];
+  for (const start of MONDAY_FIRST) {
+    // つながりの最初（前の日を選んでいない曜日）から、続く曜日を集める
+    if (!set.has(start) || set.has(((start + 6) % 7) as Weekday)) continue;
+    const run: Weekday[] = [start];
+    for (let d = ((start + 1) % 7) as Weekday; set.has(d); d = ((d + 1) % 7) as Weekday) run.push(d);
+    runs.push(run);
+  }
+  return runs
+    .map((run) => (run.length >= 3 ? `${NAMES[run[0]!]}〜${NAMES[run[run.length - 1]!]}` : run.map((d) => NAMES[d]).join('・')))
+    .join('・');
+}
+
+/**
  * チェックリストの対象日（design.md 5.9）。アドバイスの基準と同じ規則で、端末ローカルの時刻が切り替え時刻（12時）より前なら今日、
  * 以降なら明日。お休みの日は飛ばさない
  */

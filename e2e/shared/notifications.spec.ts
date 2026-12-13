@@ -22,7 +22,7 @@ async function joinPapasHousehold(page: Page) {
   await expect(page.getByRole('link', { name: /保育園/ })).toBeVisible();
 }
 
-test('通知するリスト（既定はオフ）・送る日・種類・時刻を切り替えると保存され、開き直しても残る', async ({ page }) => {
+test('通知するリスト（既定はオフ）・知らせる日・種類・時刻を切り替えると保存され、開き直しても残る', async ({ page }) => {
   await joinPapasHousehold(page);
   await page.getByRole('link', { name: 'アプリの設定' }).click();
   await page.getByRole('link', { name: '通知の設定' }).click();
@@ -47,8 +47,8 @@ test('通知するリスト（既定はオフ）・送る日・種類・時刻�
   await expect(page.getByRole('switch', { name: '準備がまだ' })).toBeChecked();
   await expect(page.getByRole('combobox', { name: '知らせる時刻' })).toHaveValue('21:00');
 
-  // オンにしたリストは「準備がまだ」を送る日を選べる（既定はすべて。design.md 5.17・Q29）
-  const days = page.getByRole('group', { name: '「保育園」の「準備がまだ」を送る日' });
+  // オンにしたリストは「準備がまだ」で知らせる日（持って行く日）を選べる（既定はすべて。design.md 5.17・Q29）
+  const days = page.getByRole('group', { name: '「保育園」の「準備がまだ」で知らせる日' });
   for (const name of ['月曜日', '土曜日', '日曜日', '祝日']) {
     await expect(days.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
@@ -56,18 +56,20 @@ test('通知するリスト（既定はオフ）・送る日・種類・時刻�
   await days.getByRole('button', { name: '日曜日' }).click();
   await days.getByRole('button', { name: '祝日', exact: true }).click();
   await expect(days.getByRole('button', { name: '土曜日' })).toHaveAttribute('aria-pressed', 'false');
+  // 持って行く日が月〜金なら、21:00 の通知は日〜木に届く（Q30）
+  await expect(days.getByText('通知が届くのは 日〜木 の 21:00 です（次の日の分）。')).toBeVisible();
 
   // 戻って開き直しても残る
   await page.getByRole('button', { name: '設定', exact: true }).click();
   await page.getByRole('link', { name: '通知の設定' }).click();
-  const reopened = page.getByRole('group', { name: '「保育園」の「準備がまだ」を送る日' });
+  const reopened = page.getByRole('group', { name: '「保育園」の「準備がまだ」で知らせる日' });
   await expect(reopened.getByRole('button', { name: '月曜日' })).toHaveAttribute('aria-pressed', 'true');
   await expect(reopened.getByRole('button', { name: '金曜日' })).toHaveAttribute('aria-pressed', 'true');
   await expect(reopened.getByRole('button', { name: '土曜日' })).toHaveAttribute('aria-pressed', 'false');
   await expect(reopened.getByRole('button', { name: '日曜日' })).toHaveAttribute('aria-pressed', 'false');
   await expect(reopened.getByRole('button', { name: '祝日', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
-  // リストの通知をオフにすると、送る日も出なくなる
+  // リストの通知をオフにすると、知らせる日も出なくなる
   await page.getByRole('switch', { name: '保育園' }).uncheck();
   await expect(reopened).toHaveCount(0);
   await page.getByRole('switch', { name: '保育園' }).check();
