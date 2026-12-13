@@ -6,7 +6,8 @@ import type { Weekday } from '../../domain/checklist/validation';
 import type { NotificationChanges, NotificationSettings, NotifyDays } from '../../domain/notification/NotificationSettings';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
-import { NOT_READY_TIME_OPTIONS } from '../format/notificationTimes';
+import { ADVICE_SWITCH_HOUR } from '../../config/adviceDefaults';
+import { NOT_READY_TIME_OPTIONS, notifyDaysHint } from '../format/notificationTimes';
 import { WEEKDAY_CHOICES } from '../format/weekdays';
 import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklists } from '../hooks/useChecklists';
@@ -64,6 +65,7 @@ export function NotificationSettingsPage() {
                 <ListsSection
                   notification={notification}
                   lists={lists.data}
+                  weekendIsDayOff={(listId) => settings?.treatsWeekendAsDayOff(listId) ?? true}
                   onToggle={(listId, on) => run(notification.withList(listId, on), () => advice.settings.setNotificationList(listId, on))}
                   onDaysChange={(listId, days) =>
                     run(notification.withDays(listId, days), () => advice.settings.setNotificationDays(listId, days))
@@ -250,11 +252,14 @@ function KeyGenerator({ shared }: { shared: SharedServices }) {
 function ListsSection({
   notification,
   lists,
+  weekendIsDayOff,
   onToggle,
   onDaysChange,
 }: {
   notification: NotificationSettings;
   lists: readonly Checklist[];
+  /** そのリストが「土日祝日はお休みの日とみなす」か（アドバイスの設定） */
+  weekendIsDayOff: (listId: string) => boolean;
   onToggle: (listId: string, on: boolean) => void;
   onDaysChange: (listId: string, days: NotifyDays) => void;
 }) {
@@ -263,7 +268,7 @@ function ListsSection({
       <h2 id="push-lists-title" className="card__title">
         通知するリスト
       </h2>
-      <p className="card__text">オンにしたリストだけを通知します。新しいリストはオフです。オンにしたリストは、「準備がまだ」を送る日も選べます。</p>
+      <p className="card__text">オンにしたリストだけを通知します。新しいリストはオフです。オンにしたリストは、「準備がまだ」で知らせる日（持って行く日）も選べます。</p>
       {lists.length === 0 && <p className="card__text">リストがまだありません。</p>}
       {lists.map((l) => (
         <div key={l.id} className="notify-list">
@@ -278,7 +283,13 @@ function ListsSection({
             />
           </label>
           {notification.notifies(l.id) && (
-            <NotifyDaysPicker listName={l.name} days={notification.daysFor(l.id)} onChange={(days) => onDaysChange(l.id, days)} />
+            <NotifyDaysPicker
+              listId={l.id}
+              listName={l.name}
+              notification={notification}
+              weekendIsDayOff={weekendIsDayOff(l.id)}
+              onChange={(days) => onDaysChange(l.id, days)}
+            />
           )}
         </div>
       ))}
@@ -287,18 +298,40 @@ function ListsSection({
 }
 
 /**
- * 「準備がまだ」を送る日（design.md 5.17・Q29）。準備する日の曜日（月曜始まり。持ち物の曜日と同じ見た目）と［祝日］。
- * 祝日は曜日にかかわらず［祝日］で決まる
+ * 「準備がまだ」で知らせる日（design.md 5.17・Q29）。持って行く日（準備する日）の曜日（月曜始まり。持ち物の曜日と同じ見た目）と［祝日］。
+ * 祝日は曜日にかかわらず［祝日］で決まる。ボタンの曜日を届く日と読み違えないよう、下に通知が届く日を出す（Q30）
  */
-function NotifyDaysPicker({ listName, days, onChange }: { listName: string; days: NotifyDays; onChange: (days: NotifyDays) => void }) {
+function NotifyDaysPicker({
+  listId,
+  listName,
+  notification,
+  weekendIsDayOff,
+  onChange,
+}: {
+  listId: string;
+  listName: string;
+  notification: NotificationSettings;
+  weekendIsDayOff: boolean;
+  onChange: (days: NotifyDays) => void;
+}) {
   const hintId = useId();
+  const days = notification.daysFor(listId);
   const toggleWeekday = (w: Weekday) =>
     onChange({ weekdays: days.weekdays.includes(w) ? days.weekdays.filter((d) => d !== w) : [...days.weekdays, w], holidays: days.holidays });
-  const none = days.weekdays.length === 0 && !days.holidays;
+  const hint = notifyDaysHint({
+    notReady: notification.notReady,
+    time: notification.notReadyAt,
+    arrival: notification.arrivalWeekdays(listId, ADVICE_SWITCH_HOUR),
+    dayBefore: notification.arrivesDayBefore(ADVICE_SWITCH_HOUR),
+    hasWeekdays: days.weekdays.length > 0,
+    hasWeekend: days.weekdays.includes(0) || days.weekdays.includes(6),
+    holidays: days.holidays,
+    weekendIsDayOff,
+  });
   return (
-    <div className="notify-days" role="group" aria-label={`「${listName}」の「準備がまだ」を送る日`} aria-describedby={hintId}>
+    <div className="notify-days" role="group" aria-label={`「${listName}」の「準備がまだ」で知らせる日`} aria-describedby={hintId}>
       <p className="notify-days__title" aria-hidden="true">
-        「準備がまだ」を送る日
+        「準備がまだ」で知らせる日（持って行く日）
       </p>
       <div className="weekday-picker">
         {WEEKDAY_CHOICES.map((choice) => (
@@ -322,11 +355,13 @@ function NotifyDaysPicker({ listName, days, onChange }: { listName: string; days
       >
         祝日
       </button>
-      <p id={hintId} className={`field__hint${none ? ' field__hint--error' : ''}`} aria-live="polite">
-        {none
-          ? 'どの日も選んでいないので、このリストの「準備がまだ」は届きません。'
-          : '準備する日（夜の通知なら次の日）の曜日です。祝日は曜日にかかわらず［祝日］で決まります。'}
-      </p>
+      <div id={hintId} className="notify-days__hint" aria-live="polite">
+        {hint.map((line) => (
+          <p key={line.text} className={`field__hint${line.warning ? ' field__hint--error' : ''}`}>
+            {line.text}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -416,9 +451,9 @@ function DayOffSection() {
         「準備がまだ」は、準備する日（夜の通知なら次の日）がお休みの日（アドバイスの設定の「土日祝日はお休みの日とみなす」がオンのリストで、土日・祝日・年末年始でその日の情報が無い日）なら送りません。金曜の夜は届かず、日曜の夜に月曜の分が届きます。その日に今回だけの持ち物があれば送ります。
       </p>
       <p className="card__text">
-        土日用のリストは、「準備がまだ」を送る日で土・日（と祝日）を選び、アドバイスの設定の「土日祝日はお休みの日とみなす」をオフにします。
+        週明けの月曜に持って行くリストは、知らせる日で「月」を選びます（日曜の夜に届きます）。土日に持って行くリストは、土・日を選び、アドバイスの設定の「土日祝日はお休みの日とみなす」をオフにします。
       </p>
-      <p className="card__text">今回だけの持ち物の予告と、相手が準備OKにした通知は、お休みの日でも、送る日に選んでいない日でも送ります。</p>
+      <p className="card__text">今回だけの持ち物の予告と、相手が準備OKにした通知は、お休みの日でも、知らせる日に選んでいない日でも送ります。</p>
     </section>
   );
 }

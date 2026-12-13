@@ -114,6 +114,23 @@ export class NotificationSettings {
     return isHoliday ? d.holidays : d.weekdays.includes(day.dayOfWeek() as Weekday);
   }
 
+  /**
+   * 「準備がまだ」の時刻に届くのが、持って行く日（対象日）の前の日か（Q30）。時刻が対象日の切り替え時刻 switchHour 以降なら
+   * 対象日は次の日なので前の日に届く（20:30 なら true）。より前ならその日に届く
+   */
+  arrivesDayBefore(switchHour: number): boolean {
+    return Number(this.notReadyAt.slice(0, 2)) >= switchHour;
+  }
+
+  /**
+   * このリストの「準備がまだ」が届く曜日（Q30。0=日〜6=土。昇順）。選んだ曜日（持って行く日）から arrivesDayBefore なら前の日にずらす。
+   * 祝日の分は曜日が決まらないので含めない
+   */
+  arrivalWeekdays(checklistId: string, switchHour: number): Weekday[] {
+    const shift = this.arrivesDayBefore(switchHour) ? 6 : 0;
+    return [...new Set(this.daysFor(checklistId).weekdays.map((w) => ((w + shift) % 7) as Weekday))].sort((a, b) => a - b);
+  }
+
   /** 通知する日を変える（Q29）。通知していないリストは ValidationError。どれも選ばなくてもよい（「準備がまだ」が届かない） */
   withDays(checklistId: string, days: NotifyDays): NotificationSettings {
     if (!this.notifies(checklistId)) throw new ValidationError('通知していないリストです', 'notification.days');

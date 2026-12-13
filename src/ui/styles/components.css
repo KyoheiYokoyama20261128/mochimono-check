@@ -2078,6 +2078,15 @@
   color: var(--color-text-muted);
 }
 
+.notify-days__hint {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.notify-days__hint .field__hint {
+  margin: 0;
+}
+
 .notify-days__holiday {
   justify-self: start;
   min-width: 96px;
