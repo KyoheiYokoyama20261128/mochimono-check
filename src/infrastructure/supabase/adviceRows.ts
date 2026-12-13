@@ -39,4 +39,6 @@ export interface AdviceSettingsPayload {
   notify_not_ready_at: string;
   notify_upcoming: boolean;
   notify_partner_ready: boolean;
+  /** 通知する日（20261218002500。design.md 5.17・Q29）。リスト ID → 曜日（0=日〜6=土）と祝日 */
+  notify_days: Record<string, { weekdays: number[]; holidays: boolean }>;
 }

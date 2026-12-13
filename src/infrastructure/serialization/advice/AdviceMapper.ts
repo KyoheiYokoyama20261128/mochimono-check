@@ -10,7 +10,11 @@ import {
 } from '../../../domain/advice/Advice';
 import { AdviceSettings, type AdviceTarget, type KeywordExclusion, type SourceExclusion } from '../../../domain/advice/AdviceSettings';
 import type { Birthday } from '../../../domain/advice/birthdays';
-import { NotificationSettings, type NotificationSettingsSnapshot } from '../../../domain/notification/NotificationSettings';
+import {
+  NotificationSettings,
+  type NotificationSettingsSnapshot,
+  type NotifyDaysSnapshot,
+} from '../../../domain/notification/NotificationSettings';
 import { LocalDate } from '../../../domain/shared/LocalDate';
 import { CorruptDataError } from '../errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../fieldReaders';
@@ -33,7 +37,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 8;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 9;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -49,6 +53,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   6: (root) => ({ ...root, schemaVersion: 7, kidsMode: false }),
   // v7 → v8: 通知の設定（design.md 5.17・Q28。既定はどのリストも通知しない。ローカルモードでは使わないが形式はそろえる）
   7: (root) => ({ ...root, schemaVersion: 8, notification: NotificationSettings.defaults().toSnapshot() }),
+  // v8 → v9: 通知する日（design.md 5.17・Q29。既定はすべての日なので空）
+  8: (root) => ({ ...root, schemaVersion: 9, notification: isRecord(root.notification) ? { ...root.notification, days: {} } : root.notification }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -148,7 +154,23 @@ function notificationFromRaw(v: unknown, path: string): NotificationSettingsSnap
     notReadyAt: at,
     upcoming: bool(o, 'upcoming', path),
     partnerReady: bool(o, 'partnerReady', path),
+    days: notifyDaysFromRaw(o.days, `${path}.days`),
   };
+}
+
+/** 通知する日（リスト ID → 曜日と祝日。design.md 5.17・Q29）。形だけを確かめる（値の検証は NotificationSettings.restore） */
+export function notifyDaysFromRaw(v: unknown, path: string): Record<string, NotifyDaysSnapshot> {
+  const o = rec(v, path);
+  const out: Record<string, NotifyDaysSnapshot> = {};
+  for (const [id, raw] of Object.entries(o)) {
+    const d = rec(raw, `${path}.${id}`);
+    const weekdays = arr(d.weekdays, `${path}.${id}.weekdays`).map((x, i) => {
+      if (typeof x !== 'number') throw new CorruptDataError(`${path}.${id}.weekdays[${i}] が数ではありません`);
+      return x;
+    });
+    out[id] = { weekdays, holidays: bool(d, 'holidays', `${path}.${id}`) };
+  }
+  return out;
 }
 
 function numberOrNull(obj: Record<string, unknown>, key: string, path: string): number | null {

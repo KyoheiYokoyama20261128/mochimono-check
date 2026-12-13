@@ -1,6 +1,6 @@
 import type { AdviceSettings, AdviceSettingsSnapshot } from '../../domain/advice/AdviceSettings';
 import type { Birthday } from '../../domain/advice/birthdays';
-import type { NotificationChanges } from '../../domain/notification/NotificationSettings';
+import type { NotificationChanges, NotifyDays } from '../../domain/notification/NotificationSettings';
 import type { Clock } from '../../domain/shared/Clock';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import { SerialExecutor } from '../SerialExecutor';
@@ -46,6 +46,11 @@ export class AdviceSettingsService {
   /** このリストを通知する・しない（世帯で共通。design.md 5.17） */
   async setNotificationList(checklistId: string, on: boolean): Promise<AdviceSettings> {
     return this.apply((s) => s.withNotificationList(checklistId, on, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 通知するリストの「準備がまだ」を送る日を変える（世帯で共通。design.md 5.17・Q29） */
+  async setNotificationDays(checklistId: string, days: NotifyDays): Promise<AdviceSettings> {
+    return this.apply((s) => s.withNotificationDays(checklistId, days, this.member.currentMemberId(), this.clock.now()));
   }
 
   /** 通知の種類・「準備がまだ」の時刻を変える（世帯で共通。design.md 5.17） */

@@ -43,11 +43,12 @@ describe('LocalStorageAdviceSettingsRepository', () => {
       .withUpcomingShown('src-2', true, null, now)
       .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, null, now)
       .withNotificationList('a', true, null, now)
-      .withNotification({ notReadyAt: '21:00', upcoming: false }, null, now);
+      .withNotification({ notReadyAt: '21:00', upcoming: false }, null, now)
+      .withNotificationDays('a', { weekdays: [0, 6], holidays: true }, null, now);
     await new LocalStorageAdviceSettingsRepository(storage).save(s);
     expect(await new LocalStorageAdviceSettingsRepository(storage).load()).toEqual(s);
     expect(JSON.parse(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)!)).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
       audienceKeywords: ['さくら', '全体'],
       adviceTarget: 'selected',
       adviceChecklistIds: ['a'],
@@ -61,7 +62,14 @@ describe('LocalStorageAdviceSettingsRepository', () => {
       upcomingSourceIds: ['src-2'],
       birthdays: [{ name: 'さくらちゃん', month: 6, day: 15 }],
       kidsMode: true,
-      notification: { checklistIds: ['a'], notReady: true, notReadyAt: '21:00', upcoming: false, partnerReady: true },
+      notification: {
+        checklistIds: ['a'],
+        notReady: true,
+        notReadyAt: '21:00',
+        upcoming: false,
+        partnerReady: true,
+        days: { a: { weekdays: [0, 6], holidays: true } },
+      },
       updatedAt: '2026-12-01T10:00:00.000Z',
     });
   });
@@ -313,7 +321,28 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     );
     const s = await new LocalStorageAdviceSettingsRepository(storage).load();
     expect(s.kidsMode).toBe(true);
-    expect(s.notification.toSnapshot()).toEqual({ checklistIds: [], notReady: true, notReadyAt: '20:30', upcoming: true, partnerReady: true });
+    expect(s.notification.toSnapshot()).toEqual({ checklistIds: [], notReady: true, notReadyAt: '20:30', upcoming: true, partnerReady: true, days: {} });
+  });
+
+  it('v8 は v9 に移行して読む（通知する日はすべての日。design.md 5.17・Q29）', async () => {
+    const storage = new MemoryStorage();
+    const dto = JSON.parse(JSON.stringify(AdviceMapper.settingsToDto(AdviceSettings.defaults().withNotificationList('a', true, null, now))));
+    delete dto.notification.days;
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ ...dto, schemaVersion: 8 }));
+    const s = await new LocalStorageAdviceSettingsRepository(storage).load();
+    expect(s.notification.notifies('a')).toBe(true);
+    expect(s.notification.toSnapshot().days).toEqual({});
+  });
+
+  it('v9 で通知する日の形が違えば壊れたとみなし、既定の設定', async () => {
+    const storage = new MemoryStorage();
+    const dto = JSON.parse(JSON.stringify(AdviceMapper.settingsToDto(AdviceSettings.defaults().withNotificationList('a', true, null, now))));
+    const repo = new LocalStorageAdviceSettingsRepository(storage, { logger: { warn: vi.fn() } });
+    for (const days of [[], { a: { weekdays: [7], holidays: true } }, { a: { weekdays: '1', holidays: true } }, { a: { weekdays: [1] } }]) {
+      dto.notification.days = days;
+      storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify(dto));
+      expect(await repo.load()).toEqual(AdviceSettings.defaults());
+    }
   });
 
   it('v8 で通知の時刻の形が違えば壊れたとみなし、既定の設定', async () => {
@@ -338,10 +367,10 @@ describe('LocalStorageAdviceSettingsRepository', () => {
 
   it('新しい schemaVersion は読まず・上書きしない', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 9 }));
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 10 }));
     const repo = new LocalStorageAdviceSettingsRepository(storage);
     await expect(repo.load()).rejects.toBeInstanceOf(NewerDataVersionError);
     await expect(repo.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(NewerDataVersionError);
-    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":9}');
+    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":10}');
   });
 });

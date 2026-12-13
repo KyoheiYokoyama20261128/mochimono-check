@@ -2060,6 +2060,30 @@
 }
 
 /* ---- 通知の設定（design.md 5.17） ---- */
+/* 通知するリストごとの「準備がまだ」を送る日（Q29）。曜日のボタンは持ち物の曜日（.weekday-picker）と同じ見た目 */
+.notify-list + .notify-list {
+  border-top: 1px solid var(--color-border);
+}
+
+.notify-days {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+}
+
+.notify-days__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.notify-days__holiday {
+  justify-self: start;
+  min-width: 96px;
+  padding: 0 var(--space-4);
+}
+
 .push-keys {
   display: grid;
   gap: var(--space-2);

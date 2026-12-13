@@ -2,7 +2,7 @@ import type { AdviceSettings } from '../advice/AdviceSettings';
 import { isDayOff, type DayLabel } from '../advice/targetDate';
 import type { Checklist } from '../checklist/Checklist';
 import type { InfoLibrary } from '../info/InfoLibrary';
-import type { HolidayTable } from '../shared/japaneseHolidays';
+import { isJapaneseHoliday, type HolidayTable } from '../shared/japaneseHolidays';
 import type { LocalDate } from '../shared/LocalDate';
 
 /**
@@ -133,8 +133,8 @@ const hhmm = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 /**
  * その時刻に送る通知（design.md 5.17）。通知するリストだけ。
  * - 予告: 対象日が切り替わる時刻（12:00）に、対象日の今回だけの持ち物（お休みの日でも送る）
- * - 準備がまだ: 世帯で決めた時刻に。対象日がお休みの日（isDayOff。件数はそのリストで使う語・資料で絞ったその日の情報）なら
- *   送らない。ただし、その日の今回だけの持ち物があれば送る
+ * - 準備がまだ: 世帯で決めた時刻に。対象日がリストの通知する日（Q29）でない・お休みの日（isDayOff。件数はそのリストで
+ *   使う語・資料で絞ったその日の情報）なら送らない。ただし、その日の今回だけの持ち物があれば送る
  */
 export function scheduledNotices(input: ScheduledNoticesInput): ScheduledNotice[] {
   const n = input.settings.notification;
@@ -148,7 +148,7 @@ export function scheduledNotices(input: ScheduledNoticesInput): ScheduledNotice[
       const notice = upcomingNotice(checklist, input.day, input.dayLabel);
       if (notice !== null) out.push({ kind: 'upcoming', checklistId: checklist.id, day: input.day, notice });
     }
-    if (notReadyNow && !skipsAsDayOff(checklist, input)) {
+    if (notReadyNow && sendsNotReady(checklist, input)) {
       const notice = notReadyNotice(checklist, input);
       if (notice !== null) out.push({ kind: 'notReady', checklistId: checklist.id, day: input.day, notice });
     }
@@ -156,10 +156,14 @@ export function scheduledNotices(input: ScheduledNoticesInput): ScheduledNotice[
   return out;
 }
 
-/** 「準備がまだ」を送らないお休みの日か（今回だけの持ち物がある日は送る） */
-function skipsAsDayOff(checklist: Checklist, input: ScheduledNoticesInput): boolean {
-  if (onlyOnItems(checklist, input.day).length > 0) return false;
+/**
+ * 対象日に「準備がまだ」を送るか。今回だけの持ち物がある日は送る。リストの通知する日（Q29。祝日は「祝日」で決める）でない日・
+ * お休みの日は送らない
+ */
+function sendsNotReady(checklist: Checklist, input: ScheduledNoticesInput): boolean {
+  if (onlyOnItems(checklist, input.day).length > 0) return true;
   const { settings, day } = input;
+  if (!settings.notification.notReadyOn(checklist.id, day, isJapaneseHoliday(day, input.holidays))) return false;
   const count = input.info.entriesOn(day, settings.audienceFor(checklist.id), (sourceId) => settings.usesSource(sourceId, checklist.id)).length;
-  return isDayOff(day, count, settings.dayOffRuleFor(checklist.id), input.holidays);
+  return !isDayOff(day, count, settings.dayOffRuleFor(checklist.id), input.holidays);
 }
