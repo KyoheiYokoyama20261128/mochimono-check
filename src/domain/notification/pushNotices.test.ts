@@ -4,6 +4,7 @@ import { AdviceSettings } from '../advice/AdviceSettings';
 import { Checklist } from '../checklist/Checklist';
 import { InfoLibrary } from '../info/InfoLibrary';
 import { sourceEntry } from '../info/infoTestHelpers';
+import { HolidayTable } from '../shared/japaneseHolidays';
 import { LocalDate } from '../shared/LocalDate';
 import {
   notReadyNotice,
@@ -180,6 +181,48 @@ describe('scheduledNotices', () => {
   it('お休みの日でも、その日の今回だけの持ち物があれば「準備がまだ」を送る', () => {
     const c = nursery().addItem({ id: 'o1', name: 'お弁当', onlyOn: SUN }, BEFORE_ROUND);
     expect(kinds(input({ day: SUN, checklists: [c] }))).toEqual([`notReady:${list.id}:2026-12-13`]);
+  });
+
+  it('リストの通知する日（Q29）の日だけ送る。祝日は曜日にかかわらず「祝日」で決める', () => {
+    const weekend = nursery('weekend-list', '週末');
+    const s = settings({}, [list.id, weekend.id])
+      .withWeekendDayOff(weekend.id, false, null, BEFORE_ROUND)
+      .withNotificationDays(list.id, { weekdays: [1, 2, 3, 4, 5], holidays: false }, null, BEFORE_ROUND)
+      .withNotificationDays(weekend.id, { weekdays: [0, 6], holidays: true }, null, BEFORE_ROUND);
+    const both = { settings: s, checklists: [nursery(), weekend] };
+    // 月曜の分（日曜の夜）: 平日用だけ
+    expect(kinds(input({ ...both, day: MON }))).toEqual([`notReady:${list.id}:2026-12-14`]);
+    // 日曜の分（土曜の夜）: 週末用だけ（平日用はお休みの日でもあり、曜日も選んでいない）
+    expect(kinds(input({ ...both, day: SUN }))).toEqual(['notReady:weekend-list:2026-12-13']);
+    // 月曜の祝日（2027-01-11 成人の日）: 週末用だけ（月曜は選んでいないが「祝日」で決まる）
+    expect(kinds(input({ ...both, day: LocalDate.of(2027, 1, 11) }))).toEqual(['notReady:weekend-list:2027-01-11']);
+  });
+
+  it('祝日の一覧（holidays-jp）があれば、それで祝日かを決める', () => {
+    const s = settings().withWeekendDayOff(list.id, false, null, BEFORE_ROUND).withNotificationDays(
+      list.id,
+      { weekdays: [1, 2, 3, 4, 5], holidays: false },
+      null,
+      BEFORE_ROUND,
+    );
+    // 一覧で 2026-12-14(月) を祝日とすると送らない。一覧に無い年は計算（普通の月曜）で送る
+    const table = HolidayTable.of([LocalDate.of(2026, 12, 14)]);
+    expect(kinds(input({ settings: s, holidays: table }))).toEqual([]);
+    expect(kinds(input({ settings: s, holidays: null }))).toEqual([`notReady:${list.id}:2026-12-14`]);
+  });
+
+  it('選んでいない日でも、その日の今回だけの持ち物があれば送る。どの日も選ばなければ送らない', () => {
+    const s = settings().withNotificationDays(list.id, { weekdays: [], holidays: false }, null, BEFORE_ROUND);
+    expect(kinds(input({ settings: s }))).toEqual([]);
+    const c = nursery().addItem({ id: 'o1', name: 'お弁当', onlyOn: MON }, BEFORE_ROUND);
+    expect(kinds(input({ settings: s, checklists: [c] }))).toEqual([`notReady:${list.id}:2026-12-14`]);
+    // 予告は通知する日に関係なく送る
+    expect(kinds(input({ slot: '12:00', settings: s, checklists: [c] }))).toEqual([`upcoming:${list.id}:2026-12-14`]);
+  });
+
+  it('選んだ日でも、お休みの日なら送らない（お休みの日の扱いも一緒に使う）', () => {
+    const s = settings().withNotificationDays(list.id, { weekdays: [0, 6], holidays: true }, null, BEFORE_ROUND);
+    expect(kinds(input({ day: SUN, settings: s }))).toEqual([]);
   });
 
   it('予告は対象日が切り替わる12:00に、お休みの日でも送る。予告がオフなら送らない', () => {

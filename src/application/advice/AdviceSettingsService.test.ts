@@ -39,6 +39,16 @@ describe('AdviceSettingsService', () => {
     expect((await service.load()).notification.hasLists).toBe(false);
   });
 
+  it('通知するリストの「準備がまだ」を送る日を変える（design.md 5.17・Q29）', async () => {
+    const repo = new InMemoryAdviceSettingsRepository();
+    const service = new AdviceSettingsService(repo, new FixedClock(new Date('2026-12-13T11:00:00Z')), new FixedCurrentMemberProvider('m-1'));
+    await service.setNotificationList('a', true);
+    await service.setNotificationDays('a', { weekdays: [0, 6], holidays: true });
+    const s = await service.load();
+    expect(s.notification.daysFor('a')).toEqual({ weekdays: [0, 6], holidays: true });
+    expect(s.updatedBy).toBe('m-1');
+  });
+
   it('続けて変えても、前の変更を古い設定で上書きしない（1つずつ読んで保存する）', async () => {
     // 読み込みも保存も時間がかかる保存先（共有モードの通信のように）
     const tick = () => new Promise((resolve) => setTimeout(resolve, 5));

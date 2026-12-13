@@ -214,6 +214,20 @@ describe('定期実行: 準備がまだ', () => {
     expect((await runScheduled(MON_NIGHT, failed.env, failed.deps)).notices).toBe(1);
   });
 
+  it('リストの通知する日（Q29）を設定の行から読み、選んだ日の分だけ送る', async () => {
+    // 週末用: 土日・祝日だけ（「土日祝日はお休みの日とみなす」はオフ）
+    const weekendOnly = settingsWith()
+      .withWeekendDayOff(LIST, false, null, LONG_AGO)
+      .withNotificationDays(LIST, { weekdays: [0, 6], holidays: true }, null, LONG_AGO);
+    // 日曜の夜（月曜の分）は送らない
+    const sun = await setup({ settings: weekendOnly });
+    expect((await runScheduled(SUN_NIGHT, sun.env, sun.deps)).notices).toBe(0);
+    expect(sun.pushed).toHaveLength(0);
+    // 金曜の夜（土曜の分）は送る
+    const fri = await setup({ settings: weekendOnly });
+    expect((await runScheduled(FRI_NIGHT, fri.env, fri.deps)).notices).toBe(1);
+  });
+
   it('世帯に端末がまだ無ければ送らず、印も付けない', async () => {
     const { env, deps, counters } = await setup({ noSubscriptions: true });
     expect((await runScheduled(SUN_NIGHT, env, deps)).notices).toBe(0);

@@ -1,4 +1,6 @@
 import { ValidationError } from '../checklist/errors';
+import type { Weekday } from '../checklist/validation';
+import type { LocalDate } from '../shared/LocalDate';
 
 /** 通知するリストの上限（アドバイスの設定のリスト ID の一覧と同じ） */
 export const NOTIFY_CHECKLIST_IDS_MAX = 50;
@@ -13,6 +15,26 @@ export function isNotReadyTime(value: unknown): value is string {
   return typeof value === 'string' && NOT_READY_AT.test(value);
 }
 
+/** 「準備がまだ」を送る日（準備する日の曜日と祝日。design.md 5.17・Q29） */
+export interface NotifyDays {
+  /** 曜日（0=日〜6=土。昇順・重複なし） */
+  readonly weekdays: readonly Weekday[];
+  /** 祝日（準備する日が祝日なら、曜日ではなくこれで決める） */
+  readonly holidays: boolean;
+}
+
+/** 通知する日の既定（すべての曜日と祝日。今までと同じ動き） */
+export const ALL_NOTIFY_DAYS: NotifyDays = Object.freeze({
+  weekdays: Object.freeze([0, 1, 2, 3, 4, 5, 6] as Weekday[]),
+  holidays: true,
+});
+
+/** 保存の形の通知する日 */
+export interface NotifyDaysSnapshot {
+  weekdays: number[];
+  holidays: boolean;
+}
+
 export interface NotificationSettingsSnapshot {
   /** 通知するリスト（既定は空＝どのリストも通知しない） */
   checklistIds: string[];
@@ -24,6 +46,8 @@ export interface NotificationSettingsSnapshot {
   upcoming: boolean;
   /** 相手が準備OKにした */
   partnerReady: boolean;
+  /** 通知する日（Q29。通知するリストのうち、すべての日でないものだけ。リスト ID → 曜日と祝日） */
+  days: Record<string, NotifyDaysSnapshot>;
 }
 
 export type NotificationChanges = Partial<NotificationSettingsSnapshot>;
@@ -39,13 +63,15 @@ export class NotificationSettings {
     readonly notReadyAt: string,
     readonly upcoming: boolean,
     readonly partnerReady: boolean,
+    /** 通知する日（すべての日のリストは持たない） */
+    private readonly days: ReadonlyMap<string, NotifyDays>,
   ) {
     Object.freeze(this);
   }
 
   /** 何も保存されていないとき（通知するリストは無し・種類はすべてオン・準備がまだは 20:30） */
   static defaults(): NotificationSettings {
-    return new NotificationSettings(Object.freeze([]), true, DEFAULT_NOT_READY_AT, true, true);
+    return new NotificationSettings(Object.freeze([]), true, DEFAULT_NOT_READY_AT, true, true, new Map());
   }
 
   /** 値の無い（足す前の）設定は既定。形の違う値は ValidationError */
@@ -65,12 +91,35 @@ export class NotificationSettings {
       at,
       s.upcoming !== false,
       s.partnerReady !== false,
+      restoreDays(s.days, ids),
     );
   }
 
   /** このリストを通知するか（既定は通知しない） */
   notifies(checklistId: string): boolean {
     return this.checklistIds.includes(checklistId);
+  }
+
+  /** このリストの通知する日（Q29。既定はすべての曜日と祝日） */
+  daysFor(checklistId: string): NotifyDays {
+    return this.days.get(checklistId) ?? ALL_NOTIFY_DAYS;
+  }
+
+  /**
+   * このリストの「準備がまだ」を、準備する日 day に送る日か（Q29）。day が祝日なら「祝日」、祝日でなければその曜日で決める。
+   * お休みの日・今回だけの持ち物の扱いは呼ぶ側（scheduledNotices）
+   */
+  notReadyOn(checklistId: string, day: LocalDate, isHoliday: boolean): boolean {
+    const d = this.daysFor(checklistId);
+    return isHoliday ? d.holidays : d.weekdays.includes(day.dayOfWeek() as Weekday);
+  }
+
+  /** 通知する日を変える（Q29）。通知していないリストは ValidationError。どれも選ばなくてもよい（「準備がまだ」が届かない） */
+  withDays(checklistId: string, days: NotifyDays): NotificationSettings {
+    if (!this.notifies(checklistId)) throw new ValidationError('通知していないリストです', 'notification.days');
+    return this.with({
+      days: { ...this.toSnapshot().days, [checklistId]: { weekdays: [...days.weekdays], holidays: days.holidays } },
+    });
   }
 
   /** どれかのリストを通知するか */
@@ -83,7 +132,7 @@ export class NotificationSettings {
     return NotificationSettings.restore({ ...this.toSnapshot(), ...changes });
   }
 
-  /** リストを通知する・しない（通知するリストの末尾に足す） */
+  /** リストを通知する・しない（通知するリストの末尾に足す）。オフにすると、そのリストの通知する日も消える */
   withList(checklistId: string, on: boolean): NotificationSettings {
     if (checklistId.length === 0) throw new ValidationError('リストの指定が不正です', 'notification.checklistIds');
     const rest = this.checklistIds.filter((x) => x !== checklistId);
@@ -97,6 +146,39 @@ export class NotificationSettings {
       notReadyAt: this.notReadyAt,
       upcoming: this.upcoming,
       partnerReady: this.partnerReady,
+      days: Object.fromEntries([...this.days].map(([id, d]) => [id, { weekdays: [...d.weekdays], holidays: d.holidays }])),
     };
   }
+}
+
+/**
+ * 通知する日を読む（Q29）。値が無ければすべての日。通知するリスト（ids）でないものは捨て、すべての日のものは持たない。
+ * 形の違う値は ValidationError
+ */
+function restoreDays(value: unknown, ids: readonly string[]): ReadonlyMap<string, NotifyDays> {
+  const out = new Map<string, NotifyDays>();
+  if (value === undefined || value === null) return out;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('通知する日の指定が不正です', 'notification.days');
+  const raw = value as Record<string, unknown>;
+  for (const id of ids) {
+    const d = raw[id];
+    if (d === undefined) continue;
+    const days = notifyDaysOf(d);
+    if (days.holidays && days.weekdays.length === 7) continue;
+    out.set(id, days);
+  }
+  return out;
+}
+
+function notifyDaysOf(value: unknown): NotifyDays {
+  const invalid = () => new ValidationError('通知する日の指定が不正です', 'notification.days');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid();
+  const { weekdays, holidays } = value as { weekdays?: unknown; holidays?: unknown };
+  if (!Array.isArray(weekdays) || typeof holidays !== 'boolean') throw invalid();
+  const set = new Set<Weekday>();
+  for (const w of weekdays as unknown[]) {
+    if (typeof w !== 'number' || !Number.isInteger(w) || w < 0 || w > 6) throw invalid();
+    set.add(w as Weekday);
+  }
+  return Object.freeze({ weekdays: Object.freeze([...set].sort((a, b) => a - b)), holidays });
 }

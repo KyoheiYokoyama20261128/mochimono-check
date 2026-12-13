@@ -82,8 +82,10 @@ describe('SupabaseAdviceRowMapper', () => {
       .withUpcomingShown('src-2', true, 'member-1', at)
       .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, 'member-1', at)
       .withNotificationList('list-1', true, 'member-1', at)
-      .withNotification({ notReady: false, notReadyAt: '19:00', partnerReady: false }, 'member-1', at);
+      .withNotification({ notReady: false, notReadyAt: '19:00', partnerReady: false }, 'member-1', at)
+      .withNotificationDays('list-1', { weekdays: [1, 2, 3, 4, 5], holidays: false }, 'member-1', at);
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
+    expect(payload.notify_days).toEqual({ 'list-1': { weekdays: [1, 2, 3, 4, 5], holidays: false } });
     expect(payload.notify_checklist_ids).toEqual(['list-1']);
     expect(payload.notify_not_ready).toBe(false);
     expect(payload.notify_not_ready_at).toBe('19:00');
@@ -136,6 +138,22 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_not_ready_at: '20:15' })).toThrow(CorruptDataError);
     expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_not_ready_at: 2030 })).toThrow(CorruptDataError);
     expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_checklist_ids: 'a' })).toThrow(CorruptDataError);
+  });
+
+  it('通知する日（notify_days。Q29）の形が違えば壊れたデータ', () => {
+    const at = new Date('2026-12-01T10:00:00.000Z');
+    const row = {
+      ...SupabaseAdviceRowMapper.settingsToPayload(AdviceSettings.defaults().withNotificationList('list-1', true, null, at)),
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    expect(SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_days: { 'list-1': { weekdays: [0, 6], holidays: true } } }).notification.daysFor('list-1')).toEqual({
+      weekdays: [0, 6],
+      holidays: true,
+    });
+    for (const notify_days of [[], 'x', { 'list-1': { weekdays: [8], holidays: true } }, { 'list-1': { weekdays: [1], holidays: 1 } }]) {
+      expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_days })).toThrow(CorruptDataError);
+    }
   });
 
   it('birthdays の形が違えば壊れたデータ', () => {

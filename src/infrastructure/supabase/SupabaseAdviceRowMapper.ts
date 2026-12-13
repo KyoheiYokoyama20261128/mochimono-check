@@ -2,7 +2,14 @@ import { Advice } from '../../domain/advice/Advice';
 import { AdviceSettings, type AdviceTarget } from '../../domain/advice/AdviceSettings';
 import { NotificationSettings, type NotificationSettingsSnapshot } from '../../domain/notification/NotificationSettings';
 import { LocalDate } from '../../domain/shared/LocalDate';
-import { basisFromRaw, birthdaysFromRaw, keywordExclusionsFromRaw, sectionsFromRaw, sourceExclusionsFromRaw } from '../serialization/advice/AdviceMapper';
+import {
+  basisFromRaw,
+  birthdaysFromRaw,
+  keywordExclusionsFromRaw,
+  notifyDaysFromRaw,
+  sectionsFromRaw,
+  sourceExclusionsFromRaw,
+} from '../serialization/advice/AdviceMapper';
 import { CorruptDataError } from '../serialization/errors';
 import { isRecord, parseDate, requireNumber, requireString } from '../serialization/fieldReaders';
 import type { AdviceSettingsPayload, DailyAdvicePayload } from './adviceRows';
@@ -28,6 +35,8 @@ function notificationFromRow(o: Record<string, unknown>, path: string): Notifica
     notReadyAt: at,
     upcoming: o.notify_upcoming !== false,
     partnerReady: o.notify_partner_ready !== false,
+    // 通知する日（20261218002500。Q29）。列が無ければすべての日
+    days: notifyDaysFromRaw(o.notify_days ?? {}, `${path}.notify_days`),
   };
 }
 
@@ -91,6 +100,7 @@ export const SupabaseAdviceRowMapper = {
       notify_not_ready_at: s.notification.notReadyAt,
       notify_upcoming: s.notification.upcoming,
       notify_partner_ready: s.notification.partnerReady,
+      notify_days: s.notification.toSnapshot().days,
     };
   },
 

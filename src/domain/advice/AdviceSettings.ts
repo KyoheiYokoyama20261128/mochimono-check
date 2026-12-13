@@ -1,7 +1,12 @@
 import { ValidationError } from '../checklist/errors';
 import type { MemberId } from '../household/Member';
 import { AudienceKeywords } from '../info/AudienceKeywords';
-import { NotificationSettings, type NotificationChanges, type NotificationSettingsSnapshot } from '../notification/NotificationSettings';
+import {
+  NotificationSettings,
+  type NotificationChanges,
+  type NotificationSettingsSnapshot,
+  type NotifyDays,
+} from '../notification/NotificationSettings';
 import { normalizeBirthdays, type Birthday } from './birthdays';
 import type { DayOffRule } from './targetDate';
 
@@ -261,6 +266,11 @@ export class AdviceSettings {
   /** リストを通知する・しない（design.md 5.17） */
   withNotificationList(checklistId: string, on: boolean, actor: MemberId | null, now: Date): AdviceSettings {
     return this.update({ notification: this.notification.withList(checklistId, on).toSnapshot() }, actor, now);
+  }
+
+  /** 通知するリストの「準備がまだ」を送る日を変える（design.md 5.17・Q29） */
+  withNotificationDays(checklistId: string, days: NotifyDays, actor: MemberId | null, now: Date): AdviceSettings {
+    return this.update({ notification: this.notification.withDays(checklistId, days).toSnapshot() }, actor, now);
   }
 
   /** リストの「アドバイスを出す」を切り替える（adviceTarget が 'selected' のときに使う） */
