@@ -95,3 +95,34 @@ test('電車パレードを表示しない設定でも、誕生日の日は「�
   await expect(again.locator('.vehicle')).toHaveCount(1);
   await expect(again.getByText('おめでとう', { exact: true })).toBeVisible();
 });
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`走り終えた電車は、次の1台に替わるまでの一瞬も画面の中に戻らない（視差効果を減らす: ${reducedMotion}）`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await createReadyList(page);
+    const vehicle = page.getByRole('dialog').locator('.vehicle');
+    await expect(vehicle).toHaveCount(1);
+    // 走り終えた合図を止めて「次の1台に替わる前」のまま位置を見る
+    const box = await vehicle.evaluate(async (el) => {
+      window.addEventListener('animationend', (e) => e.stopImmediatePropagation(), true);
+      const run = el.getAnimations().find((a) => a instanceof CSSAnimation && a.animationName === 'parade-run');
+      if (run === undefined) throw new Error('電車が走っていません');
+      run.finish();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const { left, right } = el.getBoundingClientRect();
+      return { connected: el.isConnected, outside: right <= 0 || left >= window.innerWidth };
+    });
+    expect(box).toEqual({ connected: true, outside: true });
+  });
+}
+
+test('視差効果を減らす設定で「それでも走らせる」をオフにすると、電車は画面の中に止まって見える', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => localStorage.setItem('mochimono-check:parade-always-run', 'false'));
+  await page.reload();
+  await createReadyList(page);
+  const vehicle = page.getByRole('dialog').locator('.parade--still .vehicle');
+  await expect(vehicle).toHaveCount(1);
+  await expect(vehicle).toHaveCSS('transform', 'none');
+  await expect(vehicle).toBeInViewport();
+});
