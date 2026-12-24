@@ -551,6 +551,8 @@
   border: 0;
   background: transparent;
   cursor: pointer;
+  /* 走っていないときの置き場所は左端の外。走り終えてから次の1台に替わるまでの一瞬、画面の中に戻って見えないように */
+  transform: translateX(-100%);
   animation-name: parade-run;
   animation-duration: var(--run-duration);
   animation-delay: var(--run-delay);
@@ -672,6 +674,7 @@
   bottom: auto;
   flex: none;
   margin: 0 auto 9px;
+  transform: none;
   animation: none;
 }
 
