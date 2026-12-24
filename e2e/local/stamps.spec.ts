@@ -66,3 +66,38 @@ test('10個目のスタンプの日は「スタンプ 10こ たまったよ！�
   await expect(book.getByText('ぜんぶで 10こ')).toBeVisible();
   await expect(book.getByRole('img', { name: /^12月11日 / })).toBeVisible();
 });
+
+for (const sky of [true, false]) {
+  test(`「視差効果を減らす」の端末でも、10個目のお祝いの電車は旗を引いて走り、台紙もシートも閉じられる（空模様${sky ? 'あり' : 'なし'}）`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // 天気が取れなければ空模様は出ない
+    if (!sky) await page.route((url) => url.hostname === 'api.open-meteo.com', (route) => route.abort());
+    await page.addInitScript(() => {
+      if (localStorage.getItem('mochimono-check:stamps:v1') !== null) return;
+      const stamps = Array.from({ length: 9 }, (_, i) => ({ day: `2026-12-0${i + 1}`, stampedAt: '2026-12-01T10:00:00.000Z' }));
+      localStorage.setItem('mochimono-check:stamps:v1', JSON.stringify({ schemaVersion: 1, stamps }));
+    });
+    await page.goto('./');
+    await createReadyList(page);
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.locator('.sky--clear')).toHaveCount(sky ? 1 : 0);
+    const flag = sheet.getByText('おめでとう', { exact: true });
+    await expect(flag).toBeVisible();
+    // 旗はゆれ続ける（一瞬で終わらない）
+    await expect(flag).toHaveCSS('animation-duration', '0.9s');
+    await expect(flag).toHaveCSS('animation-iteration-count', 'infinite');
+
+    // 旗のゆれの終わりを「走り終えた」と取り違えて次の車両に替え続けず、同じ車両が画面の中まで走ってくる
+    const vehicle = await sheet.locator('.vehicle').elementHandle();
+    await expect
+      .poll(() => vehicle?.evaluate((el) => (el.isConnected ? el.getBoundingClientRect().right : null)))
+      .toBeGreaterThan(40);
+
+    await sheet.getByRole('button', { name: /スタンプ 10こ/ }).click();
+    const book = page.getByRole('dialog', { name: 'スタンプ帳' });
+    await book.getByRole('button', { name: '閉じる' }).click();
+    await expect(book).toBeHidden();
+    await sheet.getByText('閉じる', { exact: true }).click();
+    await expect(sheet).toBeHidden();
+  });
+}

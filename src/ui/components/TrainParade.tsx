@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties } from 'react';
 import { hornOf, PARADE_TIMING, pickNextVehicle, runSeconds, VEHICLE_DISPLAY_HEIGHT, VEHICLES, type VehicleConfig } from '../../config/vehicles';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useServices } from '../ServiceContext';
@@ -37,7 +37,9 @@ export function TrainParade({ celebrate = false }: { celebrate?: boolean }) {
     setTapped(true);
     timer.current = setTimeout(() => setTapped(false), PARADE_TIMING.bubbleMs);
   };
-  const next = () => {
+  const next = (e: AnimationEvent<HTMLButtonElement>) => {
+    // 中の旗のゆれの終わりも伝わってくる（animationend は親に伝わる）。走り終えたのは車両自身のときだけ
+    if (e.target !== e.currentTarget) return;
     if (timer.current !== null) clearTimeout(timer.current);
     setTapped(false);
     setRun((r) => ({ vehicle: pickNextVehicle(VEHICLES, r.vehicle.id), pass: r.pass + 1 }));
