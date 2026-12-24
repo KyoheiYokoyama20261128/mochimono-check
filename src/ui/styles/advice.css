@@ -697,6 +697,11 @@
   .parade--forced .vehicle--paused {
     animation-play-state: paused !important;
   }
+
+  /* 走らせるときは旗もゆらす（base.css の 0.01ms や、空模様の --d（旗には無い）で一瞬で終わらせない） */
+  .parade--forced .vehicle__flag-cloth {
+    animation: flag-wave 0.9s ease-in-out infinite alternate !important;
+  }
 }
 
 /* ---- 空模様（design-advice.md 5.3a、Q-A32） ---- */
