@@ -10,10 +10,10 @@ import { VEHICLE_IMAGE_HEIGHT, VEHICLES } from './vehicles';
 const ids = STAMP_VEHICLES.map((v) => v.id);
 
 describe('STAMP_VEHICLES（design.md 5.15・5.20）', () => {
-  it('30種類で重複が無く、画像がある（高さはパレードの車両と同じ）', () => {
-    expect(ids).toHaveLength(30);
-    expect(new Set(ids).size).toBe(30);
-    expect(new Set(STAMP_VEHICLES.map((v) => v.name)).size).toBe(30);
+  it('31種類で重複が無く、画像がある（高さはパレードの車両と同じ）', () => {
+    expect(ids).toHaveLength(31);
+    expect(new Set(ids).size).toBe(31);
+    expect(new Set(STAMP_VEHICLES.map((v) => v.name)).size).toBe(31);
     for (const v of STAMP_VEHICLES) {
       expect(v.color).toMatch(/^#[0-9A-F]{6}$/);
       expect([v.id, readFileSync(`public/${v.image}`).readUInt32BE(20)]).toEqual([v.id, VEHICLE_IMAGE_HEIGHT]);
@@ -40,7 +40,7 @@ describe('STAMP_ROTATIONS', () => {
     }
   });
 
-  it('2027年からは30種類を1回ずつ使う', () => {
+  it('2027年からは31種類を1回ずつ使う', () => {
     expect([...STAMP_ROTATIONS.at(-1)!.vehicleIds].sort()).toEqual([...ids].sort());
   });
 
@@ -51,7 +51,7 @@ describe('STAMP_ROTATIONS', () => {
           .filter((day) => day.dayOfWeek() !== 0 && day.dayOfWeek() !== 6)
           .map((day) => ({ day, stampedAt: new Date(0) })),
       );
-    expect(collectVehicles(weekdays(60), STAMP_ROTATIONS, ids).filter((v) => v.count === 0)).toEqual([]);
-    expect(collectVehicles(weekdays(210), STAMP_ROTATIONS, ids).filter((v) => v.medal !== 'gold')).toEqual([]);
+    expect(collectVehicles(weekdays(62), STAMP_ROTATIONS, ids).filter((v) => v.count === 0)).toEqual([]);
+    expect(collectVehicles(weekdays(217), STAMP_ROTATIONS, ids).filter((v) => v.medal !== 'gold')).toEqual([]);
   });
 });

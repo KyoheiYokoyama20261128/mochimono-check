@@ -9,7 +9,7 @@
 
 ## 出典と利用規約
 
-すべて **いらすとや**（https://www.irasutoya.com/ ）のイラストを加工して使っている。利用規約の要点と注意は `docs/item-icons.md` と同じ（個人・非商用は無料、元のイメージを保つ範囲の加工は可、素材を主体とした再配布は不可）。
+スーパービュー踊り子（自分で描いた絵）のほかは、すべて **いらすとや**（https://www.irasutoya.com/ ）のイラストを加工して使っている。利用規約の要点と注意は `docs/item-icons.md` と同じ（個人・非商用は無料、元のイメージを保つ範囲の加工は可、素材を主体とした再配布は不可）。
 
 ## 車両一覧（電車パレードで走る10種類）
 
@@ -28,7 +28,7 @@
 
 - 色の値は一般に使われているラインカラー・車体の色に合わせたもの。実物と見比べて違っていれば、元画像から加工し直す。
 
-## スタンプ・電車図鑑だけの車両（20種類）
+## スタンプ・電車図鑑だけの車両（21種類）
 
 `docs/design.md` 5.15・5.20。電車パレードでは走らせない。`src/config/stampVehicles.ts` に置く。`python3 scripts/make_stamp_vehicles.py <元画像のフォルダ>` で作る（切り抜き・縮小・減色まで。元画像はコミットしない）。通勤電車のほかは編成にせず、元の絵のまま使う。
 
@@ -40,6 +40,7 @@
 | mizuho-sakura | みずほ・さくら（N700系） | [新幹線のイラスト「N700系 みずほ・さくら」](https://www.irasutoya.com/2014/07/n700.html) | 切り抜き・縮小のみ |
 | romancecar | ロマンスカー（VSE） | [ロマンスカーのイラスト](https://www.irasutoya.com/2015/02/blog-post_995.html)（先頭車） | 切り抜き・縮小のみ |
 | azusa | あずさ（E351系） | [特急あずさ・スーパーあずさのイラスト](https://www.irasutoya.com/2016/01/e351.html)（先頭車） | 切り抜き・縮小のみ |
+| super-view-odoriko | スーパービュー踊り子（251系） | **自分で描いた絵**（`assets/vehicles-src/super-view-odoriko.svg`。いらすとやに絵が無いため） | 2002年からの塗装（白とエメラルドグリーンに青い帯）。`node scripts/render_svg.cjs` で PNG にしてから、ほかと同じく縮小・減色 |
 | freight | 貨物列車 | [貨物列車のイラスト](https://www.irasutoya.com/2021/01/blog-post_37.html) | 切り抜き・縮小のみ |
 | steam | 蒸気機関車 | [蒸気機関車・汽車のイラスト（煙なし）](https://www.irasutoya.com/2017/04/blog-post_696.html) | 切り抜き・縮小のみ |
 | yui-rail | ゆいレール | [沖縄都市モノレール線・ゆいレールのイラスト](https://www.irasutoya.com/2014/02/blog-post_858.html) | 切り抜き・縮小のみ |

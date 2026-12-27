@@ -8,6 +8,9 @@ import { VehicleCard } from './VehicleCard';
 
 const VEHICLE_IDS = STAMP_VEHICLES.map((v) => v.id);
 
+/** 長い名前は、カタカナと漢字の間（スーパービュー／踊り子）で折り返せるようにする */
+const breakable = (name: string) => name.replace(/ー(?=[一-龠])/g, 'ー\u200b');
+
 /**
  * 電車図鑑（design.md 5.20）。スタンプでもらった車両を並べ、回数で どう・ぎん・きん のメダルを付ける。
  * まだの車両は影だけにして名前を出さない。最初は、いちばん新しいスタンプの車両を選んでおく
@@ -55,7 +58,7 @@ export function VehicleZukan({ book }: { book: StampBook }) {
                 >
                   <span className="stamp__circle">{image}</span>
                   <span className="zukan__medal">{MEDAL_NAMES[medal]}</span>
-                  <span className="zukan__name">{v.name}</span>
+                  <span className="zukan__name">{breakable(v.name)}</span>
                 </button>
               )}
             </li>

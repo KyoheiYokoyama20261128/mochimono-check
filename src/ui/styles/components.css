@@ -2527,9 +2527,10 @@
 
 .zukan__name {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: min(13px, 3.7vw);
   font-weight: 700;
   line-height: 1.3;
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
