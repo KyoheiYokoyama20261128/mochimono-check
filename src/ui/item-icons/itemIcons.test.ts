@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_ICON_ID_PATTERN } from '../../domain/checklist/validation';
 import { normalizeForMatching } from '../../domain/shared/normalizeForMatching';
 import catalog from './catalog.json';
-import { ITEM_ICONS, itemIconOf, suggestItemIcon } from './itemIcons';
+import { ITEM_ICON_GROUPS, ITEM_ICONS, itemIconOf, suggestItemIcon } from './itemIcons';
 
 describe('ITEM_ICONS', () => {
   it('catalog.json の順に並び、URL は base + item-icons/ + file', () => {
@@ -11,6 +11,7 @@ describe('ITEM_ICONS', () => {
       id: 'tshirt',
       label: 'Tシャツ',
       url: `${import.meta.env.BASE_URL}item-icons/tshirt.png`,
+      group: 'basic',
     });
   });
 
@@ -18,6 +19,16 @@ describe('ITEM_ICONS', () => {
     for (const icon of ITEM_ICONS) expect(icon.id).toMatch(ITEM_ICON_ID_PATTERN);
     expect(new Set(ITEM_ICONS.map((i) => i.id)).size).toBe(ITEM_ICONS.length);
     expect(new Set(ITEM_ICONS.map((i) => i.label)).size).toBe(ITEM_ICONS.length);
+  });
+
+  it('見出しの順にまとまって並ぶ（同じ見出しが2回出ない）', () => {
+    const groups = ITEM_ICONS.map((i) => i.group).filter((g, i, all) => g !== all[i - 1]);
+    expect(groups).toEqual(ITEM_ICON_GROUPS.map((g) => g.id));
+  });
+
+  it('画像のファイルがある', () => {
+    const files = Object.keys(import.meta.glob('/public/item-icons/*.png')).map((path) => path.split('/').pop());
+    expect(files.sort()).toEqual(catalog.map((e) => e.file).sort());
   });
 
   it('ラベル・別名は表記ゆれを吸収しても重複せず、空でない', () => {
@@ -85,7 +96,33 @@ describe('suggestItemIcon', () => {
   it('ラベル・別名を含まなければ null（空白だけの名前も null）', () => {
     expect(suggestItemIcon('')).toBeNull();
     expect(suggestItemIcon('　 ')).toBeNull();
-    expect(suggestItemIcon('名札')).toBeNull();
+    expect(suggestItemIcon('貯金箱')).toBeNull();
+  });
+
+  it('小学校の持ち物を選ぶ', () => {
+    expect(suggestItemIcon('ランドセル')).toBe('randoseru');
+    expect(suggestItemIcon('給食着')).toBe('lunch-smock-bag');
+    expect(suggestItemIcon('赤白帽')).toBe('red-white-cap');
+    expect(suggestItemIcon('赤白帽子')).toBe('red-white-cap');
+    expect(suggestItemIcon('鍵盤ハーモニカ')).toBe('keyboard-harmonica');
+    expect(suggestItemIcon('鉛筆5本')).toBe('pencil');
+    expect(suggestItemIcon('赤い色鉛筆')).toBe('colored-pencils');
+    expect(suggestItemIcon('体育着')).toBe('gym-clothes');
+  });
+
+  it('教科書・ノート・プリントは、ほかの語があればそちらを優先する', () => {
+    expect(suggestItemIcon('国語の教科書')).toBe('japanese');
+    expect(suggestItemIcon('さんすうノート')).toBe('arithmetic');
+    expect(suggestItemIcon('漢字ドリル')).toBe('japanese');
+    expect(suggestItemIcon('連絡ノート')).toBe('contact-book');
+    expect(suggestItemIcon('教科書')).toBe('textbook');
+    expect(suggestItemIcon('ノート2冊')).toBe('notebook');
+    expect(suggestItemIcon('教科書とノート')).toBe('notebook'); // どちらも後回しの語なら、いつもの決まり（後ろの語）
+  });
+
+  it('ひらがなの「りか」は別の語に含まれやすいので理科にしない', () => {
+    expect(suggestItemIcon('ふりかけ')).toBeNull();
+    expect(suggestItemIcon('理科')).toBe('science');
   });
 });
 

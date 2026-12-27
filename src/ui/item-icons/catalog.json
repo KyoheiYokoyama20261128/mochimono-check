@@ -5,6 +5,7 @@
     "aliases": [
       "シャツ"
     ],
+    "group": "basic",
     "file": "tshirt.png",
     "source": "https://www.irasutoya.com/2017/06/blog-post_76.html",
     "title": "男の子のシャツのイラスト（車）"
@@ -15,6 +16,7 @@
     "aliases": [
       "長ズボン"
     ],
+    "group": "basic",
     "file": "pants.png",
     "source": "https://www.irasutoya.com/2013/05/blog-post_7868.html",
     "title": "カラーパンツ・ズボン・ボトムスのイラスト"
@@ -26,6 +28,7 @@
       "ながそで",
       "長そで"
     ],
+    "group": "basic",
     "file": "long-sleeve.png",
     "source": "https://www.irasutoya.com/2014/01/blog-post_8543.html",
     "title": "子供服のイラスト（動物）"
@@ -38,6 +41,7 @@
       "くつ下",
       "ソックス"
     ],
+    "group": "basic",
     "file": "socks.png",
     "source": "https://www.irasutoya.com/2017/06/blog-post_55.html",
     "title": "男の子の靴下のイラスト（車）"
@@ -49,6 +53,7 @@
       "下着",
       "したぎ"
     ],
+    "group": "basic",
     "file": "underpants.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_84.html",
     "title": "男性用下着のイラスト"
@@ -61,6 +66,7 @@
       "汚れ物入れ",
       "ビニール袋"
     ],
+    "group": "basic",
     "file": "dirty-clothes-bag.png",
     "source": "https://www.irasutoya.com/2014/05/blog-post_394.html",
     "title": "レジ袋のイラスト"
@@ -71,6 +77,7 @@
     "aliases": [
       "タオル"
     ],
+    "group": "basic",
     "file": "loop-towel.png",
     "source": "https://www.irasutoya.com/2016/05/blog-post_880.html",
     "title": "タオル掛けのイラスト"
@@ -81,6 +88,7 @@
     "aliases": [
       "コップぶくろ"
     ],
+    "group": "basic",
     "file": "cup-bag.png",
     "source": "https://www.irasutoya.com/2017/05/blog-post_35.html",
     "title": "巾着のイラスト"
@@ -89,6 +97,7 @@
     "id": "cup",
     "label": "コップ",
     "aliases": [],
+    "group": "basic",
     "file": "cup.png",
     "source": "https://www.irasutoya.com/2013/12/blog-post_3814.html",
     "title": "コップのイラスト"
@@ -98,9 +107,9 @@
     "label": "帽子",
     "aliases": [
       "ぼうし",
-      "キャップ",
-      "赤白帽"
+      "キャップ"
     ],
+    "group": "basic",
     "file": "hat.png",
     "source": "https://www.irasutoya.com/2018/06/blog-post_275.html",
     "title": "黄色い通学帽のイラスト（ハット）"
@@ -114,6 +123,7 @@
       "上靴",
       "うわぐつ"
     ],
+    "group": "basic",
     "file": "indoor-shoes.png",
     "source": "https://www.irasutoya.com/2014/04/blog-post_2054.html",
     "title": "青い上履きのイラスト"
@@ -122,6 +132,7 @@
     "id": "vest",
     "label": "ベスト",
     "aliases": [],
+    "group": "basic",
     "file": "vest.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_232.html",
     "title": "ダウンベストのイラスト"
@@ -136,6 +147,7 @@
       "運動靴",
       "スニーカー"
     ],
+    "group": "basic",
     "file": "outdoor-shoes.png",
     "source": "https://www.irasutoya.com/2013/02/blog-post_17.html",
     "title": "スニーカーのイラスト（靴）"
@@ -148,6 +160,7 @@
       "短パン",
       "ハーフパンツ"
     ],
+    "group": "basic",
     "file": "shorts.png",
     "source": "https://www.irasutoya.com/2020/08/blog-post_54.html",
     "title": "ハーフパンツのイラスト"
@@ -161,6 +174,7 @@
       "ジャケット",
       "コート"
     ],
+    "group": "basic",
     "file": "jacket.png",
     "source": "https://www.irasutoya.com/2014/06/blog-post_5664.html",
     "title": "ダウンジャケットのイラスト"
@@ -174,6 +188,7 @@
       "雨合羽",
       "ポンチョ"
     ],
+    "group": "basic",
     "file": "raincoat.png",
     "source": "https://www.irasutoya.com/2015/09/blog-post_117.html",
     "title": "レインコート・カッパのイラスト"
@@ -185,6 +200,7 @@
       "ながぐつ",
       "レインブーツ"
     ],
+    "group": "basic",
     "file": "rain-boots.png",
     "source": "https://www.irasutoya.com/2015/03/blog-post_72.html",
     "title": "黄色い長靴のイラスト"
@@ -195,6 +211,7 @@
     "aliases": [
       "みずぎ"
     ],
+    "group": "basic",
     "file": "swimsuit.png",
     "source": "https://www.irasutoya.com/2016/06/blog-post_471.html",
     "title": "スクール水着のイラスト"
@@ -205,6 +222,7 @@
     "aliases": [
       "紙おむつ"
     ],
+    "group": "basic",
     "file": "diaper.png",
     "source": "https://www.irasutoya.com/2013/05/blog-post_2887.html",
     "title": "おむつのイラスト"
@@ -215,6 +233,7 @@
     "aliases": [
       "よだれかけ"
     ],
+    "group": "basic",
     "file": "bib.png",
     "source": "https://www.irasutoya.com/2016/05/blog-post_634.html",
     "title": "よだれかけ・スタイのイラスト"
@@ -223,6 +242,7 @@
     "id": "apron",
     "label": "エプロン",
     "aliases": [],
+    "group": "basic",
     "file": "apron.png",
     "source": "https://www.irasutoya.com/2015/01/blog-post_47.html",
     "title": "エプロンのイラスト"
@@ -236,6 +256,7 @@
       "べんとう",
       "ランチボックス"
     ],
+    "group": "basic",
     "file": "lunch-box.png",
     "source": "https://www.irasutoya.com/2012/11/blog-post_2949.html",
     "title": "お弁当のイラスト「お弁当箱」"
@@ -246,6 +267,7 @@
     "aliases": [
       "すいとう"
     ],
+    "group": "basic",
     "file": "water-bottle.png",
     "source": "https://www.irasutoya.com/2014/09/blog-post_367.html",
     "title": "水筒のイラスト"
@@ -254,6 +276,7 @@
     "id": "handkerchief",
     "label": "ハンカチ",
     "aliases": [],
+    "group": "basic",
     "file": "handkerchief.png",
     "source": "https://www.irasutoya.com/2013/11/blog-post_8.html",
     "title": "ハンカチのイラスト"
@@ -262,6 +285,7 @@
     "id": "bath-towel",
     "label": "バスタオル",
     "aliases": [],
+    "group": "basic",
     "file": "bath-towel.png",
     "source": "https://www.irasutoya.com/2012/12/blog-post_9985.html",
     "title": "お風呂のイラスト「バスタオル」"
@@ -274,6 +298,7 @@
       "ふとん",
       "おひるねふとん"
     ],
+    "group": "basic",
     "file": "nap-futon.png",
     "source": "https://www.irasutoya.com/2013/01/blog-post_7105.html",
     "title": "布団のイラスト"
@@ -284,6 +309,7 @@
     "aliases": [
       "はぶらし"
     ],
+    "group": "basic",
     "file": "toothbrush.png",
     "source": "https://www.irasutoya.com/2013/04/blog-post_4808.html",
     "title": "歯ブラシのイラスト"
@@ -292,6 +318,7 @@
     "id": "mask",
     "label": "マスク",
     "aliases": [],
+    "group": "basic",
     "file": "mask.png",
     "source": "https://www.irasutoya.com/2020/04/blog-post_257.html",
     "title": "布マスクのイラスト（正面）"
@@ -302,6 +329,7 @@
     "aliases": [
       "ちり紙"
     ],
+    "group": "basic",
     "file": "tissues.png",
     "source": "https://www.irasutoya.com/2015/08/blog-post_451.html",
     "title": "ポケットティッシュのイラスト"
@@ -313,6 +341,7 @@
       "かばん",
       "鞄"
     ],
+    "group": "basic",
     "file": "backpack.png",
     "source": "https://www.irasutoya.com/2014/01/blog-post_1406.html",
     "title": "リュックサックのイラスト"
@@ -324,6 +353,7 @@
       "れんらくちょう",
       "連絡ノート"
     ],
+    "group": "basic",
     "file": "contact-book.png",
     "source": "https://www.irasutoya.com/2017/07/blog-post_957.html",
     "title": "れんらく帳のイラスト"
@@ -334,6 +364,7 @@
     "aliases": [
       "えほん"
     ],
+    "group": "basic",
     "file": "picture-book.png",
     "source": "https://www.irasutoya.com/2016/08/blog-post_596.html",
     "title": "児童書のイラスト"
@@ -344,8 +375,595 @@
     "aliases": [
       "かさ"
     ],
+    "group": "basic",
     "file": "umbrella.png",
     "source": "https://www.irasutoya.com/2020/09/blog-post_737.html",
     "title": "いろいろな傘のイラスト"
+  },
+  {
+    "id": "randoseru",
+    "label": "ランドセル",
+    "aliases": [],
+    "group": "school",
+    "file": "randoseru.png",
+    "source": "https://www.irasutoya.com/2012/02/blog-post_5923.html",
+    "title": "ランドセルのイラスト「水色」"
+  },
+  {
+    "id": "pencil-case",
+    "label": "筆箱",
+    "aliases": [
+      "ふでばこ",
+      "筆入れ",
+      "ふでいれ",
+      "ペンケース"
+    ],
+    "group": "school",
+    "file": "pencil-case.png",
+    "source": "https://www.irasutoya.com/2016/11/blog-post_641.html",
+    "title": "筆箱のイラスト（四角）"
+  },
+  {
+    "id": "pencil",
+    "label": "鉛筆",
+    "aliases": [
+      "えんぴつ"
+    ],
+    "group": "school",
+    "file": "pencil.png",
+    "source": "https://www.irasutoya.com/2013/01/blog-post_9787.html",
+    "title": "鉛筆のイラスト（文房具）"
+  },
+  {
+    "id": "eraser",
+    "label": "消しゴム",
+    "aliases": [
+      "けしゴム"
+    ],
+    "group": "school",
+    "file": "eraser.png",
+    "source": "https://www.irasutoya.com/2013/02/blog-post_4908.html",
+    "title": "消しゴムのイラスト（文房具）"
+  },
+  {
+    "id": "ruler",
+    "label": "定規",
+    "aliases": [
+      "じょうぎ",
+      "ものさし"
+    ],
+    "group": "school",
+    "file": "ruler.png",
+    "source": "https://www.irasutoya.com/2013/02/blog-post_2646.html",
+    "title": "定規のイラスト（文房具）"
+  },
+  {
+    "id": "pencil-board",
+    "label": "下敷き",
+    "aliases": [
+      "したじき",
+      "下じき"
+    ],
+    "group": "school",
+    "file": "pencil-board.png",
+    "source": "https://www.irasutoya.com/2017/03/blog-post_5.html",
+    "title": "下敷きのイラスト"
+  },
+  {
+    "id": "textbook",
+    "label": "教科書",
+    "aliases": [
+      "きょうかしょ",
+      "ドリル"
+    ],
+    "group": "school",
+    "generic": true,
+    "file": "textbook.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_31.html",
+    "title": "教科書のイラスト（セット）"
+  },
+  {
+    "id": "notebook",
+    "label": "ノート",
+    "aliases": [
+      "自由帳",
+      "じゆうちょう"
+    ],
+    "group": "school",
+    "generic": true,
+    "file": "notebook.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_7225.html",
+    "title": "ノートのイラスト（文房具）"
+  },
+  {
+    "id": "handout",
+    "label": "プリント",
+    "aliases": [
+      "宿題",
+      "しゅくだい"
+    ],
+    "group": "school",
+    "generic": true,
+    "file": "handout.png",
+    "source": "https://www.irasutoya.com/2015/01/blog-post_49.html",
+    "title": "テストの問題用紙のイラスト"
+  },
+  {
+    "id": "clear-folder",
+    "label": "クリアファイル",
+    "aliases": [
+      "ファイル",
+      "連絡袋",
+      "れんらくぶくろ"
+    ],
+    "group": "school",
+    "file": "clear-folder.png",
+    "source": "https://www.irasutoya.com/2013/11/blog-post_8545.html",
+    "title": "クリアファイルのイラスト"
+  },
+  {
+    "id": "name-tag",
+    "label": "名札",
+    "aliases": [
+      "なふだ"
+    ],
+    "group": "school",
+    "file": "name-tag.png",
+    "source": "https://www.irasutoya.com/2016/08/blog-post_77.html",
+    "title": "名札バッジのイラスト（四角）"
+  },
+  {
+    "id": "security-buzzer",
+    "label": "防犯ブザー",
+    "aliases": [
+      "ブザー"
+    ],
+    "group": "school",
+    "file": "security-buzzer.png",
+    "source": "https://www.irasutoya.com/2018/08/blog-post_25.html",
+    "title": "防犯ブザーのイラスト"
+  },
+  {
+    "id": "key",
+    "label": "鍵",
+    "aliases": [
+      "かぎ"
+    ],
+    "group": "school",
+    "file": "key.png",
+    "source": "https://www.irasutoya.com/2014/01/blog-post_1995.html",
+    "title": "鍵のイラスト"
+  },
+  {
+    "id": "tablet",
+    "label": "タブレット",
+    "aliases": [
+      "パソコン",
+      "クロームブック",
+      "Chromebook",
+      "iPad"
+    ],
+    "group": "school",
+    "file": "tablet.png",
+    "source": "https://www.irasutoya.com/2021/06/blog-post_03.html",
+    "title": "タブレットのイラスト（ホームボタン無し）"
+  },
+  {
+    "id": "tote-bag",
+    "label": "手提げ袋",
+    "aliases": [
+      "手提げ",
+      "手さげ",
+      "てさげ",
+      "トートバッグ",
+      "図書バッグ"
+    ],
+    "group": "school",
+    "file": "tote-bag.png",
+    "source": "https://www.irasutoya.com/2014/12/blog-post_82.html",
+    "title": "トートバッグのイラスト"
+  },
+  {
+    "id": "library-books",
+    "label": "図書の本",
+    "aliases": [
+      "図書館の本",
+      "図書室の本",
+      "図鑑"
+    ],
+    "group": "school",
+    "file": "library-books.png",
+    "source": "https://www.irasutoya.com/2016/05/blog-post_462.html",
+    "title": "図書館の本のイラスト"
+  },
+  {
+    "id": "envelope",
+    "label": "封筒",
+    "aliases": [
+      "ふうとう",
+      "集金袋"
+    ],
+    "group": "school",
+    "file": "envelope.png",
+    "source": "https://www.irasutoya.com/2014/07/blog-post_6629.html",
+    "title": "空の封筒のイラスト"
+  },
+  {
+    "id": "lunch-smock-bag",
+    "label": "給食袋",
+    "aliases": [
+      "きゅうしょくぶくろ",
+      "給食着",
+      "給食セット",
+      "白衣"
+    ],
+    "group": "school",
+    "file": "lunch-smock-bag.png",
+    "source": "https://www.irasutoya.com/2015/04/blog-post_91.html",
+    "title": "給食袋のイラスト"
+  },
+  {
+    "id": "chopsticks",
+    "label": "お箸",
+    "aliases": [
+      "箸",
+      "おはし"
+    ],
+    "group": "school",
+    "file": "chopsticks.png",
+    "source": "https://www.irasutoya.com/2012/11/blog-post_2443.html",
+    "title": "お弁当のイラスト「箸・男女ペア」"
+  },
+  {
+    "id": "gym-clothes",
+    "label": "体操服",
+    "aliases": [
+      "体操着",
+      "体育着",
+      "たいそうふく",
+      "たいそうぎ",
+      "たいいくぎ"
+    ],
+    "group": "school",
+    "file": "gym-clothes.png",
+    "source": "https://www.irasutoya.com/2014/02/blog-post_6087.html",
+    "title": "体操服・体操着のイラスト"
+  },
+  {
+    "id": "red-white-cap",
+    "label": "赤白帽",
+    "aliases": [
+      "紅白帽",
+      "あかしろぼう",
+      "体操帽"
+    ],
+    "group": "school",
+    "file": "red-white-cap.png",
+    "source": "https://www.irasutoya.com/2015/04/blog-post_40.html",
+    "title": "紅白帽・赤白帽のイラスト"
+  },
+  {
+    "id": "jump-rope",
+    "label": "縄跳び",
+    "aliases": [
+      "なわとび",
+      "縄とび",
+      "とびなわ"
+    ],
+    "group": "school",
+    "file": "jump-rope.png",
+    "source": "https://www.irasutoya.com/2013/10/blog-post_9260.html",
+    "title": "縄跳びのイラスト"
+  },
+  {
+    "id": "pool-bag",
+    "label": "プールバッグ",
+    "aliases": [
+      "プール",
+      "水泳バッグ"
+    ],
+    "group": "school",
+    "file": "pool-bag.png",
+    "source": "https://www.irasutoya.com/2015/08/blog-post_508.html",
+    "title": "プールバッグのイラスト"
+  },
+  {
+    "id": "goggles",
+    "label": "ゴーグル",
+    "aliases": [
+      "水中メガネ",
+      "水中眼鏡"
+    ],
+    "group": "school",
+    "file": "goggles.png",
+    "source": "https://www.irasutoya.com/2017/06/blog-post_27.html",
+    "title": "いろいろなゴーグルのイラスト"
+  },
+  {
+    "id": "crayons",
+    "label": "クレヨン",
+    "aliases": [
+      "クレパス"
+    ],
+    "group": "school",
+    "file": "crayons.png",
+    "source": "https://www.irasutoya.com/2012/12/blog-post_4752.html",
+    "title": "クレヨンのイラスト"
+  },
+  {
+    "id": "colored-pencils",
+    "label": "色鉛筆",
+    "aliases": [
+      "いろえんぴつ",
+      "クーピー"
+    ],
+    "group": "school",
+    "file": "colored-pencils.png",
+    "source": "https://www.irasutoya.com/2012/11/blog-post_3952.html",
+    "title": "色鉛筆のイラスト"
+  },
+  {
+    "id": "scissors",
+    "label": "はさみ",
+    "aliases": [],
+    "group": "school",
+    "file": "scissors.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_1401.html",
+    "title": "ハサミのイラスト（文房具）"
+  },
+  {
+    "id": "glue",
+    "label": "のり",
+    "aliases": [],
+    "group": "school",
+    "file": "glue.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_2261.html",
+    "title": "のりのイラスト（文房具）"
+  },
+  {
+    "id": "paint-set",
+    "label": "絵の具",
+    "aliases": [
+      "えのぐ",
+      "絵具"
+    ],
+    "group": "school",
+    "file": "paint-set.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_8569.html",
+    "title": "絵の具セットのイラスト（文房具）"
+  },
+  {
+    "id": "calligraphy-set",
+    "label": "習字道具",
+    "aliases": [
+      "習字",
+      "しゅうじ",
+      "書道",
+      "しょどう"
+    ],
+    "group": "school",
+    "file": "calligraphy-set.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_2379.html",
+    "title": "習字のイラスト「半紙・硯・筆」"
+  },
+  {
+    "id": "sewing-kit",
+    "label": "裁縫セット",
+    "aliases": [
+      "裁縫",
+      "さいほう"
+    ],
+    "group": "school",
+    "file": "sewing-kit.png",
+    "source": "https://www.irasutoya.com/2013/11/blog-post_4825.html",
+    "title": "裁縫箱のイラスト"
+  },
+  {
+    "id": "compass",
+    "label": "コンパス",
+    "aliases": [],
+    "group": "school",
+    "file": "compass.png",
+    "source": "https://www.irasutoya.com/2013/03/blog-post_5315.html",
+    "title": "コンパスのイラスト（文房具）"
+  },
+  {
+    "id": "keyboard-harmonica",
+    "label": "鍵盤ハーモニカ",
+    "aliases": [
+      "鍵盤",
+      "けんばん",
+      "ピアニカ",
+      "メロディオン"
+    ],
+    "group": "school",
+    "file": "keyboard-harmonica.png",
+    "source": "https://www.irasutoya.com/2013/11/blog-post_4870.html",
+    "title": "鍵盤ハーモニカのイラスト"
+  },
+  {
+    "id": "recorder",
+    "label": "リコーダー",
+    "aliases": [
+      "縦笛",
+      "たて笛",
+      "たてぶえ"
+    ],
+    "group": "school",
+    "file": "recorder.png",
+    "source": "https://www.irasutoya.com/2014/01/blog-post_8318.html",
+    "title": "縦笛・リコーダーのイラスト"
+  },
+  {
+    "id": "dustcloth",
+    "label": "雑巾",
+    "aliases": [
+      "ぞうきん"
+    ],
+    "group": "school",
+    "file": "dustcloth.png",
+    "source": "https://www.irasutoya.com/2012/11/blog-post_7968.html",
+    "title": "掃除用具のイラスト「ぞうきん」"
+  },
+  {
+    "id": "disaster-hood",
+    "label": "防災頭巾",
+    "aliases": [
+      "防災ずきん",
+      "ぼうさいずきん"
+    ],
+    "group": "school",
+    "file": "disaster-hood.png",
+    "source": "https://www.irasutoya.com/2014/01/blog-post_6288.html",
+    "title": "防災頭巾のイラスト"
+  },
+  {
+    "id": "japanese",
+    "label": "国語",
+    "aliases": [
+      "こくご",
+      "漢字",
+      "音読"
+    ],
+    "group": "subject",
+    "file": "japanese.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "arithmetic",
+    "label": "算数",
+    "aliases": [
+      "さんすう",
+      "計算",
+      "九九"
+    ],
+    "group": "subject",
+    "file": "arithmetic.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "science",
+    "label": "理科",
+    "aliases": [],
+    "group": "subject",
+    "file": "science.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "social-studies",
+    "label": "社会",
+    "aliases": [
+      "しゃかい",
+      "地図帳"
+    ],
+    "group": "subject",
+    "file": "social-studies.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "english",
+    "label": "英語",
+    "aliases": [
+      "えいご",
+      "外国語"
+    ],
+    "group": "subject",
+    "file": "english.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "life-studies",
+    "label": "生活",
+    "aliases": [
+      "せいかつ"
+    ],
+    "group": "subject",
+    "file": "life-studies.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "music",
+    "label": "音楽",
+    "aliases": [
+      "おんがく"
+    ],
+    "group": "subject",
+    "file": "music.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "art-and-craft",
+    "label": "図工",
+    "aliases": [
+      "ずこう",
+      "図画工作"
+    ],
+    "group": "subject",
+    "file": "art-and-craft.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "physical-education",
+    "label": "体育",
+    "aliases": [
+      "たいいく"
+    ],
+    "group": "subject",
+    "file": "physical-education.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "home-economics",
+    "label": "家庭科",
+    "aliases": [
+      "かていか"
+    ],
+    "group": "subject",
+    "file": "home-economics.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "moral-education",
+    "label": "道徳",
+    "aliases": [
+      "どうとく"
+    ],
+    "group": "subject",
+    "file": "moral-education.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "integrated-studies",
+    "label": "総合",
+    "aliases": [
+      "そうごう"
+    ],
+    "group": "subject",
+    "file": "integrated-studies.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
+  },
+  {
+    "id": "class-activities",
+    "label": "学活",
+    "aliases": [
+      "がっかつ",
+      "学級活動"
+    ],
+    "group": "subject",
+    "file": "class-activities.png",
+    "source": "https://www.irasutoya.com/2019/01/blog-post_878.html",
+    "title": "教科書のイラスト（バラバラ）"
   }
 ]
