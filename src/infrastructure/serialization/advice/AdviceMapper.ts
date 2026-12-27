@@ -13,6 +13,7 @@ import type { Birthday } from '../../../domain/advice/birthdays';
 import {
   NotificationSettings,
   type NotificationSettingsSnapshot,
+  type NotifyBreakSnapshot,
   type NotifyDaysSnapshot,
 } from '../../../domain/notification/NotificationSettings';
 import { LocalDate } from '../../../domain/shared/LocalDate';
@@ -37,7 +38,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 10;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 11;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -57,6 +58,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   8: (root) => ({ ...root, schemaVersion: 9, notification: isRecord(root.notification) ? { ...root.notification, days: {} } : root.notification }),
   // v9 → v10: 時間割を使うリスト・使わない持ち物をたたむリスト（design.md 5.18。既定はどのリストも使わない）
   9: (root) => ({ ...root, schemaVersion: 10, timetableChecklistIds: [], foldUnusedChecklistIds: [] }),
+  // v10 → v11: 通知のお休みの期間（design.md 5.17・Q34。既定は無し）
+  10: (root) => ({ ...root, schemaVersion: 11, notification: isRecord(root.notification) ? { ...root.notification, breaks: {} } : root.notification }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -159,6 +162,7 @@ function notificationFromRaw(v: unknown, path: string): NotificationSettingsSnap
     upcoming: bool(o, 'upcoming', path),
     partnerReady: bool(o, 'partnerReady', path),
     days: notifyDaysFromRaw(o.days, `${path}.days`),
+    breaks: notifyBreaksFromRaw(o.breaks, `${path}.breaks`),
   };
 }
 
@@ -173,6 +177,19 @@ export function notifyDaysFromRaw(v: unknown, path: string): Record<string, Noti
       return x;
     });
     out[id] = { weekdays, holidays: bool(d, 'holidays', `${path}.${id}`) };
+  }
+  return out;
+}
+
+/** お休みの期間（リスト ID → 期間。design.md 5.17・Q34）。形だけを確かめる（値の検証は NotificationSettings.restore） */
+export function notifyBreaksFromRaw(v: unknown, path: string): Record<string, NotifyBreakSnapshot[]> {
+  const out: Record<string, NotifyBreakSnapshot[]> = {};
+  for (const [id, raw] of Object.entries(rec(v, path))) {
+    out[id] = arr(raw, `${path}.${id}`).map((x, i) => {
+      const { from, to } = rec(x, `${path}.${id}[${i}]`);
+      if (typeof from !== 'string' || typeof to !== 'string') throw new CorruptDataError(`${path}.${id}[${i}] が不正です`);
+      return { from, to };
+    });
   }
   return out;
 }

@@ -225,6 +225,23 @@ describe('scheduledNotices', () => {
     expect(kinds(input({ day: SUN, settings: s }))).toEqual([]);
   });
 
+  it('対象日がリストのお休みの期間（Q34）なら「準備がまだ」を送らない。休み明けの前の晩からは送る', () => {
+    const other = nursery('other-list', '習い事');
+    const FRI = LocalDate.of(2026, 12, 11);
+    const s = settings({}, [list.id, other.id]).withNotificationBreakAdded(list.id, { from: LocalDate.of(2026, 12, 9), to: FRI }, null, new Date('2026-12-01T03:00:00Z'));
+    const both = { settings: s, checklists: [nursery(), other] };
+    // 期間の最後の日の分（木曜の夜）はほかのリストだけ。月曜の分は両方
+    expect(kinds(input({ ...both, day: FRI }))).toEqual(['notReady:other-list:2026-12-11']);
+    expect(kinds(input({ ...both, day: MON }))).toEqual([`notReady:${list.id}:2026-12-14`, 'notReady:other-list:2026-12-14']);
+    // 期間の中でも、今回だけの持ち物があれば送る（予告も）
+    const c = nursery().addItem({ id: 'o1', name: '水着', onlyOn: FRI }, BEFORE_ROUND);
+    expect(kinds(input({ settings: s, checklists: [c], day: FRI }))).toEqual([`notReady:${list.id}:2026-12-11`]);
+    expect(kinds(input({ slot: '12:00', settings: s, checklists: [c], day: FRI }))).toEqual([`upcoming:${list.id}:2026-12-11`]);
+    // 登録した情報があるだけでは送らない（お休みの期間は利用者が決めた日なので）
+    const info = InfoLibrary.of([sourceEntry('s1', [{ date: FRI, content: 'プール開放' }])]);
+    expect(kinds(input({ settings: s, info, day: FRI }))).toEqual([]);
+  });
+
   it('予告は対象日が切り替わる12:00に、お休みの日でも送る。予告がオフなら送らない', () => {
     const c = nursery().addItem({ id: 'o1', name: 'お弁当', onlyOn: SUN }, BEFORE_ROUND);
     expect(kinds(input({ slot: '12:00', day: SUN, checklists: [c] }))).toEqual([`upcoming:${list.id}:2026-12-13`]);

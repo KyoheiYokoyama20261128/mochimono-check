@@ -1,4 +1,7 @@
 import type { Weekday } from '../../domain/checklist/validation';
+import type { NotifyBreak } from '../../domain/notification/NotificationSettings';
+import type { LocalDate } from '../../domain/shared/LocalDate';
+import { shortDateText } from './infoFormat';
 import { weekdayRunsText } from './weekdays';
 
 /** 「準備がまだ」の時刻の選択肢（6:00〜23:30 の30分刻み。design.md 5.17） */
@@ -6,6 +9,12 @@ export const NOT_READY_TIME_OPTIONS: readonly string[] = Array.from({ length: 36
   const minutes = 6 * 60 + i * 30;
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${minutes % 60 === 0 ? '00' : '30'}`;
 });
+
+/** お休みの期間「7/21(水)〜8/31(火)」（1日だけなら「7/21(水)」。design.md 5.17・Q34）。今年でない日は「2028年1/7(金)」 */
+export function breakText(b: NotifyBreak, today: LocalDate): string {
+  const text = (d: LocalDate) => (d.year === today.year ? shortDateText(d) : `${d.year}年${shortDateText(d)}`);
+  return b.from.equals(b.to) ? text(b.from) : `${text(b.from)}〜${text(b.to)}`;
+}
 
 /** 通知する日の下に出す説明の1行（warning は目立たせる行） */
 export interface NotifyDaysHintLine {

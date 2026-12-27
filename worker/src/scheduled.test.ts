@@ -228,6 +228,20 @@ describe('定期実行: 準備がまだ', () => {
     expect((await runScheduled(FRI_NIGHT, fri.env, fri.deps)).notices).toBe(1);
   });
 
+  it('リストのお休みの期間（Q34）を設定の行から読み、その間の分は送らない', async () => {
+    const onBreak = settingsWith().withNotificationBreakAdded(
+      LIST,
+      { from: LocalDate.of(2026, 12, 14), to: LocalDate.of(2026, 12, 14) },
+      null,
+      LONG_AGO,
+    );
+    const sun = await setup({ settings: onBreak });
+    expect((await runScheduled(SUN_NIGHT, sun.env, sun.deps)).notices).toBe(0);
+    expect(sun.pushed).toHaveLength(0);
+    const mon = await setup({ settings: onBreak });
+    expect((await runScheduled(MON_NIGHT, mon.env, mon.deps)).notices).toBe(1);
+  });
+
   it('世帯に端末がまだ無ければ送らず、印も付けない', async () => {
     const { env, deps, counters } = await setup({ noSubscriptions: true });
     expect((await runScheduled(SUN_NIGHT, env, deps)).notices).toBe(0);

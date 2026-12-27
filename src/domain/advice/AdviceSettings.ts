@@ -5,8 +5,10 @@ import {
   NotificationSettings,
   type NotificationChanges,
   type NotificationSettingsSnapshot,
+  type NotifyBreak,
   type NotifyDays,
 } from '../notification/NotificationSettings';
+import { LocalDate } from '../shared/LocalDate';
 import { normalizeBirthdays, type Birthday } from './birthdays';
 import type { DayOffRule } from './targetDate';
 
@@ -293,6 +295,17 @@ export class AdviceSettings {
   /** 通知するリストの「準備がまだ」を送る日を変える（design.md 5.17・Q29） */
   withNotificationDays(checklistId: string, days: NotifyDays, actor: MemberId | null, now: Date): AdviceSettings {
     return this.update({ notification: this.notification.withDays(checklistId, days).toSnapshot() }, actor, now);
+  }
+
+  /** 通知するリストのお休みの期間を足す（design.md 5.17・Q34）。今日（now）より前に終わった期間は消す */
+  withNotificationBreakAdded(checklistId: string, added: NotifyBreak, actor: MemberId | null, now: Date): AdviceSettings {
+    const next = this.notification.withBreakAdded(checklistId, added, LocalDate.fromDate(now));
+    return this.update({ notification: next.toSnapshot() }, actor, now);
+  }
+
+  /** 通知するリストのお休みの期間を消す（Q34） */
+  withNotificationBreakRemoved(checklistId: string, removed: NotifyBreak, actor: MemberId | null, now: Date): AdviceSettings {
+    return this.update({ notification: this.notification.withBreakRemoved(checklistId, removed).toSnapshot() }, actor, now);
   }
 
   /** リストの「アドバイスを出す」を切り替える（adviceTarget が 'selected' のときに使う） */

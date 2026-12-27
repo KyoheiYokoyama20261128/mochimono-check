@@ -69,6 +69,24 @@ test('通知するリスト（既定はオフ）・知らせる日・種類・�
   await expect(reopened.getByRole('button', { name: '日曜日' })).toHaveAttribute('aria-pressed', 'false');
   await expect(reopened.getByRole('button', { name: '祝日', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
+  // お休みの期間（夏休みなど。design.md 5.17・Q34）を足す。順が逆なら理由を出す
+  const breaks = page.getByRole('group', { name: '「保育園」のお休みの期間' });
+  await breaks.getByRole('button', { name: '期間を足す' }).click();
+  const sheet = page.getByRole('dialog', { name: 'お休みの期間を足す' });
+  await sheet.getByLabel('始まりの日').fill('2099-08-31');
+  await sheet.getByLabel('終わりの日').fill('2099-07-21');
+  await sheet.getByRole('button', { name: '足す', exact: true }).click();
+  await expect(sheet.getByRole('alert')).toHaveText('終わりの日は、始まりの日と同じかそれより後にしてください');
+  await sheet.getByLabel('始まりの日').fill('2099-07-21');
+  await sheet.getByLabel('終わりの日').fill('2099-08-31');
+  await sheet.getByRole('button', { name: '足す', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(breaks.getByText('2099年7/21(火)〜2099年8/31(月)')).toBeVisible();
+  // 確認してから消す
+  await breaks.getByRole('button', { name: /を削除$/ }).click();
+  await page.getByRole('button', { name: '削除する' }).click();
+  await expect(breaks.getByRole('listitem')).toHaveCount(0);
+
   // リストの通知をオフにすると、知らせる日も出なくなる
   await page.getByRole('switch', { name: '保育園' }).uncheck();
   await expect(reopened).toHaveCount(0);

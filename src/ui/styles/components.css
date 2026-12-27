@@ -2244,6 +2244,23 @@
   margin: 0;
 }
 
+.notify-breaks__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.notify-breaks__range {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.notify-breaks__over {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
 .notify-days__holiday {
   justify-self: start;
   min-width: 96px;

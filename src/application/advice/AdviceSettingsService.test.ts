@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { InMemoryAdviceSettingsRepository } from '../../infrastructure/repository/InMemoryAdviceRepository';
 import { FixedClock } from '../../testing/fakes';
 import { FixedCurrentMemberProvider } from '../CurrentMemberProvider';
@@ -51,6 +52,21 @@ describe('AdviceSettingsService', () => {
     const s = await service.load();
     expect(s.notification.daysFor('a')).toEqual({ weekdays: [0, 6], holidays: true });
     expect(s.updatedBy).toBe('m-1');
+  });
+
+  it('お休みの期間を足して消せる（design.md 5.17・Q34）', async () => {
+    const service = new AdviceSettingsService(
+      new InMemoryAdviceSettingsRepository(),
+      new FixedClock(new Date('2026-12-13T11:00:00Z')),
+      new FixedCurrentMemberProvider('m-1'),
+    );
+    const period = { from: LocalDate.of(2026, 12, 25), to: LocalDate.of(2027, 1, 7) };
+    await service.setNotificationList('a', true);
+    await expect(service.addNotificationBreak('b', period)).rejects.toThrow('通知していないリストです');
+    await service.addNotificationBreak('a', period);
+    expect((await service.load()).notification.breaksFor('a')).toEqual([period]);
+    await service.removeNotificationBreak('a', period);
+    expect((await service.load()).notification.breaksFor('a')).toEqual([]);
   });
 
   it('続けて変えても、前の変更を古い設定で上書きしない（1つずつ読んで保存する）', async () => {

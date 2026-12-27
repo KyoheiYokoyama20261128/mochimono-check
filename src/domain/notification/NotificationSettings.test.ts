@@ -3,7 +3,7 @@ import { AdviceSettings } from '../advice/AdviceSettings';
 import { ValidationError } from '../checklist/errors';
 import type { MemberId } from '../household/Member';
 import { LocalDate } from '../shared/LocalDate';
-import { ALL_NOTIFY_DAYS, isNotReadyTime, NotificationSettings, NOTIFY_CHECKLIST_IDS_MAX } from './NotificationSettings';
+import { ALL_NOTIFY_DAYS, isBreakOver, isNotReadyTime, NotificationSettings, NOTIFY_CHECKLIST_IDS_MAX } from './NotificationSettings';
 
 const now = new Date('2026-12-12T11:00:00Z');
 const actor = 'member-1' as MemberId;
@@ -56,7 +56,7 @@ describe('NotificationSettings（design.md 5.17・Q28）', () => {
 
   it('種類のスイッチを変えられ、スナップショットで往復できる', () => {
     const s = NotificationSettings.defaults().withList('a', true).with({ notReady: false, upcoming: false, partnerReady: false, notReadyAt: '07:00' });
-    expect(s.toSnapshot()).toEqual({ checklistIds: ['a'], notReady: false, notReadyAt: '07:00', upcoming: false, partnerReady: false, days: {} });
+    expect(s.toSnapshot()).toEqual({ checklistIds: ['a'], notReady: false, notReadyAt: '07:00', upcoming: false, partnerReady: false, days: {}, breaks: {} });
     expect(NotificationSettings.restore(s.toSnapshot())).toEqual(s);
   });
 });
@@ -148,6 +148,60 @@ describe('NotificationSettings の通知する日（design.md 5.17・Q29）', ()
       { a: { holidays: true } },
     ]) {
       expect(() => NotificationSettings.restore({ checklistIds: ['a'], days } as never)).toThrow(ValidationError);
+    }
+  });
+});
+
+describe('NotificationSettings のお休みの期間（design.md 5.17・Q34・Q35）', () => {
+  const d = (m: number, day: number, y = 2027) => LocalDate.of(y, m, day);
+  const summer = { from: d(7, 21), to: d(8, 31) };
+  const TODAY = d(7, 1);
+  const base = NotificationSettings.defaults().withList('school', true).withList('nursery', true);
+
+  it('既定は無し。足すと、そのリストの両端を含む日だけがお休みになる', () => {
+    expect(base.breaksFor('school')).toEqual([]);
+    expect(base.onBreak('school', d(8, 1))).toBe(false);
+    const s = base.withBreakAdded('school', summer, TODAY);
+    expect([d(7, 20), d(7, 21), d(8, 31), d(9, 1)].map((x) => s.onBreak('school', x))).toEqual([false, true, true, false]);
+    expect(s.onBreak('nursery', d(8, 1))).toBe(false);
+    expect(NotificationSettings.restore(s.toSnapshot())).toEqual(s);
+  });
+
+  it('始まりの順に並べ、同じ期間は1つにまとめる。消せる', () => {
+    const winter = { from: d(12, 25), to: d(1, 7, 2028) };
+    const s = base.withBreakAdded('school', winter, TODAY).withBreakAdded('school', summer, TODAY).withBreakAdded('school', summer, TODAY);
+    expect(s.breaksFor('school')).toEqual([summer, winter]);
+    const rest = s.withBreakRemoved('school', { from: d(7, 21), to: d(8, 31) });
+    expect(rest.breaksFor('school')).toEqual([winter]);
+    expect(rest.withBreakRemoved('school', winter).toSnapshot().breaks).toEqual({});
+  });
+
+  it('足すときに、もう終わった期間を消す（今日までの期間は残す）', () => {
+    const s = base.withBreakAdded('school', summer, TODAY);
+    const winter = { from: d(12, 25), to: d(12, 31) };
+    expect(isBreakOver(summer, d(8, 31))).toBe(false);
+    expect(isBreakOver(summer, d(9, 1))).toBe(true);
+    expect(s.withBreakAdded('school', winter, d(8, 31)).breaksFor('school')).toEqual([summer, winter]);
+    expect(s.withBreakAdded('school', winter, d(9, 1)).breaksFor('school')).toEqual([winter]);
+  });
+
+  it('日付の順が逆・1年より長い・もう終わった・10件を超える・通知していないリストは ValidationError', () => {
+    const add = (from: LocalDate, to: LocalDate, id = 'school') => () => base.withBreakAdded(id, { from, to }, TODAY);
+    expect(add(d(8, 2), d(8, 1))).toThrow('終わりの日は、始まりの日と同じかそれより後にしてください');
+    expect(add(d(8, 1), d(8, 1))).not.toThrow();
+    expect(add(d(8, 1), d(7, 31, 2028))).not.toThrow(); // うるう年で366日
+    expect(add(d(8, 1), d(8, 1, 2028))).toThrow('お休みの期間は1年までです');
+    expect(add(d(6, 1), d(6, 30))).toThrow('もう終わった期間です');
+    expect(add(d(8, 1), d(8, 2), 'other')).toThrow(ValidationError);
+    const ten = Array.from({ length: 10 }, (_, i) => i + 1).reduce((s, n) => s.withBreakAdded('school', { from: d(8, n), to: d(8, n) }, TODAY), base);
+    expect(() => ten.withBreakAdded('school', { from: d(9, 1), to: d(9, 1) }, TODAY)).toThrow('お休みの期間は、1つのリストに10件までです');
+  });
+
+  it('リストの通知をオフにすると期間も消える。形の違う値は ValidationError', () => {
+    const s = base.withBreakAdded('school', summer, TODAY);
+    expect(s.withList('school', false).withList('school', true).breaksFor('school')).toEqual([]);
+    for (const breaks of [[], 'x', { school: {} }, { school: [null] }, { school: [{ from: '2027-07-21' }] }, { school: [{ from: '7/21', to: '8/31' }] }]) {
+      expect(() => NotificationSettings.restore({ checklistIds: ['school'], breaks: breaks as never })).toThrow(ValidationError);
     }
   });
 });
