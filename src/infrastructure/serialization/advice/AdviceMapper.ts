@@ -37,7 +37,7 @@ function withSunWeather(advice: unknown): unknown {
   return { ...advice, basis: { ...advice.basis, weather: { uvIndexMax: null, sunset: null, ...advice.basis.weather } } };
 }
 /** mochimono-check:advice-settings:v1 の形式（design-advice.md 2.3） */
-export const ADVICE_SETTINGS_SCHEMA_VERSION = 9;
+export const ADVICE_SETTINGS_SCHEMA_VERSION = 10;
 export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>> = {
   // v1 → v2: 語ごと・資料ごとの「使わないリスト」を足す（Q-A29）
   1: (root) => ({ ...root, schemaVersion: 2, keywordExclusions: [], sourceExclusions: [] }),
@@ -55,6 +55,8 @@ export const ADVICE_SETTINGS_MIGRATIONS: Readonly<Record<number, RootMigration>>
   7: (root) => ({ ...root, schemaVersion: 8, notification: NotificationSettings.defaults().toSnapshot() }),
   // v8 → v9: 通知する日（design.md 5.17・Q29。既定はすべての日なので空）
   8: (root) => ({ ...root, schemaVersion: 9, notification: isRecord(root.notification) ? { ...root.notification, days: {} } : root.notification }),
+  // v9 → v10: 時間割を使うリスト・使わない持ち物をたたむリスト（design.md 5.18。既定はどのリストも使わない）
+  9: (root) => ({ ...root, schemaVersion: 10, timetableChecklistIds: [], foldUnusedChecklistIds: [] }),
 };
 
 type PeriodDto = { temp: number; precipitation: number; weatherCode: number } | null;
@@ -91,6 +93,8 @@ export interface AdviceSettingsDto {
   birthdays: Birthday[];
   kidsMode: boolean;
   notification: NotificationSettingsSnapshot;
+  timetableChecklistIds: string[];
+  foldUnusedChecklistIds: string[];
   updatedAt: string | null;
 }
 
@@ -340,6 +344,8 @@ export const AdviceMapper = {
       birthdays: snap.birthdays,
       kidsMode: snap.kidsMode,
       notification: snap.notification,
+      timetableChecklistIds: snap.timetableChecklistIds,
+      foldUnusedChecklistIds: snap.foldUnusedChecklistIds,
       updatedAt: snap.updatedAt ? snap.updatedAt.toISOString() : null,
     };
   },
@@ -363,6 +369,8 @@ export const AdviceMapper = {
         birthdays: birthdaysFromRaw(o.birthdays, 'birthdays'),
         kidsMode: bool(o, 'kidsMode', 'adviceSettings'),
         notification: notificationFromRaw(o.notification, 'notification'),
+        timetableChecklistIds: stringArray(o.timetableChecklistIds, 'timetableChecklistIds'),
+        foldUnusedChecklistIds: stringArray(o.foldUnusedChecklistIds, 'foldUnusedChecklistIds'),
         updatedBy: null,
         updatedAt: o.updatedAt === null || o.updatedAt === undefined ? null : parseDate(o, 'updatedAt', 'adviceSettings'),
       }),

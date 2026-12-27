@@ -14,7 +14,11 @@ describe('AdviceSettingsService', () => {
     await service.setAdviceEnabled('a', true);
     await service.setWeekendDayOff('b', false);
     await service.update({ kidsMode: true });
+    await service.setTimetable('a', true);
+    await service.setUnusedFolded('b', true);
     const s = await service.load();
+    expect([s.usesTimetable('a'), s.usesTimetable('b')]).toEqual([true, false]);
+    expect([s.foldsUnused('a'), s.foldsUnused('b')]).toEqual([false, true]);
     expect(s.kidsMode).toBe(true);
     expect(s.isAdviceEnabledFor('a')).toBe(true);
     expect(s.isAdviceEnabledFor('c')).toBe(false);

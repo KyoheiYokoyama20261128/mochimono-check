@@ -101,6 +101,8 @@ export const SupabaseAdviceRowMapper = {
       notify_upcoming: s.notification.upcoming,
       notify_partner_ready: s.notification.partnerReady,
       notify_days: s.notification.toSnapshot().days,
+      timetable_checklist_ids: [...s.timetableChecklistIds],
+      fold_unused_checklist_ids: [...s.foldUnusedChecklistIds],
     };
   },
 
@@ -133,6 +135,9 @@ export const SupabaseAdviceRowMapper = {
         kidsMode: o.kids_mode === true,
         // 列を足す前の Supabase（20261216002300 の前）でも読めるように、無ければ既定（どのリストも通知しない）
         notification: notificationFromRow(o, path),
+        // 列を足す前の Supabase（20261227002600 の前）でも読めるように、無ければ空（どのリストも使わない）
+        timetableChecklistIds: stringArray(o.timetable_checklist_ids ?? [], `${path}.timetable_checklist_ids`),
+        foldUnusedChecklistIds: stringArray(o.fold_unused_checklist_ids ?? [], `${path}.fold_unused_checklist_ids`),
         updatedBy: typeof o.updated_by === 'string' ? o.updated_by : null,
         updatedAt: parseDate(o, 'updated_at', path),
       });

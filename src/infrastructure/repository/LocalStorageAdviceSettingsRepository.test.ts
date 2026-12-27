@@ -44,11 +44,13 @@ describe('LocalStorageAdviceSettingsRepository', () => {
       .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, null, now)
       .withNotificationList('a', true, null, now)
       .withNotification({ notReadyAt: '21:00', upcoming: false }, null, now)
-      .withNotificationDays('a', { weekdays: [0, 6], holidays: true }, null, now);
+      .withNotificationDays('a', { weekdays: [0, 6], holidays: true }, null, now)
+      .withTimetable('school', true, null, now)
+      .withUnusedFolded('school', true, null, now);
     await new LocalStorageAdviceSettingsRepository(storage).save(s);
     expect(await new LocalStorageAdviceSettingsRepository(storage).load()).toEqual(s);
     expect(JSON.parse(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)!)).toEqual({
-      schemaVersion: 9,
+      schemaVersion: 10,
       audienceKeywords: ['さくら', '全体'],
       adviceTarget: 'selected',
       adviceChecklistIds: ['a'],
@@ -70,6 +72,8 @@ describe('LocalStorageAdviceSettingsRepository', () => {
         partnerReady: true,
         days: { a: { weekdays: [0, 6], holidays: true } },
       },
+      timetableChecklistIds: ['school'],
+      foldUnusedChecklistIds: ['school'],
       updatedAt: '2026-12-01T10:00:00.000Z',
     });
   });
@@ -324,6 +328,18 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     expect(s.notification.toSnapshot()).toEqual({ checklistIds: [], notReady: true, notReadyAt: '20:30', upcoming: true, partnerReady: true, days: {} });
   });
 
+  it('v9 は v10 に移行して読む（時間割も、たたむのも、どのリストも使わない。design.md 5.18）', async () => {
+    const storage = new MemoryStorage();
+    const dto = JSON.parse(JSON.stringify(AdviceMapper.settingsToDto(AdviceSettings.defaults().update({ kidsMode: true }, null, now))));
+    delete dto.timetableChecklistIds;
+    delete dto.foldUnusedChecklistIds;
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ ...dto, schemaVersion: 9 }));
+    const s = await new LocalStorageAdviceSettingsRepository(storage).load();
+    expect(s.kidsMode).toBe(true);
+    expect(s.usesTimetable('a')).toBe(false);
+    expect(s.foldsUnused('a')).toBe(false);
+  });
+
   it('v8 は v9 に移行して読む（通知する日はすべての日。design.md 5.17・Q29）', async () => {
     const storage = new MemoryStorage();
     const dto = JSON.parse(JSON.stringify(AdviceMapper.settingsToDto(AdviceSettings.defaults().withNotificationList('a', true, null, now))));
@@ -367,10 +383,10 @@ describe('LocalStorageAdviceSettingsRepository', () => {
 
   it('新しい schemaVersion は読まず・上書きしない', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 10 }));
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 11 }));
     const repo = new LocalStorageAdviceSettingsRepository(storage);
     await expect(repo.load()).rejects.toBeInstanceOf(NewerDataVersionError);
     await expect(repo.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(NewerDataVersionError);
-    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":10}');
+    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":11}');
   });
 });

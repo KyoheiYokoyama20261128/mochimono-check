@@ -14,8 +14,10 @@ import {
   quotedNames,
   scheduleMark,
   shownFromText,
+  unusedItemsText,
   WEEKDAY_CHOICES,
   weekdaysMark,
+  weekendMark,
 } from './weekdays';
 
 describe('weekdaysMark（design.md 5.9）', () => {
@@ -162,5 +164,17 @@ describe('weekdayRunsText（通知が届く日。design.md 5.17・Q30）', () =>
   it('7曜日すべては「毎日」、空なら空文字', () => {
     expect(weekdayRunsText([0, 1, 2, 3, 4, 5, 6])).toBe('毎日');
     expect(weekdayRunsText([])).toBe('');
+  });
+});
+
+describe('時間割と、使わない持ち物をたたむ（design.md 5.18）', () => {
+  it('表に無い土日の印は月曜始まりの順', () => {
+    expect(weekendMark([6])).toBe('土');
+    expect(weekendMark([0, 6])).toBe('土日');
+  });
+
+  it('たたんだ持ち物の見出し', () => {
+    expect(unusedItemsText('today', 1)).toBe('今日使わない持ち物 1件');
+    expect(unusedItemsText('tomorrow', 6)).toBe('明日使わない持ち物 6件');
   });
 });

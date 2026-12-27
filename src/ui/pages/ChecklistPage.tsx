@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
+import type { Item } from '../../domain/checklist/Item';
 import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
 import { stampMilestoneMessage } from '../format/stampFormat';
 import type { LocalDate } from '../../domain/shared/LocalDate';
@@ -40,6 +41,7 @@ import {
   isShownLater,
   notNeededText,
   ONLY_ON_MARK,
+  unusedItemsText,
   weekdaysMark,
 } from '../format/weekdays';
 import { useAdviceSettings } from '../hooks/useAdvice';
@@ -313,7 +315,10 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
 
   const total = checklist.items.length;
   // 今回だけの持ち物は日付が対象日のものだけ並べる（ほかの日は隠す。design.md 5.10）
-  const shownItems = checklist.itemsShownOn(day);
+  // たたむ設定のリスト（既定はオフ）だけ、対象日に使わない持ち物を下にまとめる。子どもモードでは出さない（design.md 5.18）
+  const foldsUnused = adviceSettings?.foldsUnused(id) ?? false;
+  const shownItems = foldsUnused ? checklist.itemsNeededOn(day) : checklist.itemsShownOn(day);
+  const foldedItems = foldsUnused && !kids ? checklist.itemsNotNeededOn(day) : [];
   const neededCount = checklist.neededCount(day);
   const checkedCount = checklist.checkedCount(day);
   // リセットで外れる数（対象日に使わない持ち物のチェックも外れる）と、削除する終わった今回だけの持ち物の数
@@ -339,6 +344,22 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     const record = checklist.checkOf(itemId) ?? checklist.skipOf(itemId);
     return record === null ? undefined : formatCheckCaption(record.at, now, memberNameOf(names, record.by));
   };
+
+  const itemRow = (item: Item) => (
+    <ItemRow
+      key={item.id}
+      itemId={item.id}
+      label={item.label}
+      checked={checklist.isItemChecked(item.id)}
+      skipped={checklist.isItemSkipped(item.id)}
+      onToggle={toggle}
+      onLongPress={kids ? undefined : openSkipMenu}
+      caption={kids ? undefined : captionOf(item.id)}
+      icon={item.icon}
+      dayMark={item.onlyOn !== null ? ONLY_ON_MARK : item.weekdays === null ? undefined : weekdaysMark(item.weekdays)}
+      notNeededNote={checklist.isItemNeededOn(item.id, day) ? undefined : notNeededText(target.dayLabel)}
+    />
+  );
 
   return (
     <div className={kids ? 'page page--kids' : 'page page--with-bar'}>
@@ -418,25 +439,20 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
             <p>「編集」から持ち物を追加しましょう</p>
           </div>
         ) : (
-          <ul className={kids ? 'check-list check-list--kids' : 'check-list'} aria-label="持ち物">
-            {shownItems.map((item) => (
-              <ItemRow
-                key={item.id}
-                itemId={item.id}
-                label={item.label}
-                checked={checklist.isItemChecked(item.id)}
-                skipped={checklist.isItemSkipped(item.id)}
-                onToggle={toggle}
-                onLongPress={kids ? undefined : openSkipMenu}
-                caption={kids ? undefined : captionOf(item.id)}
-                icon={item.icon}
-                dayMark={
-                  item.onlyOn !== null ? ONLY_ON_MARK : item.weekdays === null ? undefined : weekdaysMark(item.weekdays)
-                }
-                notNeededNote={checklist.isItemNeededOn(item.id, day) ? undefined : notNeededText(target.dayLabel)}
-              />
-            ))}
-          </ul>
+          shownItems.length > 0 && (
+            <ul className={kids ? 'check-list check-list--kids' : 'check-list'} aria-label="持ち物">
+              {shownItems.map(itemRow)}
+            </ul>
+          )
+        )}
+        {/* 対象日が変わったら作り直して、たたんだ状態に戻す */}
+        {foldedItems.length > 0 && (
+          <details key={dayKey} className="check-fold">
+            <summary>{unusedItemsText(target.dayLabel, foldedItems.length)}</summary>
+            <ul className="check-list" aria-label={unusedItemsText(target.dayLabel, foldedItems.length)}>
+              {foldedItems.map(itemRow)}
+            </ul>
+          </details>
         )}
         {total > 0 && !kids && !skipHintDone && <p className="skip-hint">持ち物を長押しすると「今回はスキップ」できます</p>}
       </main>

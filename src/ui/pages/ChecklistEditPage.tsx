@@ -1,19 +1,20 @@
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons';
+import { ArrowDownIcon, ArrowUpIcon, CalendarIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons';
 import { ItemEditorSheet, type ItemEditorTarget, type ItemEditorValues } from '../components/ItemEditorSheet';
 import { ItemIconImage } from '../components/ItemIconImage';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { checklistTargetDay, scheduleMark } from '../format/weekdays';
+import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
 import { useNow } from '../hooks/useNow';
-import { useGoBack } from '../navigation';
+import { FORWARD, useGoBack } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
@@ -70,6 +71,8 @@ function EditView({ checklist }: { checklist: Checklist }) {
   };
 
   const last = checklist.items.length - 1;
+  // 時間割を使うリストだけ（既定はオフ。design.md 5.18）
+  const usesTimetable = useAdviceSettings()?.usesTimetable(id) ?? false;
 
   return (
     <div className="page page--with-bar">
@@ -79,6 +82,12 @@ function EditView({ checklist }: { checklist: Checklist }) {
       />
       <main className="page__content">
         <p className="page__lead">{checklist.name}</p>
+        {usesTimetable && (
+          <Link to={`/lists/${id}/timetable`} state={FORWARD} className="button button--secondary">
+            <CalendarIcon />
+            時間割
+          </Link>
+        )}
         {error && (
           <p className="form-error form-error--block" role="alert">
             {error}

@@ -24,6 +24,18 @@ export const WEEKDAY_CHOICES: ReadonlyArray<{ value: Weekday; label: string }> =
   label: NAMES[value],
 }));
 
+/** 曜日の1文字の名前「月」 */
+export function weekdayName(day: Weekday): string {
+  return NAMES[day];
+}
+
+/** 時間割の行で、表に無い土日の印「土」「日」「土日」（design.md 5.18） */
+export function weekendMark(weekend: readonly Weekday[]): string {
+  return MONDAY_FIRST.filter((d) => weekend.includes(d))
+    .map((d) => NAMES[d])
+    .join('');
+}
+
 const same = (a: readonly Weekday[], b: readonly Weekday[]) => a.length === b.length && a.every((d) => b.includes(d));
 
 /**
@@ -81,6 +93,11 @@ export function earlierRoundText(lastActionAt: Date): string {
 /** 対象日に使わない持ち物の読み上げ「（明日は使いません）」 */
 export function notNeededText(dayLabel: DayLabel): string {
   return `（${dayLabelText(dayLabel)}は使いません）`;
+}
+
+/** チェック画面で、対象日に使わない持ち物をたたむ見出し「明日使わない持ち物 6件」（design.md 5.18） */
+export function unusedItemsText(dayLabel: DayLabel, count: number): string {
+  return `${dayLabelText(dayLabel)}使わない持ち物 ${count}件`;
 }
 
 /** 一覧のカードで、対象日に使う持ち物が0件のとき「明日は持ち物なし」 */
