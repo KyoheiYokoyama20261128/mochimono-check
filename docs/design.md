@@ -1106,6 +1106,11 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
     - リストの通知をオフにすると、そのリストの通知する日も消える（もう一度オンにするとすべての日に戻る）。
   - 種類ごとのスイッチ（3つ。既定はオン。リストを1つもオンにしなければ何も届かない）と、「準備がまだ」の時刻（6:00〜23:30 の30分刻み）。
   - 「〇日まで止める」（一時停止）は作らない。
+  - **お休みの期間**（Q34・Q35。夏休みなど）: 通知するリストごとに「7/21〜8/31」のような期間を登録すると、**持って行く日**がその期間（両端を含む）の「準備がまだ」を送らない。既定は無し。
+    - 期間は持って行く日で決めるので、8/31 までの休みなら、9/1 の分が 8/31 の夜に届く（休み明けの前の晩から元に戻る）。
+    - 期間の中でも、その日の**今回だけの持ち物があれば送る**（登校日・プールなど。お休みの日の扱いと同じ）。予告と「相手が準備OKにした」も今までどおり送る。
+    - 止めるのは「準備がまだ」の通知だけ。チェック画面・アドバイス・スタンプは変えない（期間中に自分から準備する日は普段どおり使える）。
+    - 1つのリストに10件まで、1件は1年まで。終わりの日が過ぎた期間は「終わりました」と出し、次に期間を足したときに消す。リストの通知をオフにすると、そのリストの期間も消える（通知する日と同じ）。
 - **受け取るかは端末ごと**: 設定の「この端末で受け取る」で、その端末の通知の許可を求めて購読し、オフで購読をやめる（iPhone の通知の許可はそのままでも、アプリの中でオン・オフできる）。夫婦それぞれの iPhone で1回ずつオンにする。ログアウトするときはその端末の購読をやめる。
 - **お休みの日の扱い**（アドバイスと同じ `isDayOff`。リストごとの「土日祝日はお休みの日とみなす」と、世帯の「年末年始」に従う。design-advice.md Q-A38・Q-A39・Q-A44）:
   - 準備がまだ: 対象日（その時刻での対象日。20:30 なら明日。5.9）が**お休みの日なら送らない**。金曜の夜は届かず、日曜の夜に月曜の分が届く（月曜が祝日なら月曜の夜に火曜の分）。対象日がお休みの日でも、その日の**今回だけの持ち物があれば普通の日として送る**。対象日に使う持ち物が0件のリストにも送らない。
@@ -1139,7 +1144,7 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 - iPhone では、ホーム画面に追加したアプリ（iOS 16.4 以降）でだけ通知を受け取れる。Safari で開いているときは「ホーム画面に追加したアプリで使えます」と出す。通知が拒否されていたら「iPhone の「設定」→「通知」→「持ち物」で許可してください」と出す。
 
 #### ドメイン（`src/domain/notification/`）
-- `NotificationSettings`（値オブジェクト）: `checklistIds`（通知するリスト。上限 50）・`notReady`・`notReadyAt`（`"HH:00"` か `"HH:30"`）・`upcoming`・`partnerReady`・`days`（通知する日。Q29。`daysFor(checklistId)`（既定はすべて）・`withDays(checklistId, days)`・`notReadyOn(checklistId, day, isHoliday)`・`arrivalWeekdays(checklistId, switchHour)`（Q30。届く曜日）・`arrivesDayBefore(switchHour)`）。`defaults()`（リストなし・種類はすべてオン・20:30）・`restore(snapshot)`（値の無い古い設定は既定）・`notifies(checklistId)`・`with(changes)`・`withList(checklistId, on)`。`AdviceSettings.notification` に持ち、`AdviceSettings.withNotificationList(checklistId, on, actor, now)`・`update({ notification })` で変える。
+- `NotificationSettings`（値オブジェクト）: `checklistIds`（通知するリスト。上限 50）・`notReady`・`notReadyAt`（`"HH:00"` か `"HH:30"`）・`upcoming`・`partnerReady`・`breaks`（お休みの期間。Q34・Q35。`breaksFor(checklistId)`・`onBreak(checklistId, day)`・`withBreakAdded(checklistId, { from, to }, today)`・`withBreakRemoved(checklistId, period)`）・`days`（通知する日。Q29。`daysFor(checklistId)`（既定はすべて）・`withDays(checklistId, days)`・`notReadyOn(checklistId, day, isHoliday)`・`arrivalWeekdays(checklistId, switchHour)`（Q30。届く曜日）・`arrivesDayBefore(switchHour)`）。`defaults()`（リストなし・種類はすべてオン・20:30）・`restore(snapshot)`（値の無い古い設定は既定）・`notifies(checklistId)`・`with(changes)`・`withList(checklistId, on)`。`AdviceSettings.notification` に持ち、`AdviceSettings.withNotificationList(checklistId, on, actor, now)`・`update({ notification })` で変える。
 - `pushNotices.ts`: `notReadyNotice(checklist, { day, dayLabel, roundStart })`・`upcomingNotice(checklist, day, dayLabel)`・`partnerReadyNotice(memberName, checklist)`・`testNotice()`（どれも `{ title, body, path, tag }`。送らないときは null）。`scheduledNotices({ slot, day, dayLabel, roundStart, switchHour, settings, checklists, info, holidays })`（その時刻に送る通知を、種類・リスト・対象日と一緒に返す。重複の印の鍵はこの3つで作る）。お休みの日は `isDayOff(day, info.entriesOn(day, settings.audienceFor(id), 資料 → settings.usesSource(資料, id)).length, settings.dayOffRuleFor(id), holidays)`（アプリのアドバイスと同じ数え方）で、今回だけの持ち物があれば送る。
 
 #### アプリケーション
@@ -1148,6 +1153,7 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 #### 保存
 - 世帯の設定: `household_advice_settings` に列を足す（`notify_checklist_ids uuid[]`・`notify_not_ready boolean`・`notify_not_ready_at text`・`notify_upcoming boolean`・`notify_partner_ready boolean`）。`save_advice_settings` は渡されなかったキーを保存済みの値のままにする（古いアプリとの互換。kids_mode と同じ）。ローカルモードの `advice-settings` は版を 8 に上げて `notification` を足す（ローカルモードでは使わないが、形式はそろえる）。
   - 通知する日（Q29）: `notify_days jsonb`（`20261218002500_notify_days.sql`）。リスト ID → `{ "weekdays": [0〜6], "holidays": 真偽 }`（0=日。昇順・重複なし）。すべての日のリストは持たない（既定）。キーは通知するリストだけ（50件まで）。`save_advice_settings` はキーが無ければ保存済みの値のまま（古いアプリとの互換）。ローカルモードは版を 9 に上げて `notification.days`（`{}`）を足す。
+  - お休みの期間（Q34・Q35）: `notify_breaks jsonb`（`20261227002700_notify_breaks.sql`、pgTAP 26）。リスト ID → `[{ "from": "2027-07-21", "to": "2027-08-31" }]`（始まりの順・重複なし）。期間の無いリストは持たない。50リスト・1リスト10件・1件366日まで。`save_advice_settings` はキーが無ければ保存済みの値のまま。適用前のサーバーでは保存されないので、マイグレーションの適用が先、アプリの公開が後。ローカルモードは版を 11 に上げて `notification.breaks`（`{}`）を足す。
 - 端末の購読: テーブル `push_subscriptions`（`endpoint` が主キー・`household_id`・`member_id`・`p256dh`・`auth`・`created_at`・`updated_at`）。RLS で自分の購読だけ select。書き込みは RPC `save_push_subscription(p_endpoint, p_p256dh, p_auth)`（同じ endpoint は呼んだ人のものに付け替える。1人10台まで、古いものから消す）・`delete_push_subscription(p_endpoint)`（自分の購読だけ）。メンバーが世帯から抜ける・外されると消える。`20261216002300_push_notifications.sql`、pgTAP 23。
 - 重複を防ぐ印は中継サーバーの KV（`push:sent:<種類>:<世帯>:<リスト>:<日付>`。2日で消える）。
 
@@ -1159,6 +1165,7 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
     - その下に通知が届く日（Q30）: 「通知が届くのは 日〜木 の 20:30 です（次の日の分）。」（続く曜日は「〜」でつなぐ。朝の時刻なら「（その日の分）」）。［祝日］がオンなら「祝日の分は、祝日の前の日に届きます。」（朝なら「祝日の当日に届きます。」）。説明「祝日は曜日にかかわらず［祝日］で決まります。」
     - そのリストが「土日祝日はお休みの日とみなす」で、土・日か［祝日］を選んでいるときは「このリストは「土日祝日はお休みの日とみなす」がオンなので、土日・祝日の分は、その日の情報か今回だけの持ち物があるときだけ届きます。」
     - どの日も選んでいなければ「どの日も選んでいないので、このリストの「準備がまだ」は届きません。」
+    - さらに下に「お休みの期間（夏休みなど）」（Q34・Q35）: 登録した期間「7/21(水)〜8/31(火)」と［削除］、［期間を足す］。足すときは始まりと終わりの日を選ぶ。削除は確認ダイアログを出す。
   - 「通知の種類」（世帯で共通）: 3つのスイッチと「準備がまだ」の時刻の選択。お休みの日の扱いの説明。
 
 #### テスト
@@ -1216,6 +1223,32 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 - ドメイン: `applyWeekdayTable`（更新・追加・削除をまとめて、空の曜日は `ValidationError`、消えた持ち物は無視、変わらなければ自身を返す、チェックの状態は残る）、`mergeWorkweek`（土日を残す・全部外す・7曜日になったら毎日）、使う・使わないの分け方、設定の既定・古い設定。
 - 保存: v9 → v10、行の往復。pgTAP: 列の既定・50件まで・キーが無いときに残る・ほかの世帯から見えない。
 - 通しのテスト（`e2e/local/timetable.spec.ts`）: 両方オフなら［時間割］も見出しも出ない／オンにして時間割で教科を足し、チェック画面に対象日の教科だけが並び、たたんだ持ち物を開ける／変えたまま戻る・使う曜日の無くなった持ち物の確認。
+
+### 5.19 したくタイマー（2026-12-27 追加、Q36）
+
+子どもモードで、電車が駅に着くまでに準備OKを目指す遊び。時計が読めなくても、残りの時間が電車の位置で分かる。
+
+#### 決めごと
+- **子どもモードの中だけ**に置く。子どもモードを使わない人・大人の表示は変わらない（子どもモード自体が世帯の設定でオン・オフできるので、タイマーだけのスイッチは作らない）。タイマーを始めなければ、子どもモードの表示も左上のボタンのほかは変わらない。
+- 始め方: 左上（戻るボタンの無い場所）の［タイマー］→ シートで「5ふん」「10ぷん」「15ふん」の大きなボタンから選ぶとすぐ始まる。前に選んだ時間には「まえと おなじ」と印を付ける。準備OKのとき・対象日に使う持ち物が無いときは［タイマー］を出さない。
+- 動いているあいだ、**画面の下の帯**に線路（バスは道路）と駅を出し、車両が左から右の駅へ少しずつ進む。持ち物の行は動かさない。車両は**対象日のスタンプと同じ車両**（5.15）。
+  - 進み具合は、始めた時刻と選んだ時間から計算する（画面を閉じても・再読み込みしても続く）。1秒ごとに描き直す。
+  - 文は「あと 7ふん」（1分未満は「あと すこし」）。
+- 着くまでに準備OKになったら「まにあったね！」。着いても準備OKでなければ「えきに ついたよ。あと すこし がんばろう」と出すだけで、**責める文・失敗の音は出さない**。着いたあとで準備OKになったら「じゅんび できたね！」。準備OKの音・スタンプ・シートは今までと同じ（タイマーの結果で変えない）。
+- 音は、始めたときと駅に着いたときに、その車両の汽笛（`hornOf`）。効果音がオフなら鳴らさない。
+- 帯の右の［やめる］（準備OKのあとは［とじる］）で消える。着いてから1時間たったものは自動で消える。ほかのリストを開いているときは出さない。
+
+#### ドメイン（`src/domain/timer/PrepTimer.ts`）
+- `PrepTimer`（値オブジェクト）: `checklistId`・`startedAt`・`minutes`（5・10・15）。`start(checklistId, minutes, now)`・`endsAt`・`progress(now)`（0〜1）・`remainingMinutes(now)`（切り上げ）・`state(now, readyAt)`（`running` / `arrived` / `inTime` / `done`）・`isExpired(now)`（着いて1時間、または端末の時計が始めた時刻より前）。
+- `Checklist.readyAt(day)`: 対象日に準備OKになった時刻（使う持ち物のチェック・スキップのうちいちばん新しい時刻。準備OKでなければ null）。間に合ったかはこれで決めるので、結果は保存しない。
+
+#### 保存
+- 端末ごと（世帯で共有しない）。`PrepTimerStore`（localStorage `mochimono-check:prep-timer`。動いているタイマーと、前に選んだ時間）。壊れていれば無しとして扱う。
+
+#### テスト
+- ドメイン: 進み具合・残りの分・状態・自動で消える時刻、`readyAt`（使わない持ち物のチェックは数えない・スキップも数える）。
+- 保存: 往復・壊れた値。
+- 通しのテスト: 子どもモードで 5ふん を始める → 帯が出る → 準備OKで「まにあったね！」／時間を過ぎると「えきに ついたよ」／大人の表示には出ない。
 
 ---
 
@@ -1425,6 +1458,10 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q31. 時間割の形**（2026-12-27。5.18）→ **教科×曜日の表**。何時間目かは持たない（持ち物の準備には要らず、保存形式も変えずに済む）。
 - **Q32. 教科の持ち物の単位**（2026-12-27。5.18）→ **1教科＝持ち物1件**（「国語」）。分けたい物は持ち物の編集で足す。
 - **Q33. 時間割・たたむのスイッチの共有**（2026-12-27。5.18）→ **世帯で共有する**（Supabase のマイグレーションを公開の前に適用する）。小学校で使うのはまだ先なので、リストごとにオン・オフでき、既定はオフにする。
+- **Q34. 長期休みに止めるもの**（2026-12-27。5.17。Q28 で作らないとした「〇日まで止める」の見直し）→ **「準備がまだ」の通知だけ**。アドバイス・スタンプは普段どおり。今回だけの持ち物がある日は通知する。
+- **Q35. お休みの期間の単位**（2026-12-27。5.17）→ **リストごと**（小学校は夏休みでも保育園や習い事は続くため）。
+- **Q36. したくタイマーの時間**（2026-12-27。5.19）→ **始めるときに 5分・10分・15分から選ぶ**。
+- **Q37. 電車図鑑**（2026-12-27。スタンプでもらった車両を集める案。10種類なので3週間ほどで埋まってしまうのが気になるとの話から）→ 作るなら**同じ車両を1回で銅・5回で銀・10回で金に育てる**（全部金には約100個）。**未実装**。
 
 #### 未回答
 - なし
