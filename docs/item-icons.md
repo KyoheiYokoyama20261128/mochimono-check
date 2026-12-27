@@ -1,6 +1,6 @@
 # 持ち物アイコン（`public/item-icons/`・`src/ui/item-icons/catalog.json`）
 
-持ち物の行に表示するためのイラストアイコン集。字が読めない 2〜5 歳の子どもでも「何を持っていくか」が分かるように、保育園の持ち物を中心に用意した。
+持ち物の行に表示するためのイラストアイコン集。字が読めない 2〜5 歳の子どもでも「何を持っていくか」が分かるように、保育園の持ち物を中心に用意し、2026-12-27 に小学校の持ち物と教科を足した。
 
 - 置き場所: `public/item-icons/<id>.png`
 - 一覧: `src/ui/item-icons/catalog.json`（表示順に並んだ配列）。アプリが import してアイコン選択に使う（`src/ui/item-icons/itemIcons.ts`、design.md 5.7）。画像は `public/` に置いたまま、URL は `import.meta.env.BASE_URL + 'item-icons/' + file`
@@ -22,12 +22,14 @@
 ## `catalog.json` の形式
 
 ```json
-{ "id": "tshirt", "label": "Tシャツ", "file": "tshirt.png", "source": "<いらすとやの記事URL>", "title": "<記事タイトル>" }
+{ "id": "tshirt", "label": "Tシャツ", "aliases": ["シャツ"], "group": "basic", "file": "tshirt.png", "source": "<いらすとやの記事URL>", "title": "<記事タイトル>" }
 ```
 
 - `id`: kebab-case。アイコンの識別子（ファイル名と同じ）。持ち物の `icon` として保存されるので、**一度使い始めた ID は変えない・消さない**（一覧から消すと、その持ち物はアイコンなしと同じ表示になる）。形式は英小文字・数字・`-` の1〜40文字
 - `label`: 日本語の表示名（アイコン選択画面で使う。持ち物の名前がこれを含むと、追加のときに自動で選ばれる）
 - `aliases`: 名前からの候補に使う別名・読みがなの配列（例 靴下に「くつした」「ソックス」）。ラベルと同じく部分一致で、ひらがな・カタカナ、全角・半角の違いは吸収するので、カタカナのラベルにひらがなの別名は要らない。ラベル・別名は表記ゆれを吸収してもほかと重複させない（テストで確かめる）。複数の語を含む名前は長い語、同じ長さなら後ろの語を選ぶ（design.md 5.7）
+- `group`: アイコンを選ぶ画面の見出し。`basic`（服・身のまわり）／`school`（学校）／`subject`（教科）。一覧の中で同じ `group` を続けて並べる
+- `generic`: 名前にほかのアイコンの語もあれば、そちらを選ぶ（教科書・ノート・プリントだけ `true`。「算数ノート」→ 算数）
 - `file`: `public/item-icons/` からの相対パス
 - `source` / `title`: 出典のいらすとや記事
 
@@ -68,6 +70,63 @@
 | contact-book | 連絡帳 | [れんらく帳のイラスト](https://www.irasutoya.com/2017/07/blog-post_957.html) |
 | picture-book | 絵本 | [児童書のイラスト](https://www.irasutoya.com/2016/08/blog-post_596.html)（表紙に女の子とクマが描かれた絵本） |
 | umbrella | 傘 | [いろいろな傘のイラスト](https://www.irasutoya.com/2020/09/blog-post_737.html)（黄色の傘。子ども用の傘に近い色を選んだ） |
+| randoseru | ランドセル | [ランドセルのイラスト「水色」](https://www.irasutoya.com/2012/02/blog-post_5923.html) |
+| pencil-case | 筆箱 | [筆箱のイラスト（四角）](https://www.irasutoya.com/2016/11/blog-post_641.html) |
+| pencil | 鉛筆 | [鉛筆のイラスト（文房具）](https://www.irasutoya.com/2013/01/blog-post_9787.html) |
+| eraser | 消しゴム | [消しゴムのイラスト（文房具）](https://www.irasutoya.com/2013/02/blog-post_4908.html) |
+| ruler | 定規 | [定規のイラスト（文房具）](https://www.irasutoya.com/2013/02/blog-post_2646.html) |
+| pencil-board | 下敷き | [下敷きのイラスト](https://www.irasutoya.com/2017/03/blog-post_5.html) |
+| textbook | 教科書 | [教科書のイラスト（セット）](https://www.irasutoya.com/2019/01/blog-post_31.html)（中学の「数学」でなく「算数」が入った方の5冊だけを切り抜き、白い背景を透過に） |
+| notebook | ノート | [ノートのイラスト（文房具）](https://www.irasutoya.com/2013/03/blog-post_7225.html) |
+| handout | プリント | [テストの問題用紙のイラスト](https://www.irasutoya.com/2015/01/blog-post_49.html) |
+| clear-folder | クリアファイル | [クリアファイルのイラスト](https://www.irasutoya.com/2013/11/blog-post_8545.html) |
+| name-tag | 名札 | [名札バッジのイラスト（四角）](https://www.irasutoya.com/2016/08/blog-post_77.html) |
+| security-buzzer | 防犯ブザー | [防犯ブザーのイラスト](https://www.irasutoya.com/2018/08/blog-post_25.html) |
+| key | 鍵 | [鍵のイラスト](https://www.irasutoya.com/2014/01/blog-post_1995.html) |
+| tablet | タブレット | [タブレットのイラスト（ホームボタン無し）](https://www.irasutoya.com/2021/06/blog-post_03.html) |
+| tote-bag | 手提げ袋 | [トートバッグのイラスト](https://www.irasutoya.com/2014/12/blog-post_82.html) |
+| library-books | 図書の本 | [図書館の本のイラスト](https://www.irasutoya.com/2016/05/blog-post_462.html) |
+| envelope | 封筒 | [空の封筒のイラスト](https://www.irasutoya.com/2014/07/blog-post_6629.html) |
+| lunch-smock-bag | 給食袋 | [給食袋のイラスト](https://www.irasutoya.com/2015/04/blog-post_91.html)（給食着のイラストは人物が着たものしか無いため、「給食着」もこの袋にする） |
+| chopsticks | お箸 | [お弁当のイラスト「箸・男女ペア」](https://www.irasutoya.com/2012/11/blog-post_2443.html) |
+| gym-clothes | 体操服 | [体操服・体操着のイラスト](https://www.irasutoya.com/2014/02/blog-post_6087.html) |
+| red-white-cap | 赤白帽 | [紅白帽・赤白帽のイラスト](https://www.irasutoya.com/2015/04/blog-post_40.html) |
+| jump-rope | 縄跳び | [縄跳びのイラスト](https://www.irasutoya.com/2013/10/blog-post_9260.html) |
+| pool-bag | プールバッグ | [プールバッグのイラスト](https://www.irasutoya.com/2015/08/blog-post_508.html) |
+| goggles | ゴーグル | [いろいろなゴーグルのイラスト](https://www.irasutoya.com/2017/06/blog-post_27.html)（6種類のうち水泳用だけを切り抜き、白い背景を透過に） |
+| crayons | クレヨン | [クレヨンのイラスト](https://www.irasutoya.com/2012/12/blog-post_4752.html) |
+| colored-pencils | 色鉛筆 | [色鉛筆のイラスト](https://www.irasutoya.com/2012/11/blog-post_3952.html) |
+| scissors | はさみ | [ハサミのイラスト（文房具）](https://www.irasutoya.com/2013/03/blog-post_1401.html) |
+| glue | のり | [のりのイラスト（文房具）](https://www.irasutoya.com/2013/03/blog-post_2261.html) |
+| paint-set | 絵の具 | [絵の具セットのイラスト（文房具）](https://www.irasutoya.com/2013/03/blog-post_8569.html) |
+| calligraphy-set | 習字道具 | [習字のイラスト「半紙・硯・筆」](https://www.irasutoya.com/2013/03/blog-post_2379.html) |
+| sewing-kit | 裁縫セット | [裁縫箱のイラスト](https://www.irasutoya.com/2013/11/blog-post_4825.html) |
+| compass | コンパス | [コンパスのイラスト（文房具）](https://www.irasutoya.com/2013/03/blog-post_5315.html) |
+| keyboard-harmonica | 鍵盤ハーモニカ | [鍵盤ハーモニカのイラスト](https://www.irasutoya.com/2013/11/blog-post_4870.html) |
+| recorder | リコーダー | [縦笛・リコーダーのイラスト](https://www.irasutoya.com/2014/01/blog-post_8318.html) |
+| dustcloth | 雑巾 | [掃除用具のイラスト「ぞうきん」](https://www.irasutoya.com/2012/11/blog-post_7968.html) |
+| disaster-hood | 防災頭巾 | [防災頭巾のイラスト](https://www.irasutoya.com/2014/01/blog-post_6288.html) |
+| japanese | 国語 | 教科書の表紙（下の「教科のアイコン」） |
+| arithmetic | 算数 | 教科書の表紙（下の「教科のアイコン」） |
+| science | 理科 | 教科書の表紙（下の「教科のアイコン」） |
+| social-studies | 社会 | 教科書の表紙（下の「教科のアイコン」） |
+| english | 英語 | 教科書の表紙（下の「教科のアイコン」） |
+| life-studies | 生活 | 教科書の表紙（下の「教科のアイコン」） |
+| music | 音楽 | 教科書の表紙（下の「教科のアイコン」） |
+| art-and-craft | 図工 | 教科書の表紙（下の「教科のアイコン」） |
+| physical-education | 体育 | 教科書の表紙（下の「教科のアイコン」） |
+| home-economics | 家庭科 | 教科書の表紙（下の「教科のアイコン」） |
+| moral-education | 道徳 | 教科書の表紙（下の「教科のアイコン」） |
+| integrated-studies | 総合 | 教科書の表紙（下の「教科のアイコン」） |
+| class-activities | 学活 | 教科書の表紙（下の「教科のアイコン」） |
+
+### 教科のアイコン
+
+いらすとやの絵を組み合わせて `scripts/make_subject_icons.py` で作っている。無地の教科書の表紙を教科ごとの色に変え、教科のマークとひらがなの文字を白で重ねたもの。教科を足す・色を変えるときはこのスクリプトを直す（元画像はコミットしない。使い方はスクリプトの先頭）。
+
+- 表紙: [教科書のイラスト（バラバラ）](https://www.irasutoya.com/2019/01/blog-post_878.html)
+- マーク: [学校の９教科のマーク](https://www.irasutoya.com/2014/01/blog-post_838.html)（生活・道徳・総合・学活はマークが無いので、双葉・ハート・虫めがね・吹き出しをスクリプトで描いた）
+- 文字: [学校の教科のイラスト文字（ひらがな）](https://www.irasutoya.com/2016/11/blog-post_858.html)
 
 ## 新しいアイコンの追加手順
 
@@ -80,7 +139,7 @@
    - 縦横比を保って 256×256 の約 84%（215px 四方）に収まるよう縮小し、透明な 256×256 の中央に置く。背景が白い画像は無理に透過にせず白のままにする
    - `optimize=True` で保存し、最後に `pngquant --quality=88-100 --speed 1 --strip` で減色して見た目を確認する（pngquant が無いときは 40 KB を超えるものだけ `quantize(256, method=FASTOCTREE)` で 256 色に減色。2026-12-05 に全部のアイコンへ pngquant を適用し、合計約 550 KB → 約 350 KB）
 4. `public/item-icons/<id>.png` に置く。`id` は英小文字の kebab-case
-5. `src/ui/item-icons/catalog.json` に `{ id, label, file, source, title }` を追加する（表示したい位置に入れる）
+5. `src/ui/item-icons/catalog.json` に `{ id, label, aliases, group, file, source, title }` を追加する（表示したい位置に入れる）
 6. この文書の一覧表に 1 行追加する
 7. 全アイコンを並べた一覧画像を作るなどして、ほかのアイコンと並べて違和感がないか確認する
 
