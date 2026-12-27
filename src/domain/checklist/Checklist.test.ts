@@ -1355,6 +1355,27 @@ describe('1回だけスキップ（5.13）', () => {
   });
 });
 
+describe('準備OKになった時刻 readyAt（5.19）', () => {
+  it('使う持ち物のチェック・スキップのうち、いちばん新しい時刻。準備OKでなければ null', () => {
+    const almost = withItems().toggleItem('a', at(10)).toggleItem('b', at(12));
+    expect(almost.readyAt(DAY)).toBeNull();
+    expect(almost.toggleItem('c', at(11)).readyAt(DAY)).toEqual(at(12));
+    expect(almost.skipItem('c', at(15)).readyAt(DAY)).toEqual(at(15));
+    expect(almost.toggleItem('c', at(11)).toggleItem('a', at(13)).readyAt(DAY)).toBeNull();
+  });
+
+  it('対象日に使わない持ち物のチェックは数えない', () => {
+    const other = ((DAY.dayOfWeek() + 1) % 7) as 0;
+    const c = withItems()
+      .addItem({ id: 'z', name: '体操服', weekdays: [other] }, at(5))
+      .toggleItem('a', at(10))
+      .toggleItem('b', at(11))
+      .toggleItem('c', at(12))
+      .toggleItem('z', at(20));
+    expect(c.readyAt(DAY)).toEqual(at(12));
+  });
+});
+
 describe('前回の準備のまま（5.16・Q27）', () => {
   // 区切り（対象日が対象日になる時刻）を at(20) とする
   const roundStart = at(20);

@@ -2,6 +2,7 @@ import type { HolidayCalendar } from './application/advice/HolidayCalendar';
 import type { WeatherGateway } from './application/advice/WeatherGateway';
 import { BackupService } from './application/BackupService';
 import type { DeviceUiStateStore } from './application/DeviceUiState';
+import type { PrepTimerStore } from './application/PrepTimerStore';
 import { StampService } from './application/stamps/StampService';
 import type { ParadeMotionPreferenceStore } from './application/ParadeMotionPreference';
 import type { SkyPreferenceStore } from './application/SkyPreference';
@@ -36,6 +37,7 @@ import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChec
 import { InMemoryStampRepository } from './infrastructure/repository/InMemoryStampRepository';
 import { LocalStorageStampRepository } from './infrastructure/repository/LocalStorageStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
+import { LocalPrepTimerStore } from './infrastructure/device/LocalPrepTimerStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { LocalSoundPreferenceStore, type SoundPreferenceStorageLike } from './infrastructure/sound/LocalSoundPreferenceStore';
@@ -61,6 +63,8 @@ export interface Services {
   sky: SkyPreferenceStore;
   /** 端末ごとの画面の状態（スキップの案内・子どもモードで表示中か。design.md 5.13・5.14） */
   device: DeviceUiStateStore;
+  /** 子どもモードのしたくタイマー（端末ごと。design.md 5.19） */
+  prepTimer: PrepTimerStore;
   /** 文章のコピー・共有シート（リストを文章で送る。design.md 5.8）。両モードで同じ（共有モードは SharedServices.share と同じもの） */
   share: TextShareGateway;
   /** スタンプ帳（design.md 5.15）。ローカルモードは localStorage、共有モードは世帯で1冊 */
@@ -149,6 +153,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     parade: new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage()),
     sky: new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage()),
     device: new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage()),
+    prepTimer: new LocalPrepTimerStore(options.storage ?? browserLocalStorage()),
     share: options.share ?? createBrowserTextShareGateway(),
     stamps: createLocalStampService(options, clock),
     advice: createLocalAdviceServices(options, clock, ids),

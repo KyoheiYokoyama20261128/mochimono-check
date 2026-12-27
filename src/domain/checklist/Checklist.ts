@@ -480,6 +480,18 @@ export class Checklist {
   }
 
   /**
+   * 対象日 day に準備OKになった時刻（準備OKでなければ null）。使う持ち物のチェックとスキップのうちいちばん新しい時刻。
+   * 使わない持ち物のチェックは数えない。したくタイマーに間に合ったかの判定に使う（design.md 5.19）
+   */
+  readyAt(day: LocalDate): Date | null {
+    if (!this.isReady(day)) return null;
+    const times = this.items
+      .filter((i) => i.isNeededOn(day))
+      .map((i) => (this.isSkipped(i) ? (i.skippedAt as Date) : (i.checkedAt as Date)).getTime());
+    return new Date(Math.max(...times));
+  }
+
+  /**
    * 対象日に使う持ち物のうち、まだチェックしていないもの（並び順どおり）。
    * 一覧のカードの「あと：帽子、水筒」に使う（design.md 4.1・5.9）
    */
