@@ -1213,12 +1213,14 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'sobu-line',     name: '総武線',     kind: 'train', image: 'vehicles/sobu-line.png',     color: '#FFD400' },
   { id: 'yamanote-line', name: '山手線',     kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32' },
   { id: 'chuo-rapid',    name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png',    color: '#F15A22' },
+  { id: 'romancecar-gse', name: 'ロマンスカー GSE', kind: 'train', image: 'vehicles/romancecar-gse.png', color: '#D8342F' },
+  { id: 'romancecar-mse', name: 'ロマンスカー MSE', kind: 'train', image: 'vehicles/romancecar-mse.png', color: '#4D86C6' },
   { id: 'odakyu-bus',    name: '小田急バス', kind: 'bus',   image: 'vehicles/odakyu-bus.png',    color: '#D7141A' },
   { id: 'keio-bus',      name: '京王バス',   kind: 'bus',   image: 'vehicles/keio-bus.png',      color: '#2B3A8A' },
 ];
 ```
   - **色は各路線のラインカラーに合わせる**（Q-A18 回答）。上の値は一般に使われているラインカラーを入れたもの。実装時に各社の路線図・駅の案内の色と見比べ、ずれていれば直す（色の値は事実の確認が要るので、実装のステップ 3 で確認する）。新幹線はラインカラーが無いので車体の帯の色、バスは車体の帯の色に近い色にする。`image` は `import.meta.env.BASE_URL` を前に付けて使う。
-- 画像 `public/vehicles/<id>.png`（**配置済み**）: **いらすとや**のイラストを、実物の車両の色に近づける加工（帯の色の置き換えなど）をしてリポジトリに入れた。高さ 112px・背景透過・先頭が左向き。**電車は先頭車・中間車・最後尾の車両をつないだ編成**にする（通勤電車は3両、新幹線は4両。中間車は同じイラストの車体部分から作り、最後尾は先頭車を左右反転したもの。元の先頭車の画像は `assets/vehicles-src/`、つなぐ処理は `scripts/compose_trains.py`）。出典・加工内容・手順は `docs/vehicles.md`。**会社のロゴ・マーク・実在の写真は入れない**（ロゴの入った絵は使わない）。後で同じファイル名で差し替えれば表示が変わる。
+- 画像 `public/vehicles/<id>.png`（**配置済み**）: **いらすとや**のイラスト（ロマンスカー GSE・MSE は自分で描いた絵）を、実物の車両の色に近づける加工（帯の色の置き換えなど）をしてリポジトリに入れた。高さ 112px・背景透過・先頭が左向き。**電車は先頭車・中間車・最後尾の車両をつないだ編成**にする（通勤電車は3両、新幹線とロマンスカーは4両。中間車は同じイラストの車体部分から作り、最後尾は先頭車を左右反転したもの。元の先頭車の画像は `assets/vehicles-src/`、つなぐ処理は `scripts/compose_trains.py`）。出典・加工内容・手順は `docs/vehicles.md`。**会社のロゴ・マーク・実在の写真は入れない**（ロゴの入った絵は使わない）。後で同じファイル名で差し替えれば表示が変わる。
 - **1台だけ走る**: 走るのはいつも1台だけ。電車・バスの全車両から**ランダム**に選ぶ（1台走り終えるごとに選び直す。同じ車両が2回続かないようにする）。帯は1段で、走る車両に合わせて線路か道路を描く。
 - **線路と道路**:
   - **線路**: 枕木（茶色の短い縦線のくり返し）と2本のレール（灰色の線）。電車（`kind: 'train'`）はここを走る。車輪がレールの上に乗る高さに合わせる。

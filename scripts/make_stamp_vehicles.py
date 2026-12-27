@@ -29,8 +29,6 @@ SOURCES = {
     'tsubame': 'shinkansen_n800_tsubame.png',
     'mizuho-sakura': 'shinkansen_n700_mizuho_sakura.png',
     'romancecar': 'train_romancecar_vse.png',
-    'romancecar-gse': 'romancecar-gse.png',  # 自分で描いた絵（super-view-odoriko と同じ）
-    'romancecar-mse': 'romancecar-mse.png',  # 同上
     'azusa': 'train_e351_azusa.png',
     'super-view-odoriko': 'super-view-odoriko.png',  # 自分で描いた絵。scripts/render_svg.cjs で PNG にして同じフォルダに置く
     'freight': 'train_kamotsu_ressya.png',
@@ -43,6 +41,9 @@ COMMUTERS = {
     'nanbu-line': ('train2_yellow.png', [(0.4, '#FFD400'), (0.35, '#F28C28'), (0.25, '#7A3B2E')]),
     'shinjuku-line': ('train8_green.png', [(0.68, '#A5D11F'), (0.32, '#1F3F8F')]),
 }
+
+# 自分で描いた絵（super-view-odoriko と同じく PNG にして置く）のうち、パレードでも走るので編成にするもの
+DRAWN_TRAINS = ['romancecar-gse', 'romancecar-mse']
 
 
 def fit(im):
@@ -95,8 +96,11 @@ def main(raw):
     for id_, (name, stripes) in COMMUTERS.items():
         im = Image.open(os.path.join(raw, name)).convert('RGBA')
         fit(repaint_band(im, stripes)).save(f'assets/vehicles-src/{id_}.png', optimize=True)
-    subprocess.run([sys.executable, 'scripts/compose_trains.py', *COMMUTERS], check=True)
-    made += [f'public/vehicles/{id_}.png' for id_ in COMMUTERS]
+    for id_ in DRAWN_TRAINS:
+        fit(Image.open(os.path.join(raw, f'{id_}.png')).convert('RGBA')).save(f'assets/vehicles-src/{id_}.png', optimize=True)
+    trains = [*COMMUTERS, *DRAWN_TRAINS]
+    subprocess.run([sys.executable, 'scripts/compose_trains.py', *trains], check=True)
+    made += [f'public/vehicles/{id_}.png' for id_ in trains]
     subprocess.run(['pngquant', '--quality=88-100', '--speed', '1', '--strip', '--force', '--ext', '.png', *made], check=True)
     for path in made:
         print(path, Image.open(path).size, os.path.getsize(path))

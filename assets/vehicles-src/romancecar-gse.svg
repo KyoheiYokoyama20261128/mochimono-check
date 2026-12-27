@@ -10,7 +10,7 @@
       <feMerge><feMergeNode in="d"/><feMergeNode in="t"/></feMerge>
     </filter>
     <clipPath id="body">
-      <path d="M778 48 H300 L262 36 H226 C210 36 200 42 190 52 L172 72 L128 92 L44 168 C28 184 22 196 22 212 V226 Q22 240 38 240 H778 Z"/>
+      <path d="M778 48 H266 L244 36 H226 C210 36 200 42 190 52 L172 72 L128 92 L44 168 C28 184 22 196 22 212 V226 Q22 240 38 240 H778 Z"/>
     </clipPath>
   </defs>
   <g filter="url(#rough)">
@@ -29,7 +29,7 @@
       <!-- 窓の下のバーミリオンオレンジの細い帯 -->
       <path d="M70 188 H800 V198 H60 Z" fill="#ff8a4c"/>
       <!-- 運転席の窓（客席の上） -->
-      <path d="M184 66 L204 46 C208 42 214 41 222 41 H240 V66 Z" fill="#1c3550"/>
+      <path d="M184 66 L204 46 C208 42 214 41 222 41 H236 V66 Z" fill="#1c3550"/>
       <path d="M196 62 L212 46 H222 L206 62 Z" fill="#4f86b5"/>
       <!-- 展望席: 平らな1枚窓の前面、太い銀色の柱、横の大きな窓 -->
       <path d="M128 92 L44 168 L74 172 L150 92 Z" fill="#1679c4"/>
@@ -49,6 +49,6 @@
     <rect x="276" y="84" width="56" height="138" rx="8" fill="none" stroke="#8c1f2b" stroke-width="5"/>
     <rect x="289" y="100" width="30" height="58" rx="5" fill="#5aa6dc"/>
     <!-- 車体の縁 -->
-    <path d="M778 48 H300 L262 36 H226 C210 36 200 42 190 52 L172 72 L128 92 L44 168 C28 184 22 196 22 212 V226 Q22 240 38 240 H778 Z" fill="none" stroke="#7d1c26" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M778 48 H266 L244 36 H226 C210 36 200 42 190 52 L172 72 L128 92 L44 168 C28 184 22 196 22 212 V226 Q22 240 38 240 H778 Z" fill="none" stroke="#7d1c26" stroke-width="5" stroke-linejoin="round"/>
   </g>
 </svg>

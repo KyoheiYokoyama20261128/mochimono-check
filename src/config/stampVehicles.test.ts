@@ -26,15 +26,19 @@ describe('STAMP_VEHICLES（design.md 5.15・5.20）', () => {
     }
   });
 
-  it('パレードで走るのは10種類のまま。どれもスタンプにもある', () => {
-    expect(VEHICLES).toHaveLength(10);
+  it('パレードで走るのは12種類だけ。どれもスタンプにもある', () => {
+    expect(VEHICLES).toHaveLength(12);
     for (const v of VEHICLES) expect(ids).toContain(v.id);
   });
 });
 
 describe('STAMP_ROTATIONS', () => {
   it('2026年までの絵柄は今までと同じ（車両を増やす前の決め方）', () => {
-    const before = (day: LocalDate) => VEHICLES[LocalDate.of(1970, 1, 1).daysBetween(day) % 10]!.id;
+    const old = [
+      'odakyu-line', 'keio-line', 'kagayaki', 'hayabusa', 'komachi',
+      'sobu-line', 'yamanote-line', 'chuo-rapid', 'odakyu-bus', 'keio-bus',
+    ];
+    const before = (day: LocalDate) => old[LocalDate.of(1970, 1, 1).daysBetween(day) % 10];
     for (let day = LocalDate.of(2026, 12, 1); day.compareTo(LocalDate.of(2027, 1, 1)) < 0; day = day.plusDays(1)) {
       expect([day.toString(), stampVehicleId(day, STAMP_ROTATIONS)]).toEqual([day.toString(), before(day)]);
     }

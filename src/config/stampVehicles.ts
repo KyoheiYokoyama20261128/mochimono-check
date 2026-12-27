@@ -3,7 +3,7 @@ import type { StampRotation } from '../domain/stamps/StampBook';
 import { VEHICLES, type Vehicle } from './vehicles';
 
 /**
- * スタンプ（design.md 5.15）と電車図鑑（5.20）の車両。パレードの10種類に、スタンプ・図鑑だけの車両を足したもの。
+ * スタンプ（design.md 5.15）と電車図鑑（5.20）の車両。パレードの12種類に、スタンプ・図鑑だけの車両を足したもの。
  * 画像は public/vehicles/、出典・加工は docs/vehicles.md
  */
 export interface StampVehicle extends Vehicle {
@@ -40,8 +40,8 @@ export const STAMP_VEHICLES: readonly StampVehicle[] = [
   added('tsubame', 'つばめ', '#C4161C', { shinkansen: true }),
   added('mizuho-sakura', 'みずほ・さくら', '#4FA9CF', { shinkansen: true }),
   added('romancecar', 'ロマンスカー VSE', '#D7262E', { reading: 'ブイエスイー' }),
-  added('romancecar-gse', 'ロマンスカー GSE', '#D8342F', { reading: 'ジーエスイー' }),
-  added('romancecar-mse', 'ロマンスカー MSE', '#4D86C6', { reading: 'エムエスイー' }),
+  parade('romancecar-gse', 'ジーエスイー'),
+  parade('romancecar-mse', 'エムエスイー'),
   added('azusa', 'あずさ', '#8E7CC3'),
   added('super-view-odoriko', 'スーパービュー踊り子', '#1FAE9E', { reading: 'おどりこ' }),
   added('freight', '貨物列車', '#8E1F2B', { reading: 'かもつれっしゃ' }),

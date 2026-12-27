@@ -44,6 +44,8 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'sobu-line', name: '総武線', kind: 'train', image: 'vehicles/sobu-line.png', color: '#FFD400', imageWidth: 490 },
   { id: 'yamanote-line', name: '山手線', kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32', imageWidth: 490 },
   { id: 'chuo-rapid', name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png', color: '#F15A22', imageWidth: 490 },
+  { id: 'romancecar-gse', name: 'ロマンスカー GSE', kind: 'train', image: 'vehicles/romancecar-gse.png', color: '#D8342F', imageWidth: 1200 },
+  { id: 'romancecar-mse', name: 'ロマンスカー MSE', kind: 'train', image: 'vehicles/romancecar-mse.png', color: '#4D86C6', imageWidth: 1242 },
   { id: 'odakyu-bus', name: '小田急バス', kind: 'bus', image: 'vehicles/odakyu-bus.png', color: '#D7141A', imageWidth: 261 },
   { id: 'keio-bus', name: '京王バス', kind: 'bus', image: 'vehicles/keio-bus.png', color: '#2B3A8A', imageWidth: 261 },
 ];
