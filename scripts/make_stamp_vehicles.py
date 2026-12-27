@@ -30,6 +30,7 @@ SOURCES = {
     'mizuho-sakura': 'shinkansen_n700_mizuho_sakura.png',
     'romancecar': 'train_romancecar_vse.png',
     'romancecar-gse': 'romancecar-gse.png',  # 自分で描いた絵（super-view-odoriko と同じ）
+    'romancecar-mse': 'romancecar-mse.png',  # 同上
     'azusa': 'train_e351_azusa.png',
     'super-view-odoriko': 'super-view-odoriko.png',  # 自分で描いた絵。scripts/render_svg.cjs で PNG にして同じフォルダに置く
     'freight': 'train_kamotsu_ressya.png',

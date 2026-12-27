@@ -86,8 +86,8 @@ test('台紙のスタンプをタップすると車両の名前が出る。電�
   await expect(book.getByText('けいおうバス')).toBeVisible();
 
   await book.getByRole('button', { name: 'でんしゃずかん' }).click();
-  await expect(book.getByText('32しゅるいのうち 2しゅるい')).toBeVisible();
-  await expect(book.getByRole('img', { name: 'まだ もらっていない でんしゃ' })).toHaveCount(30);
+  await expect(book.getByText('33しゅるいのうち 2しゅるい')).toBeVisible();
+  await expect(book.getByRole('img', { name: 'まだ もらっていない でんしゃ' })).toHaveCount(31);
   await expect(book.getByText('3かい もらったよ。あと 2かいで きん')).toBeVisible();
   await expect(book.getByRole('button', { name: '小田急バス ぎん 3かい' })).toHaveAttribute('aria-pressed', 'true');
   await book.getByRole('button', { name: '京王バス どう 1かい' }).click();
