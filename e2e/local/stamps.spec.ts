@@ -67,6 +67,33 @@ test('10個目のスタンプの日は「スタンプ 10こ たまったよ！�
   await expect(book.getByRole('img', { name: /^12月11日 / })).toBeVisible();
 });
 
+test('台紙のスタンプをタップすると車両の名前が出る。電車図鑑は、もらった車両だけ名前とメダルが出る', async ({ page }) => {
+  // 2026年は10種類を1日ずつ。12/1・12/11・12/21 は小田急バス、12/2 は京王バス
+  await page.addInitScript(() => {
+    const days = ['01', '02', '11', '21'];
+    const stamps = days.map((d) => ({ day: `2026-12-${d}`, stampedAt: '2026-12-01T10:00:00.000Z' }));
+    localStorage.setItem('mochimono-check:stamps:v1', JSON.stringify({ schemaVersion: 1, stamps }));
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: /スタンプ帳 4こ/ }).click();
+  const book = page.getByRole('dialog', { name: 'スタンプ帳' });
+  // 開いたときは、いちばん新しいスタンプの名前
+  await expect(book.getByText('12月21日の スタンプ')).toBeVisible();
+  await expect(book.getByText('小田急バス', { exact: true })).toBeVisible();
+  await book.getByRole('button', { name: /^12月2日 / }).click();
+  await expect(book.getByText('12月2日の スタンプ')).toBeVisible();
+  await expect(book.getByText('京王バス', { exact: true })).toBeVisible();
+  await expect(book.getByText('けいおうバス')).toBeVisible();
+
+  await book.getByRole('button', { name: 'でんしゃずかん' }).click();
+  await expect(book.getByText('30しゅるいのうち 2しゅるい')).toBeVisible();
+  await expect(book.getByRole('img', { name: 'まだ もらっていない でんしゃ' })).toHaveCount(28);
+  await expect(book.getByText('3かい もらったよ。あと 2かいで きん')).toBeVisible();
+  await expect(book.getByRole('button', { name: '小田急バス ぎん 3かい' })).toHaveAttribute('aria-pressed', 'true');
+  await book.getByRole('button', { name: '京王バス どう 1かい' }).click();
+  await expect(book.getByText('1かい もらったよ。あと 2かいで ぎん')).toBeVisible();
+});
+
 for (const sky of [true, false]) {
   test(`「視差効果を減らす」の端末でも、10個目のお祝いの電車は旗を引いて走り、台紙もシートも閉じられる（空模様${sky ? 'あり' : 'なし'}）`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -3,7 +3,8 @@ import type { HornKind } from '../application/SoundFeedback';
 /** 電車パレードの車両（design-advice.md 5.3。画像は public/vehicles/、出典・加工は docs/vehicles.md） */
 export type VehicleKind = 'train' | 'bus';
 
-export interface VehicleConfig {
+/** 車両の名前と絵（パレード・スタンプ・電車図鑑で共通） */
+export interface Vehicle {
   id: string;
   name: string;
   kind: VehicleKind;
@@ -13,16 +14,20 @@ export interface VehicleConfig {
   color: string;
   /** 2色目（新幹線の帯など） */
   accentColor?: string;
-  /** 画像の幅（px。高さはどれも 112px）。走る時間の計算に使う。画像を作り直したら合わせる（テストで確かめる） */
-  imageWidth: number;
-  /** 走る速さ（画面上の px/秒）。省略時は種類ごとの既定（PARADE_TIMING.speed） */
-  speed?: number;
   /** 新幹線。タップの汽笛を新幹線の音にする（hornOf。Q-A47） */
   shinkansen?: boolean;
 }
 
+/** 電車パレードで走る車両。スタンプ・電車図鑑だけの車両は stampVehicles.ts（パレードには足さない。design.md Q37） */
+export interface VehicleConfig extends Vehicle {
+  /** 画像の幅（px。高さはどれも 112px）。走る時間の計算に使う。画像を作り直したら合わせる（テストで確かめる） */
+  imageWidth: number;
+  /** 走る速さ（画面上の px/秒）。省略時は種類ごとの既定（PARADE_TIMING.speed） */
+  speed?: number;
+}
+
 /** タップで鳴らす汽笛の種類（design-advice.md 5.3・Q-A47）。バスはバス、新幹線は新幹線、ほかは在来線 */
-export function hornOf(vehicle: Pick<VehicleConfig, 'kind' | 'shinkansen'>): HornKind {
+export function hornOf(vehicle: Pick<Vehicle, 'kind' | 'shinkansen'>): HornKind {
   if (vehicle.kind === 'bus') return 'horn-bus';
   return vehicle.shinkansen === true ? 'horn-shinkansen' : 'horn-local';
 }

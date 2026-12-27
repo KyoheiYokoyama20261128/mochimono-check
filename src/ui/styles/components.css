@@ -2280,10 +2280,17 @@
   white-space: nowrap;
 }
 
+/* 上下の余白は中で持つ（固定した車両・［閉じる］の外側に中身が見えないように） */
+.modal__body:has(> .stamp-book) {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 .stamp-book {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding-top: var(--space-5);
 }
 
 .stamp-book__total {
@@ -2294,8 +2301,8 @@
 
 .stamp-book__card {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: var(--space-3) var(--space-2);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-1);
   margin: 0;
   padding: var(--space-4) var(--space-2);
   border: 2px solid var(--color-border);
@@ -2309,6 +2316,12 @@
   justify-content: center;
 }
 
+/* 狭い画面では5つ並ぶように丸を少し小さくする */
+.stamp-book__cell .stamp__circle {
+  width: min(56px, 15vw);
+  height: min(56px, 15vw);
+}
+
 .stamp-book__nav {
   display: flex;
   align-items: center;
@@ -2320,6 +2333,226 @@
   color: var(--color-text-muted);
   font-size: 15px;
   font-weight: 700;
+}
+
+/* 台紙と電車図鑑の切り替え */
+.stamp-book__views {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.stamp-book__view {
+  flex: 1;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.stamp-book__view--active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+/* 押したスタンプ。タップで名前を出す。選んでいるものは下地と日付の色で示す */
+.stamp-book__stamp {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: inherit;
+}
+
+.stamp-book__stamp[aria-pressed='true'],
+.zukan__cell[aria-pressed='true'] {
+  background: var(--color-accent-soft);
+}
+
+.stamp-book__stamp[aria-pressed='true'] .stamp__date {
+  color: var(--color-accent-strong);
+}
+
+/* 図鑑は長いので、［閉じる］はいつも見えるように下に固定する */
+.stamp-book__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--space-2) 0 calc(var(--space-4) + var(--safe-bottom));
+  background: var(--color-surface);
+}
+
+/* 選んだ車両。下までスクロールしてもいつも見える */
+.stamp-book__selected {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-2) 0;
+  background: var(--color-surface);
+}
+
+/* 選んだ車両の絵と名前。高さは変えない（選び直しても並びが動かない） */
+.vehicle-card {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.vehicle-card__stage {
+  display: flex;
+  align-items: flex-end;
+  height: 84px;
+  padding: 0 var(--space-3) 8px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  /* 線路の代わりの1本の線 */
+  background:
+    linear-gradient(#8a9096, #8a9096) bottom 5px center / 100% 3px no-repeat,
+    color-mix(in srgb, var(--stamp-color) 14%, white);
+}
+
+/* 短い車両は真ん中、長い編成は先頭を左にそろえて右をはみ出させる */
+.vehicle-card__stage img {
+  flex: none;
+  height: 60px;
+  max-width: none;
+  margin: 0 auto;
+}
+
+.vehicle-card__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 var(--space-2);
+  margin: var(--space-1) 0 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.vehicle-card__reading {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.vehicle-card__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ---- 電車図鑑（design.md 5.20） ---- */
+.zukan__legend {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.zukan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zukan__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) 2px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: inherit;
+}
+
+.zukan__cell .stamp__circle {
+  border-width: 4px;
+  border-color: var(--medal);
+  width: 64px;
+  height: 64px;
+  transform: none;
+}
+
+.zukan__cell .stamp__image {
+  height: 34px;
+}
+
+.zukan__cell--bronze {
+  --medal: #b87333;
+  --medal-soft: #f0d3b5;
+  --medal-text: #5f3210;
+}
+
+.zukan__cell--silver {
+  --medal: #94a0a9;
+  --medal-soft: #e3e8ec;
+  --medal-text: #38434b;
+}
+
+.zukan__cell--gold {
+  --medal: #e0ac00;
+  --medal-soft: #ffe58a;
+  --medal-text: #574000;
+}
+
+.zukan__medal {
+  position: relative;
+  margin-top: -12px;
+  padding: 1px 10px;
+  border: 1.5px solid var(--medal);
+  border-radius: 999px;
+  background: var(--medal-soft);
+  color: var(--medal-text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.zukan__name {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* まだの車両は影だけ */
+.zukan__cell--unknown {
+  --medal: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.zukan__cell--unknown .stamp__circle {
+  border-style: dashed;
+  background: transparent;
+}
+
+.zukan__cell--unknown .stamp__image {
+  filter: brightness(0);
+  opacity: 0.22;
+}
+
+@media (prefers-color-scheme: dark) {
+  .zukan__cell--unknown .stamp__image {
+    filter: brightness(0) invert(1);
+  }
 }
 
 /* 一覧の［スタンプ帳 12こ］ */
