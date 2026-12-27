@@ -72,6 +72,12 @@ export class StampBook {
     return StampBook.of([...this.stamps, { day, stampedAt: now }]);
   }
 
+  /** もう1冊のスタンプを足した新しい帳面（バックアップの復元。design.md 5.21）。今ある日はそのまま残し、無い日だけ足す */
+  merge(other: StampBook): StampBook {
+    const added = other.stamps.filter((s) => !this.has(s.day));
+    return added.length === 0 ? this : StampBook.of([...this.stamps, ...added]);
+  }
+
   /** 日付の順で何番目か（1から）。その日のスタンプが無ければ null */
   ordinalOf(day: LocalDate): number | null {
     const i = this.stamps.findIndex((s) => s.day.equals(day));

@@ -19,7 +19,7 @@ import type {
 } from './ChecklistDto';
 import { ChecklistMapper } from './ChecklistMapper';
 import { CorruptDataError, NewerSchemaVersionError, UnsupportedSchemaVersionError } from './errors';
-import { JsonChecklistSerializer } from './JsonChecklistSerializer';
+import { JsonBackupSerializer } from './JsonBackupSerializer';
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 28, 7, 0) + m * 60_000);
 
@@ -392,19 +392,20 @@ describe('ChecklistMapper.toStorageRoot / rawChecklistsFromRoot', () => {
   });
 });
 
-describe('JsonChecklistSerializer', () => {
-  const serializer = new JsonChecklistSerializer();
+describe('JsonBackupSerializer のリストの部分', () => {
+  const serializer = new JsonBackupSerializer();
+  const deserialize = (json: string) => serializer.deserialize(json).checklists;
 
   it('serialize → deserialize で同じ内容に戻る', () => {
     const lists = [sample(), Checklist.create({ id: 'c2', name: '旅行', now: at(9) })];
-    const json = serializer.serialize(lists, at(10));
+    const json = serializer.serialize({ checklists: lists, sources: null, settings: null, stamps: null }, at(10));
     expect(JSON.parse(json)).toMatchObject({ schemaVersion: 7, exportedAt: '2026-11-28T07:10:00.000Z' });
-    expect(serializer.deserialize(json).map((c) => c.toSnapshot())).toEqual(lists.map((c) => c.toSnapshot()));
+    expect(deserialize(json).map((c) => c.toSnapshot())).toEqual(lists.map((c) => c.toSnapshot()));
   });
 
   it('第1段階（v1）のバックアップを読み込める', () => {
     const v1Backup = { schemaVersion: 1, exportedAt: '2026-11-27T12:00:00.000Z', checklists: [validDtoV1()] };
-    const [c] = serializer.deserialize(JSON.stringify(v1Backup));
+    const [c] = deserialize(JSON.stringify(v1Backup));
     expect(c?.name).toBe('保育園');
     expect(c?.items).toHaveLength(2);
     expect(c?.lastResetBy).toBeNull();
@@ -413,21 +414,21 @@ describe('JsonChecklistSerializer', () => {
 
   it('v2 のバックアップを読み込める（アイコンなし）', () => {
     const v2Backup = { schemaVersion: 2, exportedAt: '2026-11-28T12:00:00.000Z', checklists: [validDtoV2()] };
-    const [c] = serializer.deserialize(JSON.stringify(v2Backup));
+    const [c] = deserialize(JSON.stringify(v2Backup));
     expect(c?.items.map((i) => i.icon)).toEqual([null, null]);
     expect(c?.lastResetBy).toBe('member-mama');
   });
 
   it('v3 のバックアップを読み込める（曜日なし＝毎日）', () => {
     const v3Backup = { schemaVersion: 3, exportedAt: '2026-12-04T12:00:00.000Z', checklists: [validDtoV3()] };
-    const [c] = serializer.deserialize(JSON.stringify(v3Backup));
+    const [c] = deserialize(JSON.stringify(v3Backup));
     expect(c?.items.map((i) => i.weekdays)).toEqual([null, null]);
     expect(c?.hasScheduledItems()).toBe(false);
   });
 
   it('v4 のバックアップを読み込める（今回だけの持ち物なし）', () => {
     const v4Backup = { schemaVersion: 4, exportedAt: '2026-12-05T12:00:00.000Z', checklists: [validDtoV4()] };
-    const [c] = serializer.deserialize(JSON.stringify(v4Backup));
+    const [c] = deserialize(JSON.stringify(v4Backup));
     expect(c?.items.map((i) => i.onlyOn)).toEqual([null, null]);
     expect(c?.items.map((i) => i.weekdays)).toEqual([null, [1, 4]]);
   });
@@ -435,7 +436,7 @@ describe('JsonChecklistSerializer', () => {
   it('v5 のバックアップを読み込める（リストの並び順は作成日時の順）', () => {
     const later = { ...validDtoV5(), id: 'c-later', name: '旅行', createdAt: '2026-11-29T00:00:00.000Z' };
     const v5Backup = { schemaVersion: 5, exportedAt: '2026-12-06T12:00:00.000Z', checklists: [later, validDtoV5()] };
-    const lists = serializer.deserialize(JSON.stringify(v5Backup));
+    const lists = deserialize(JSON.stringify(v5Backup));
     expect(lists.map((c) => [c.name, c.sortOrder])).toEqual([
       ['旅行', 2000],
       ['保育園', 1000],

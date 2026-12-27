@@ -1,7 +1,5 @@
-import type { Checklist } from '../domain/checklist/Checklist';
-import type { ChecklistRepository } from '../domain/checklist/ChecklistRepository';
 import type { Clock } from '../domain/shared/Clock';
-import type { ChecklistSerializer } from './ChecklistSerializer';
+import { summarizeBackup, type BackupContents, type BackupSerializer, type BackupStore, type BackupSummary } from './backup/BackupContents';
 import { SerialExecutor } from './SerialExecutor';
 
 /** バックアップファイルを読み込めなかった（JSON・形式・内容の不正）。データは何も変更されていない */
@@ -22,35 +20,51 @@ export function backupFileName(now: Date): string {
 }
 
 /**
- * バックアップの書き出し・読み込み。
- * JSON 形式の変換は ChecklistSerializer として受け取る（application から infrastructure の Mapper を直接 import できないため）。
- * 全置き換えは ChecklistService と共有の SerialExecutor で実行する（design.md 2.3）。
+ * バックアップの書き出し・読み込み（design.md 5.21。リスト・登録した資料・設定・スタンプ）。
+ * JSON 形式の変換は BackupSerializer、保存先をまたぐ読み書きは BackupStore として受け取る
+ * （application から infrastructure を直接 import できないため）。
+ * 書き出し・置き換えは ChecklistService・AdviceSettingsService と共有の SerialExecutor で実行する（design.md 2.3・5.21）。
  */
 export class BackupService {
   constructor(
-    private readonly repo: ChecklistRepository,
+    private readonly store: BackupStore,
     private readonly clock: Clock,
-    private readonly serializer: ChecklistSerializer,
+    private readonly serializer: BackupSerializer,
     /** ChecklistService と同じインスタンスを渡す（実行中の消し込みが復元の後に保存されないように） */
     private readonly serial: SerialExecutor = new SerialExecutor(),
+    /** AdviceSettingsService と同じインスタンスを渡す（設定の保存の途中で書き出し・復元をしないように） */
+    private readonly settingsSerial: SerialExecutor = new SerialExecutor(),
   ) {}
 
-  /** 全リストを保存形式（5章）と同じJSON文字列にする */
+  /** 全部を1つの JSON 文字列にする */
   async exportAll(): Promise<{ fileName: string; json: string }> {
     const now = this.clock.now();
-    const checklists = await this.repo.findAll();
-    return { fileName: backupFileName(now), json: this.serializer.serialize(checklists, now) };
+    const contents = await this.exclusively(() => this.store.load());
+    return { fileName: backupFileName(now), json: this.serializer.serialize(contents, now) };
   }
 
-  /** JSON文字列を検証し、全リストを置き換える。検証に失敗したら何も変更せず BackupImportError */
-  async importReplacingAll(json: string): Promise<{ checklistCount: number }> {
-    const checklists = this.parse(json);
+  /** JSON 文字列を検証して、何が入っているかを返す（何も変更しない）。不正なら BackupImportError */
+  inspect(json: string): BackupSummary {
+    return summarizeBackup(this.parse(json));
+  }
+
+  /**
+   * JSON 文字列を検証し、リスト・資料・設定を置き換える（スタンプは足すだけ。ファイルに無い部分は変えない）。
+   * 検証に失敗したら何も変更せず BackupImportError
+   */
+  async importReplacingAll(json: string): Promise<BackupSummary> {
+    const contents = this.parse(json);
     // 実行中・受付済みの変更が終わってから置き換える（後から古い内容で上書きされないように）
-    await this.serial.run(() => this.repo.replaceAll(checklists));
-    return { checklistCount: checklists.length };
+    await this.exclusively(() => this.store.restore(contents));
+    return summarizeBackup(contents);
   }
 
-  private parse(json: string): Checklist[] {
+  /** リスト・設定の、実行中・受付済みの変更が終わってから実行する（設定の変更の中からリストの変更は呼ばないので、待ち合いにはならない） */
+  private exclusively<T>(task: () => Promise<T>): Promise<T> {
+    return this.serial.run(() => this.settingsSerial.run(task));
+  }
+
+  private parse(json: string): BackupContents {
     try {
       return this.serializer.deserialize(json);
     } catch (e) {

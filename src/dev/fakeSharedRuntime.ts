@@ -32,7 +32,8 @@ import { BrowserBackupFileGateway } from '../infrastructure/backup/BackupFileGat
 import { BrowserConnectionStatus } from '../infrastructure/BrowserConnectionStatus';
 import { BrowserLifecycle } from '../infrastructure/BrowserLifecycle';
 import { LocalUploadStateStorage } from '../infrastructure/LocalUploadStateStorage';
-import { JsonChecklistSerializer } from '../infrastructure/serialization/JsonChecklistSerializer';
+import { JsonBackupSerializer } from '../infrastructure/serialization/JsonBackupSerializer';
+import { SupabaseBackupStore } from '../infrastructure/supabase/SupabaseBackupStore';
 import { SupabaseChecklistRepository } from '../infrastructure/supabase/SupabaseChecklistRepository';
 import { SupabaseRowMapper } from '../infrastructure/supabase/SupabaseRowMapper';
 import { SystemClock } from '../infrastructure/SystemClock';
@@ -41,6 +42,7 @@ import { UuidGenerator } from '../infrastructure/UuidGenerator';
 import { FakeAuthGateway } from '../testing/FakeAuthGateway';
 import { FakeChecklistRemoteApi } from '../testing/FakeChecklistRemoteApi';
 import { FakeAdviceRemoteApi } from '../testing/FakeAdviceRemoteApi';
+import { FakeBackupRemoteApi } from '../testing/FakeBackupRemoteApi';
 import { FakeInfoRemoteApi } from '../testing/FakeInfoRemoteApi';
 import { SupabaseInfoRepository } from '../infrastructure/supabase/SupabaseInfoRepository';
 import { createAdviceServices } from '../compositionAdvice';
@@ -271,6 +273,7 @@ export function createFakeAppRuntime(): AppRuntime {
   ]);
   const infoApi = withNetwork(new FakeInfoRemoteApi(), ['fetchSources']);
   const stampApi = withNetwork(new FakeStampRemoteApi(), ['fetchStamps']);
+  const backupApi = new FakeBackupRemoteApi(api, infoApi, adviceApi, stampApi);
   // 通知は中継サーバーが無いので使えない（設定の画面の「この端末」は「通知の準備ができていません」系の表示になる）
   const push = createPushService({
     relayUrl: undefined,
@@ -288,13 +291,23 @@ export function createFakeAppRuntime(): AppRuntime {
       share,
       createHouseholdServices(m: Membership): Services {
         const repository = new SupabaseChecklistRepository(api, m.householdId, { lifecycle });
+        const stampRepository = new SupabaseStampRepository(stampApi, m.householdId, { lifecycle });
+        const settingsRepository = new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle });
+        const infoRepository = new SupabaseInfoRepository(infoApi, m.householdId, { lifecycle });
+        const backupStore = new SupabaseBackupStore(backupApi, m.householdId, {
+          checklists: repository,
+          info: infoRepository,
+          settings: settingsRepository,
+          stamps: stampRepository,
+        });
         const serial = new SerialExecutor();
+        const settingsSerial = new SerialExecutor();
         const member = new FixedCurrentMemberProvider(m.member.id);
         // 本物の save_info_source と同じく、登録・更新した人は呼び出した本人（世帯に入った自分）にする
         infoApi.memberId = m.member.id;
         return {
           checklistService: new ChecklistService(repository, clock, ids, serial, member),
-          backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
+          backupService: new BackupService(backupStore, clock, new JsonBackupSerializer(), serial, settingsSerial),
           clock,
           backupFiles,
           sound,
@@ -303,11 +316,12 @@ export function createFakeAppRuntime(): AppRuntime {
           device,
           prepTimer,
           share,
-          stamps: new StampService(new SupabaseStampRepository(stampApi, m.householdId, { lifecycle }), clock),
+          stamps: new StampService(stampRepository, clock),
           advice: createAdviceServices({
             repository: new SupabaseAdviceRepository(adviceApi, m.householdId, { lifecycle }),
-            settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, m.householdId, { lifecycle }),
-            infoRepository: new SupabaseInfoRepository(infoApi, m.householdId, { lifecycle }),
+            settingsRepository,
+            settingsSerial,
+            infoRepository,
             clock,
             ids,
             member,

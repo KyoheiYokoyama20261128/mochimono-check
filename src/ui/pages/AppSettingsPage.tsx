@@ -1,11 +1,13 @@
 import { useId, useState } from 'react';
 import type { SoundServices } from '../../composition';
 import { Link, useNavigate } from 'react-router';
+import type { BackupSummary } from '../../application/backup/BackupContents';
 import type { AdviceSettingsService } from '../../application/advice/AdviceSettingsService';
 import { BIRTHDAYS_MAX, type Birthday } from '../../domain/advice/birthdays';
 import { BirthdaySheet } from '../components/BirthdaySheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
+import { restoreConfirmMessage } from '../format/backupFormat';
 import { errorMessage } from '../format/errorMessage';
 import { FORWARD, type NavState } from '../navigation';
 import { ChevronRightIcon } from '../components/icons';
@@ -22,7 +24,7 @@ export function AppSettingsPage() {
   const navigate = useNavigate();
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ name: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ name: string; text: string; summary: BackupSummary } | null>(null);
 
   const exportBackup = async () => {
     setBusy(true);
@@ -43,7 +45,13 @@ export function AppSettingsPage() {
     // ファイル選択はクリック処理の中で同期的に開く
     backupFiles.pick().then(
       (file) => {
-        if (file) setPending(file);
+        if (file === null) return;
+        // 読めないファイルは、確認ダイアログを出さずに知らせる（5.21）
+        try {
+          setPending({ ...file, summary: backupService.inspect(file.text) });
+        } catch (e) {
+          setNotice({ kind: 'error', text: errorMessage(e) });
+        }
       },
       () => setNotice({ kind: 'error', text: 'ファイルを読み込めませんでした' }),
     );
@@ -51,10 +59,10 @@ export function AppSettingsPage() {
 
   const restore = async () => {
     if (pending === null) return;
-    const { checklistCount } = await backupService.importReplacingAll(pending.text);
+    const restored = await backupService.importReplacingAll(pending.text);
     setPending(null);
-    // 復元後は一覧へ（4.2）。件数は一覧画面で知らせる
-    void navigate('/', { replace: true, state: { restoredCount: checklistCount } satisfies NavState });
+    // 復元後は一覧へ（4.2）。何を復元したかは一覧画面で知らせる
+    void navigate('/', { replace: true, state: { restored } satisfies NavState });
   };
 
   return (
@@ -141,8 +149,9 @@ export function AppSettingsPage() {
             バックアップを書き出す
           </h2>
           <p className="card__text">
-            すべてのリストを1つのファイルに保存します。iPhone では共有メニューから「“ファイル”に保存」を選べます。
+            リスト・登録した資料・設定・スタンプを1つのファイルに保存します。iPhone では共有メニューから「“ファイル”に保存」を選べます。
           </p>
+          <p className="card__text">おたよりなどの内容も入るので、ファイルを送る相手に気をつけてください。</p>
           <button type="button" className="button button--primary" onClick={() => void exportBackup()} disabled={busy}>
             書き出す
           </button>
@@ -154,8 +163,8 @@ export function AppSettingsPage() {
           </h2>
           <p className="card__text">
             {shared
-              ? '書き出したファイルを選ぶと、世帯のリストをすべて置き換えます。'
-              : '書き出したファイルを選ぶと、今のデータをすべて置き換えます。'}
+              ? '書き出したファイルを選ぶと、世帯のリスト・登録した資料・設定をすべて置き換えます。スタンプは消えません。'
+              : '書き出したファイルを選ぶと、今のリスト・登録した資料・設定をすべて置き換えます。スタンプは消えません。'}
           </p>
           <button type="button" className="button button--secondary" onClick={pickBackup} disabled={busy}>
             ファイルを選んで復元
@@ -182,13 +191,7 @@ export function AppSettingsPage() {
       <ConfirmDialog
         open={pending !== null}
         title="バックアップから復元しますか？"
-        message={
-          pending === null
-            ? undefined
-            : shared
-              ? `世帯のリストがすべて「${pending.name}」の内容に置き換わります。パートナーの端末にも反映されます。`
-              : `今のデータは消えます。「${pending.name}」の内容にすべて置き換えます。`
-        }
+        message={pending === null ? undefined : restoreConfirmMessage(pending.name, pending.summary, Boolean(shared))}
         confirmLabel="復元する"
         danger
         onConfirm={restore}

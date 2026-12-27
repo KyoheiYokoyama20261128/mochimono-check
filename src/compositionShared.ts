@@ -25,7 +25,9 @@ import { BrowserBackupFileGateway } from './infrastructure/backup/BackupFileGate
 import { BrowserConnectionStatus } from './infrastructure/BrowserConnectionStatus';
 import { BrowserLifecycle } from './infrastructure/BrowserLifecycle';
 import { LocalUploadStateStorage } from './infrastructure/LocalUploadStateStorage';
-import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
+import { JsonBackupSerializer } from './infrastructure/serialization/JsonBackupSerializer';
+import { SupabaseBackupRemoteApi } from './infrastructure/supabase/BackupRemoteApi';
+import { SupabaseBackupStore } from './infrastructure/supabase/SupabaseBackupStore';
 import type { SupabaseConfig } from './infrastructure/supabase/config';
 import { SupabaseAuthGateway } from './infrastructure/supabase/SupabaseAuthGateway';
 import { SupabaseChecklistRemoteApi } from './infrastructure/supabase/SupabaseChecklistRemoteApi';
@@ -61,6 +63,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const adviceApi = new SupabaseAdviceRemoteApi(client);
   const infoApi = new SupabaseInfoRemoteApi(client);
   const stampApi = new SupabaseStampRemoteApi(client);
+  const backupApi = new SupabaseBackupRemoteApi(client);
   const auth = new AuthService(new SupabaseAuthGateway(client.auth));
   const household = new HouseholdService(
     new SupabaseHouseholdGateway(client),
@@ -95,11 +98,21 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
     share,
     createHouseholdServices(membership: Membership): Services {
       const repository = new SupabaseChecklistRepository(api, membership.householdId, { lifecycle });
+      const stampRepository = new SupabaseStampRepository(stampApi, membership.householdId, { lifecycle });
+      const settingsRepository = new SupabaseAdviceSettingsRepository(adviceApi, membership.householdId, { lifecycle });
+      const infoRepository = new SupabaseInfoRepository(infoApi, membership.householdId, { lifecycle });
+      const backupStore = new SupabaseBackupStore(backupApi, membership.householdId, {
+        checklists: repository,
+        info: infoRepository,
+        settings: settingsRepository,
+        stamps: stampRepository,
+      });
       const serial = new SerialExecutor();
+      const settingsSerial = new SerialExecutor();
       const member = new FixedCurrentMemberProvider(membership.member.id);
       return {
         checklistService: new ChecklistService(repository, clock, ids, serial, member),
-        backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
+        backupService: new BackupService(backupStore, clock, new JsonBackupSerializer(), serial, settingsSerial),
         clock,
         backupFiles,
         sound,
@@ -109,12 +122,13 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         prepTimer,
         share,
         // スタンプ帳は世帯で1冊（design.md 5.15）
-        stamps: new StampService(new SupabaseStampRepository(stampApi, membership.householdId, { lifecycle }), clock),
+        stamps: new StampService(stampRepository, clock),
         // 登録情報・設定・アドバイスは世帯で共有（design-advice.md 2.6）
         advice: createAdviceServices({
           repository: new SupabaseAdviceRepository(adviceApi, membership.householdId, { lifecycle }),
-          settingsRepository: new SupabaseAdviceSettingsRepository(adviceApi, membership.householdId, { lifecycle }),
-          infoRepository: new SupabaseInfoRepository(infoApi, membership.householdId, { lifecycle }),
+          settingsRepository,
+          settingsSerial,
+          infoRepository,
           clock,
           ids,
           member,

@@ -105,7 +105,7 @@ mochimono-check/
     │   ├── ChecklistService.ts
     │   ├── ChecklistService.test.ts     # InMemoryRepository を使ったテスト
     │   ├── BackupService.ts             # バックアップの書き出し・読み込み
-    │   ├── ChecklistSerializer.ts       # JSON⇔ドメインの変換インターフェース（実装は infrastructure）
+    │   ├── backup/                      # BackupContents・BackupStore・BackupSerializer（5.21。実装は infrastructure）
     │   ├── BackupService.test.ts
     │   ├── (第2段階) errors.ts / CurrentMemberProvider.ts / ConnectionStatus.ts / SharedSessionController.ts
     │   ├── SoundFeedback.ts             # 効果音のインターフェース SoundPlayer / SoundPreferenceStore（4.6。実装は infrastructure/sound）
@@ -124,7 +124,8 @@ mochimono-check/
     │   │   ├── ChecklistMapper.test.ts
     │   │   └── migrations.ts            # schemaVersion の移行
     │   ├── backup/
-    │   │   └── BackupFileGateway.ts     # ファイル保存（共有シート/ダウンロード）・ファイル選択
+    │   │   ├── BackupFileGateway.ts     # ファイル保存（共有シート/ダウンロード）・ファイル選択
+    │   │   └── RepositoryBackupStore.ts # ローカルモードのまとめて読む・置き換える（5.21。共有モードは supabase/SupabaseBackupStore.ts）
     │   ├── (第2段階) supabase/          # config・クライアント・行の型・Mapper・差分・RemoteApi・
     │   │                                #   SupabaseChecklistRepository・Auth/Household ゲートウェイ（9.9）
     │   ├── (第2段階) BrowserLifecycle.ts / BrowserConnectionStatus.ts / LocalUploadStateStorage.ts / TextShareGateway.ts
@@ -311,26 +312,38 @@ export class ChecklistService {
 #### `BackupService`（Q7 回答で追加）
 
 ```ts
-export class BackupService {
+/** バックアップに入れるもの（5.21）。リスト以外は、古いバックアップには無い（null = 復元で変えない） */
+interface BackupContents {
+  checklists: readonly Checklist[];
+  sources: readonly InfoSourceEntry[] | null;
+  settings: AdviceSettings | null;
+  stamps: StampBook | null;
+}
+
+class BackupService {
   constructor(
-    private readonly repo: ChecklistRepository,
+    private readonly store: BackupStore, // まとめて読む・まとめて置き換える（実装は infrastructure）
     private readonly clock: Clock,
-    private readonly serializer: ChecklistSerializer, // JSONの解析・移行・検証（実装: infrastructure の JsonChecklistSerializer）
+    private readonly serializer: BackupSerializer, // JSONの解析・移行・検証（実装: infrastructure の JsonBackupSerializer）
     private readonly serial: SerialExecutor = new SerialExecutor(), // ChecklistService と共有する
+    private readonly settingsSerial: SerialExecutor = new SerialExecutor(), // AdviceSettingsService と共有する
   ) {}
 
-  /** 全リストを保存形式（5章）と同じJSON文字列にする */
+  /** 全部を1つのJSON文字列にする */
   exportAll(): Promise<{ fileName: string; json: string }>;
 
-  /** JSON文字列を検証し、全リストを置き換える。検証に失敗したら何も変更せずエラー */
-  importReplacingAll(json: string): Promise<{ checklistCount: number }>;
+  /** JSON文字列を検証して、何が入っているかを返す（確認ダイアログ用。何も変更しない）。不正なら BackupImportError */
+  inspect(json: string): BackupSummary;
+
+  /** JSON文字列を検証し、置き換える。検証に失敗したら何も変更せずエラー */
+  importReplacingAll(json: string): Promise<BackupSummary>;
 }
 ```
 
 - ファイル名: `mochimono-check-backup-YYYYMMDD-HHmm.json`
-- 変更操作の直列化: `ChecklistService` の変更系メソッド（取得→操作→保存）と `importReplacingAll` の `replaceAll` は、composition root で作った**1つの `SerialExecutor`（`application/SerialExecutor.ts`）を共有**し、受け付けた順に1つずつ実行する。実行中の消し込みが復元の後に保存されて、復元した内容を上書きするのを防ぐ。
-- JSON の形式は localStorage の保存形式（5.2）と同一とし、`ChecklistMapper` と `migrations` を共用する。古いバージョンのバックアップも読み込める。
-- アプリケーション層はインフラ層を import できないため、JSON の解析・移行・検証は `ChecklistSerializer` インターフェース越しに行う（実装は `ChecklistMapper` と `migrations` を使う `JsonChecklistSerializer`）。
+- 変更操作の直列化: `ChecklistService` の変更系メソッド（取得→操作→保存）と `importReplacingAll` の `BackupStore.restore` は、composition root で作った**1つの `SerialExecutor`（`application/SerialExecutor.ts`）を共有**し、受け付けた順に1つずつ実行する。実行中の消し込みが復元の後に保存されて、復元した内容を上書きするのを防ぐ。
+- JSON の形式は localStorage の保存形式（5.2）に、資料・設定・スタンプの部分を足したもの（5.21）。どの部分も保存に使う Mapper と移行処理を共用する。古いバージョンのバックアップも読み込める。
+- アプリケーション層はインフラ層を import できないため、JSON の解析・移行・検証は `BackupSerializer` インターフェース越しに行う（実装は各 Mapper を使う `JsonBackupSerializer`）。
 - ファイルの保存・選択というブラウザ依存部分は `infrastructure/backup/BackupFileGateway.ts` に分離する。
   - 書き出し: iOS では Web Share API（`navigator.share({ files })`）で共有シートを出し、「ファイルに保存」や AirDrop・LINE 等で送れるようにする。使えない環境では `<a download>` でダウンロード。
   - 読み込み: `<input type="file" accept="application/json">`。
@@ -560,7 +573,7 @@ export class NewerDataVersionError extends Error {}
 ### 5.2 localStorage（第1段階）／バックアップファイル
 
 localStorage のキー: `mochimono-check:v1`
-値（JSON）。バックアップファイルは同じ内容に `exportedAt` を加えたもの:
+値（JSON）。バックアップファイルは同じ内容に `exportedAt` と、資料・設定・スタンプの部分（5.21）を加えたもの:
 
 ```json
 {
@@ -1055,7 +1068,7 @@ Supabase Auth のメール OTP（ワンタイムコード）を使う。パス�
 - `StampService.stamp(day)`: 「取得 → 無ければ足して保存」。`load()`・`subscribe()`。
 
 #### 保存
-- ローカルモード: localStorage の別のキー `mochimono-check:stamps:v1`（`{ schemaVersion: 1, stamps: [{ day: "2026-12-11", stampedAt: "…Z" }] }`）。壊れていれば空として扱う（次に押したときに書き直す）。新しい形式なら読まず・上書きしない。バックアップには入れない（登録情報・アドバイスと同じ）。
+- ローカルモード: localStorage の別のキー `mochimono-check:stamps:v1`（`{ schemaVersion: 1, stamps: [{ day: "2026-12-11", stampedAt: "…Z" }] }`）。壊れていれば空として扱う（次に押したときに書き直す）。新しい形式なら読まず・上書きしない。バックアップに入れる（5.21）。
 - 共有モード: テーブル `household_stamps`（`household_id`・`day date`・`stamped_at timestamptz`。主キーは `(household_id, day)`。世帯を消すと消える）。RLS で自分の世帯だけ select。書き込みは RPC `add_stamp(p_day date)` だけ（無ければ入れる・あれば何もしない。サーバーの今日の前後7日の外は `invalid_payload`）。Realtime で相手が押したスタンプも届く。`20261215002200_household_stamps.sql`、pgTAP 22。
 
 #### テスト
@@ -1273,6 +1286,62 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 - 設定: 33種類・画像・読みがな・パレードは13種類だけ・平日だけでも全種類そろう。
 - 通しのテスト: 図鑑を開く → 種類の数・まだの車両・選んだ車両の回数とメダル。
 
+### 5.21 バックアップに全部入れる（2026-12-27 追加、Q38）
+Supabase の無料プランには自動のバックアップが無い（日次のバックアップは Pro 以上。自分で定期的に書き出すことがすすめられている）ので、書き出したファイルだけで元に戻せるようにする。
+
+#### 入れるもの・入れないもの
+| 入れる | 入れない（理由） |
+|---|---|
+| リスト（今までどおり） | 生成したアドバイス（その日だけのもの。作り直せる） |
+| 登録した資料（項目も） | PDF・写真の本体（もともと保存していない） |
+| 設定（`AdviceSettings` の全部: アドバイス・自分向けの語・お誕生日・子どもモード・時間割・たたむ・通知するリストなど） | 端末ごとの設定（効果音・視差効果・通知をこの端末で受け取るか など） |
+| スタンプ | 世帯のメンバー・招待・ログイン |
+
+#### ファイルの形
+リストの部分は今までと同じ（根の `schemaVersion` はリストの形式の版。7 のまま）。次の3つのキーを足し、それぞれが自分の `schemaVersion` を持つ。中身は localStorage の各キーと同じ形。
+
+```json
+{
+  "schemaVersion": 7,
+  "exportedAt": "2026-12-27T12:00:00.000Z",
+  "checklists": [],
+  "info": { "schemaVersion": 1, "sources": [] },
+  "adviceSettings": { "schemaVersion": 11 },
+  "stamps": { "schemaVersion": 1, "stamps": [] }
+}
+```
+
+- キーが無い（前のアプリで書き出したファイル）なら、その部分は**復元で変えない**。キーがあって不正なら全体を拒否する。
+- 前のアプリでこのファイルを読むと、足したキーは無視されてリストだけが戻る。
+- 1件でも不正なら全体を拒否し、何も変更しない（今までどおり）。資料の ID・項目の ID の重なりも不正とする。
+
+#### 復元のしかた
+- リスト・資料・設定は**全部置き換え**。スタンプは**消さずに足す**（今ある日はそのまま、無い日だけ足す。`StampBook.merge`）。「一度押したスタンプは消さない」（5.15）を守り、古いバックアップを戻してもその後のスタンプが消えないようにするため。
+- 期間の終わりが13か月より前の資料は、復元しても残らない（保存のたびに消す決まりと同じ。design-advice.md 2.2）。
+- 書き出し・復元は、実行中のリストと設定の変更が終わってから行う（スイッチを押した直後に書き出しても、変えたあとの設定が入る。保存の途中の設定で、復元した設定を上書きしない）。
+- 途中で失敗したら、何も変わっていない状態にする。
+  - ローカルモード（`RepositoryBackupStore`）: 資料 → 設定 → リスト → スタンプの順に書き、失敗したら書いた分を逆の順に元へ戻す。スタンプは最後なので戻す必要がない。
+  - 共有モード（`SupabaseBackupStore`）: RPC `restore_backup(p_backup jsonb)` の1トランザクション。
+
+#### RPC `restore_backup`（`20261227002800_restore_backup.sql`、pgTAP 27）
+- 引数: `{ checklists: [...], info_sources?: [{ source, entries }], settings?: {...}, stamps?: [{ day, stamped_at }] }`。無いキーの分は変えない。
+- 中で `replace_all_checklists` / `save_info_source` / `save_advice_settings` を呼ぶ（検証を二重に書かない）。資料は世帯の分を全部消してから入れる。
+- 資料の登録した人・直した人は、世帯のメンバーならファイルのとおりに戻す。いなければ null（リストの「誰が」と同じ）。
+- スタンプの日付は 2000-01-01〜サーバーの今日の7日後。`add_stamp` の「前後7日」は普段の操作だけの決まりで、復元では昔の日も受け付ける。
+- 資料・項目の ID が他の世帯のものと重なったら `23505`（「別の世帯で使われているため復元できませんでした」）。資料は500件、スタンプは10000こまで。
+- **この機能に対応したアプリを公開する前に適用する**。適用前は、共有モードの復元だけができない（書き出し・ほかの機能は使える）。
+
+#### 画面（S5）
+- 書き出す: 「リスト・登録した資料・設定・スタンプを1つのファイルに保存します。」。資料の中身も入るので「おたよりの内容も入るので、ファイルを送る相手に気をつけてください」と添える。
+- 復元: ファイルを選んだときに中身を確かめ、読めないファイルはダイアログを出さずにエラーを出す。確認ダイアログには、入っているもの（「リスト2件・資料3件・設定・スタンプ12こ」）と、置き換わるもの・足すものを書く。リストだけのファイルなら「資料・設定・スタンプは今のままです」。
+- 復元後は一覧で「バックアップから復元しました（リスト2件・資料3件・設定・スタンプ12こ）」と知らせる。
+
+#### テスト
+- 形式: 往復・前のファイル（キー無し）・どの部分でも1件の不正で全体を拒否・ID の重なり。
+- ローカルの保存: 途中で書けなくなったら全部元に戻る・スタンプは足すだけ。
+- 共有: 送る内容・通知・エラーの変換（偽の API）。pgTAP: 全部の部分・キー無し・途中の失敗で何も変わらない・他の世帯・権限。
+- 通しのテスト: 書き出したファイルを、別の状態の端末で復元して全部戻る。
+
 ---
 
 ## 6. チェック状態とリセットの判定方法
@@ -1485,6 +1554,7 @@ function isCheckValid(checkedAt: Date | null, lastResetAt: Date | null): boolean
 - **Q35. お休みの期間の単位**（2026-12-27。5.17）→ **リストごと**（小学校は夏休みでも保育園や習い事は続くため）。
 - **Q36. したくタイマーの時間**（2026-12-27。5.19）→ **始めるときに 5分・10分・15分から選ぶ**。
 - **Q37. 電車図鑑**（2026-12-27。スタンプでもらった車両を集める案。10種類なので3週間ほどで埋まってしまうのが気になるとの話から）→ **追加する**（5.20）。スタンプと図鑑の車両を**33種類に増やす**（アドバイスの電車パレードには、そのうちドクターイエロー・ロマンスカー GSE・MSE の3つだけを足して13種類にする）。種類を増やしたので、メダルは はじめの案の1・5・10回から**1回で銅・3回で銀・5回で金**に変えた。あわせて、スタンプをタップすると車両の名前を出す（5.15）。スーパービュー踊り子とロマンスカー GSE・MSE はいらすとやに絵が無いので、自分で描いた（`docs/vehicles.md`）。
+- **Q38. バックアップに入れるもの**（2026-12-27。Q-A12 の見直し）→ **全部入れる**（5.21）。スタンプ・登録した資料・設定を足す。復元は、リスト・資料・設定は全置き換え、スタンプは消さずに足す（「一度押したスタンプは消さない」ため、実装時に決めた）。
 
 #### 未回答
 - なし
@@ -2096,7 +2166,7 @@ to authenticated;
   - **変わらないとき**: 送られた値は無視し、保存済みの値を残す（相手のチェックを含む行の名前だけ変えた、など）。
   - 新しい行: 自分のメンバー ID なら保存、そうでなければ `null`。
   - 後勝ちで相手のチェック（`checked_at`）を古い画面の値で書き戻した場合は「誰が」が `null`（不明）になる。まれで、日時は残るので受け入れる。
-  - `replace_all_checklists`（バックアップ復元）と `import_checklists`（第1段階のリストの取り込み）は従来どおり「世帯のメンバーなら残す」。復元はバックアップに記録された「誰が」を戻すのが目的で、全リストを置き換えられる人に対して「誰が」だけを守る意味がないため。
+  - `replace_all_checklists`（バックアップ復元。5.21 からは `restore_backup` の中で呼ぶ）と `import_checklists`（第1段階のリストの取り込み）は従来どおり「世帯のメンバーなら残す」。復元はバックアップに記録された「誰が」を戻すのが目的で、全リストを置き換えられる人に対して「誰が」だけを守る意味がないため。
 - **`join_household` の試行回数の確認を直列化**: 数える前に `pg_advisory_xact_lock(hashtext(<auth.uid()>::text))` を取る。同じユーザーが同時に何十回も呼んで「10回まで」をすり抜けないようにする。
 - `private.normalize_display_name` と名前の CHECK 制約（9.3）。
 - ID が**他の世帯**の行と重なったときの `save_checklist`（pgTAP で確認済み。UUID なので現実にはほぼ起きない）:
@@ -2656,7 +2726,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 
 - ゲート（A1〜E1）はルーターの外で `SharedAppGate` が `SharedSessionState` に応じて出し分ける（URL は変えない。ログイン後は開いていたハッシュの画面がそのまま出る）。各画面は第1段階と同じ部品（`PageHeader` / `TextField` / `BottomActionBar`）で作り、主要ボタンは下部の固定バーに置く。
 - ログアウトの確認: 「ログアウトしますか？」「もう一度使うときは、メールに届くコードでログインします」。
-- バックアップ復元の確認文は共有モードでは「世帯のリストがすべて置き換わります。パートナーの端末にも反映されます」。
+- バックアップ復元の確認文は、共有モードでは世帯のものが置き換わることと「パートナーの端末にも反映されます」を入れる（文言は 5.21）。
 
 #### 実装で決めた細部（9.16 ステップ7: ゲート）
 - ゲートはルーターの外なので、`PageHeader` の戻るボタンは `back: { onBack, label }`（前の手順に戻る）も受け取れるようにした（アプリ本体は今までどおり `{ parent, label }`）。各画面は `GatePage`（`PageHeader`＋`main.page__content`＋`BottomActionBar`）で作り、送信ボタンは下部の固定バーに置いて `form` 属性でフォームと結ぶ。
@@ -2691,7 +2761,7 @@ export function createAppRuntime(options: CreateAppRuntimeOptions): Promise<AppR
 - 「世帯」のメンバー一覧は `useMembers()`。自分には「あなた」のバッジを付け、自分の表示名は `session` の状態（`updateMembership` 後の最新）から出す。一覧を読めていない間は自分だけを出す。
 - D4 で保存したら `household.renameMe` → `session.updateMembership(member)` → `useMembers().reload()`、「表示名を「◯◯」に変えました」。
 - 「この端末のリストを共有に移す」の結果の文言は `uploadResultMessage`: 「3件のリストを共有に移しました」「1件のリストを共有に移しました（2件はすでに共有済みでした）」、全部飛ばしたら「3件のリストはすべて共有済みでした」。ローカルは消さないので、移したあとも項目は残る（2回押しても重複しない）。
-- 共有モードでは「バックアップから復元する」の説明も「世帯のリストをすべて置き換えます」にする（確認ダイアログは 9.12 の文言にファイル名を添える）。
+- 共有モードでは「バックアップから復元する」の説明も世帯のものを置き換えると分かる文にする（5.21。確認ダイアログにはファイル名を添える）。
 - ログアウトは確認ダイアログのあと、一覧（`#/`）に置き換えてから `auth.signOut()`（次にログインしたときは一覧から始まる）。
 - S6: 「コピー」は表示用のコード（`K7Q-4MZ`）だけをコピーする（相手はそのまま貼り付けられる。`parseInviteCode` がハイフンを除く）。「LINE などで送る」は `share.canShare()` のときだけ出し、文面は `inviteShareText(code, アプリの URL)`。URL は `new URL(import.meta.env.BASE_URL, location.origin)`。有効期限は `formatInviteExpiry`（「今日 / 明日 7:30」、それ以降は日付）。「新しいコードを発行」の下に「新しく発行すると、前のコードは使えなくなります」。ローカルモードで `#/settings/invite` を開いたらアプリの設定へ置き換える。
 

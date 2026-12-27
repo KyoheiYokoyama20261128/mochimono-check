@@ -1,9 +1,9 @@
 import { InfoLibrary } from '../../domain/info/InfoLibrary';
-import type { InfoRepository } from '../../domain/info/InfoRepository';
 import type { InfoSourceEntry } from '../../domain/info/InfoSourceEntry';
+import type { ReplaceableInfoRepository } from '../backup/RepositoryBackupStore';
 
 /** テスト用・保存先が無いとき用: メモリに持つ登録情報 */
-export class InMemoryInfoRepository implements InfoRepository {
+export class InMemoryInfoRepository implements ReplaceableInfoRepository {
   library: InfoLibrary;
   private readonly listeners = new Set<() => void>();
 
@@ -21,6 +21,10 @@ export class InMemoryInfoRepository implements InfoRepository {
   async deleteSource(sourceId: string): Promise<void> {
     if (this.library.find(sourceId) === null) return;
     this.library = this.library.withoutSource(sourceId);
+    this.emit();
+  }
+  async replaceAll(items: readonly InfoSourceEntry[]): Promise<void> {
+    this.library = InfoLibrary.of(items);
     this.emit();
   }
   subscribe(listener: () => void): () => void {

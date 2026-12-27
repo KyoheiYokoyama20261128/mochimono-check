@@ -28,7 +28,7 @@ export class HouseholdFullError extends UserFacingError {
   }
 }
 
-/** バックアップのリスト・持ち物の ID が他の世帯のものと重なって復元できない（replace_all_checklists の 23505、9.4） */
+/** バックアップのリスト・資料などの ID が他の世帯のものと重なって復元できない（restore_backup の 23505、5.21・9.4） */
 export class BackupIdConflictError extends UserFacingError {
   constructor(options?: { cause?: unknown }) {
     super('このバックアップは別の世帯で使われているため復元できませんでした', options);

@@ -9,6 +9,7 @@ import { InfoImportService, type InfoImportServiceDeps } from './application/inf
 import { InfoLibraryService } from './application/info/InfoLibraryService';
 import { ItemSuggestionService, type ItemSuggestionGateway } from './application/info/ItemSuggestionService';
 import { LibraryAdviceInfoQuery } from './application/info/LibraryAdviceInfoQuery';
+import type { SerialExecutor } from './application/SerialExecutor';
 import {
   ADVICE_LOCATION,
   ADVICE_REGENERATION_LIMIT,
@@ -54,6 +55,8 @@ export interface AdviceServices {
 export interface AdviceServicesDeps {
   repository: AdviceRepository;
   settingsRepository: AdviceSettingsRepository;
+  /** 設定の変更を1つずつ実行する。BackupService と共有する（design.md 5.21） */
+  settingsSerial?: SerialExecutor;
   infoRepository: InfoRepository;
   clock: Clock;
   ids: IdGenerator;
@@ -135,7 +138,7 @@ export function createAdviceServices(deps: AdviceServicesDeps): AdviceServices {
     deps.holidays === undefined ? new HolidaysJpCalendar({ clock: deps.clock, storage: holidayCacheStorage() }) : deps.holidays;
   const relay = deps.relay === undefined ? relayFromUrl(import.meta.env.VITE_ADVICE_RELAY_URL) : deps.relay;
   const primary = relay?.advisor ?? null;
-  const settings = new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member);
+  const settings = new AdviceSettingsService(deps.settingsRepository, deps.clock, deps.member, deps.settingsSerial);
   return {
     advice: new AdviceService({
       repository: deps.repository,

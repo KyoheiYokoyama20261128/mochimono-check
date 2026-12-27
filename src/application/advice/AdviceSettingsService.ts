@@ -18,12 +18,12 @@ type Changes = Partial<
  * 変更は受け付けた順に1つずつ「最新を読む → 変える → 保存」する（続けて押したとき、前の変更を古い設定で上書きしないように）
  */
 export class AdviceSettingsService {
-  private readonly serial = new SerialExecutor();
-
   constructor(
     private readonly repository: AdviceSettingsRepository,
     private readonly clock: Clock,
     private readonly member: CurrentMemberProvider,
+    /** BackupService と同じインスタンスを渡す（保存の途中で書き出し・復元をしないように。design.md 5.21） */
+    private readonly serial: SerialExecutor = new SerialExecutor(),
   ) {}
 
   load(): Promise<AdviceSettings> {

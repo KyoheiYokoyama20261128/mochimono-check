@@ -180,6 +180,11 @@ export class SupabaseChecklistRepository implements ChecklistRepository {
     } catch (e) {
       throw toReplaceAllError(e);
     }
+    this.adoptRestored(checklists);
+  }
+
+  /** バックアップの復元（SupabaseBackupStore）でサーバーのリストが全部置き換わった。手元の内容を入れ替えて通知する */
+  adoptRestored(checklists: readonly Checklist[]): void {
     this.cache.clear();
     this.fresh.clear();
     for (const c of checklists) this.cache.set(c.id, c);

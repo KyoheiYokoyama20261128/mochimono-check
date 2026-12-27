@@ -83,6 +83,12 @@ export class SupabaseInfoRepository implements InfoRepository {
     this.notifier.notifyLocal();
   }
 
+  /** バックアップの復元（SupabaseBackupStore）で資料が全部置き換わった。手元の内容を入れ替えて通知する（リスナーが読み直す） */
+  adoptRestored(items: readonly InfoSourceEntry[]): void {
+    this.cached = InfoLibrary.of(items);
+    this.notifier.notifyLocal();
+  }
+
   subscribe(listener: () => void): () => void {
     return this.notifier.subscribe(listener);
   }

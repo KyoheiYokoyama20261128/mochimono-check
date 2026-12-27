@@ -62,6 +62,23 @@ describe('StampBook（design.md 5.15）', () => {
   });
 });
 
+describe('StampBook.merge（design.md 5.21）', () => {
+  const later = new Date('2026-12-20T00:00:00Z');
+  it('無い日だけ足し、今ある日の記録は変えない', () => {
+    const mine = StampBook.empty().withStamp(d('2026-12-11'), later);
+    const merged = mine.merge(StampBook.empty().withStamp(d('2026-12-10'), at).withStamp(d('2026-12-11'), at));
+    expect(merged.stamps.map((s) => [s.day.toString(), s.stampedAt])).toEqual([
+      ['2026-12-10', at],
+      ['2026-12-11', later],
+    ]);
+  });
+  it('足すものが無ければ同じインスタンス', () => {
+    const mine = StampBook.empty().withStamp(d('2026-12-11'), at);
+    expect(mine.merge(StampBook.empty())).toBe(mine);
+    expect(mine.merge(StampBook.empty().withStamp(d('2026-12-11'), later))).toBe(mine);
+  });
+});
+
 describe('stampVehicleId（design.md 5.15）', () => {
   const old = { from: null, vehicleIds: ['a', 'b', 'c'] };
   const added = { from: d('2027-01-01'), vehicleIds: ['x', 'a', 'y', 'b', 'c'] };

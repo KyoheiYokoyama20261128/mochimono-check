@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChecklistChangeEvent } from '../domain/checklist/ChecklistRepository';
 import { InMemoryChecklistRepository } from '../infrastructure/repository/InMemoryChecklistRepository';
-import { JsonChecklistSerializer } from '../infrastructure/serialization/JsonChecklistSerializer';
+import { JsonBackupSerializer } from '../infrastructure/serialization/JsonBackupSerializer';
+import { RepositoryBackupStore } from '../infrastructure/backup/RepositoryBackupStore';
+import { InMemoryAdviceSettingsRepository } from '../infrastructure/repository/InMemoryAdviceRepository';
+import { InMemoryInfoRepository } from '../infrastructure/repository/InMemoryInfoRepository';
+import { InMemoryStampRepository } from '../infrastructure/repository/InMemoryStampRepository';
+import type { ChecklistRepository } from '../domain/checklist/ChecklistRepository';
+import { AdviceSettings } from '../domain/advice/AdviceSettings';
+import { sourceEntry } from '../domain/info/infoTestHelpers';
 import { FixedClock, SequentialIdGenerator } from '../testing/fakes';
 import { BackupImportError, BackupService, backupFileName } from './BackupService';
+import { AdviceSettingsService } from './advice/AdviceSettingsService';
 import { ChecklistService } from './ChecklistService';
 import { SerialExecutor } from './SerialExecutor';
 import { LocalDate } from '../domain/shared/LocalDate';
@@ -12,6 +20,13 @@ import { LocalDate } from '../domain/shared/LocalDate';
 const DAY = LocalDate.of(2026, 11, 28);
 
 describe('BackupService', () => {
+  const stores = (checklists: ChecklistRepository) => ({
+    checklists,
+    info: new InMemoryInfoRepository(),
+    settings: new InMemoryAdviceSettingsRepository(),
+    stamps: new InMemoryStampRepository(),
+  });
+  let others: ReturnType<typeof stores>;
   let repo: InMemoryChecklistRepository;
   let clock: FixedClock;
   let checklists: ChecklistService;
@@ -22,7 +37,8 @@ describe('BackupService', () => {
     // JST 2026-11-28 21:05
     clock = new FixedClock(new Date('2026-11-28T12:05:00.000Z'));
     checklists = new ChecklistService(repo, clock, new SequentialIdGenerator());
-    backup = new BackupService(repo, clock, new JsonChecklistSerializer());
+    others = stores(repo);
+    backup = new BackupService(new RepositoryBackupStore(others), clock, new JsonBackupSerializer());
 
     const { id } = await checklists.createChecklist('保育園');
     const c = await checklists.addItem(id, '着替え', 3);
@@ -53,7 +69,7 @@ describe('BackupService', () => {
     const before = await snapshots();
     const { json } = await backup.exportAll();
     await repo.replaceAll([]);
-    expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 2 });
+    expect(await backup.importReplacingAll(json)).toMatchObject({ checklistCount: 2 });
     expect(await snapshots()).toEqual(before);
   });
 
@@ -112,8 +128,57 @@ describe('BackupService', () => {
     await repo.replaceAll([]);
     const { json } = await backup.exportAll();
     await checklists.createChecklist('公園');
-    expect(await backup.importReplacingAll(json)).toEqual({ checklistCount: 0 });
+    expect(await backup.importReplacingAll(json)).toMatchObject({ checklistCount: 0 });
     expect(await repo.findAll()).toEqual([]);
+  });
+
+  describe('リスト以外（design.md 5.21）', () => {
+    beforeEach(async () => {
+      await others.info.saveSource(sourceEntry('s1', [{ id: 'e1', content: '遠足' }]));
+      await others.settings.save(AdviceSettings.defaults().update({ kidsMode: true, audienceKeywords: ['さくら'] }, null, clock.now()));
+      await others.stamps.addIfAbsent(LocalDate.of(2026, 11, 28), clock.now());
+    });
+
+    it('資料・設定・スタンプも書き出し、読み込むと戻る。スタンプは足すだけで消さない', async () => {
+      const { json } = await backup.exportAll();
+      expect(backup.inspect(json)).toEqual({ checklistCount: 2, sourceCount: 1, hasSettings: true, stampCount: 1 });
+
+      await others.info.deleteSource('s1');
+      await others.info.saveSource(sourceEntry('s2', [{ id: 'e2' }]));
+      await others.settings.save(AdviceSettings.defaults());
+      await others.stamps.addIfAbsent(LocalDate.of(2026, 12, 1), clock.now());
+
+      await backup.importReplacingAll(json);
+      expect((await others.info.load()).items.map((x) => x.id)).toEqual(['s1']);
+      const settings = await others.settings.load();
+      expect(settings.kidsMode).toBe(true);
+      expect(settings.audience.words).toEqual(['さくら']);
+      expect((await others.stamps.load()).stamps.map((s) => s.day.toString())).toEqual(['2026-11-28', '2026-12-01']);
+    });
+
+    it('リストだけの前のファイルでは、資料・設定・スタンプは変えない', async () => {
+      const { schemaVersion, exportedAt, checklists: lists } = JSON.parse((await backup.exportAll()).json);
+      const old = JSON.stringify({ schemaVersion, exportedAt, checklists: lists });
+      expect(await backup.importReplacingAll(old)).toEqual({ checklistCount: 2, sourceCount: null, hasSettings: false, stampCount: null });
+      expect((await others.info.load()).items).toHaveLength(1);
+      expect((await others.settings.load()).kidsMode).toBe(true);
+      expect((await others.stamps.load()).count).toBe(1);
+    });
+
+    it('inspect は何も変更せず、不正なファイルは BackupImportError', async () => {
+      const before = await snapshots();
+      expect(() => backup.inspect('{')).toThrow(BackupImportError);
+      expect(await snapshots()).toEqual(before);
+    });
+
+    it.each(['info', 'adviceSettings', 'stamps'])('%s が不正なら、リストも含めて何も変更しない', async (key) => {
+      const parsed = JSON.parse((await backup.exportAll()).json);
+      parsed.checklists = [];
+      parsed[key] = { schemaVersion: 1 };
+      const before = await snapshots();
+      await expect(backup.importReplacingAll(JSON.stringify(parsed))).rejects.toBeInstanceOf(BackupImportError);
+      expect(await snapshots()).toEqual(before);
+    });
   });
 
   describe('ChecklistService との順序（SerialExecutor を共有）', () => {
@@ -130,7 +195,12 @@ describe('BackupService', () => {
       const gated = new GatedRepository();
       const serial = new SerialExecutor();
       const service = new ChecklistService(gated, clock, new SequentialIdGenerator('x'), serial);
-      const backupService = new BackupService(gated, clock, new JsonChecklistSerializer(), shared ? serial : new SerialExecutor());
+      const backupService = new BackupService(
+        new RepositoryBackupStore(stores(gated)),
+        clock,
+        new JsonBackupSerializer(),
+        shared ? serial : new SerialExecutor(),
+      );
       const { id } = await service.createChecklist('保育園');
       const c = await service.addItem(id, '着替え', 1);
       // 何もチェックしていない状態のバックアップ
@@ -141,7 +211,9 @@ describe('BackupService', () => {
       // 消し込みが取得の途中で止まっている間に復元を始める
       const toggling = service.toggleItem(id, c.items[0]!.id);
       const restoring = backupService.importReplacingAll(json);
-      await Promise.resolve();
+      // 共有しないと、復元は消し込みを待たずに終わる（共有すると、消し込みが終わるまで始まらない）
+      if (shared) await Promise.resolve();
+      else await restoring;
       open();
       await Promise.all([toggling, restoring]);
       return (await gated.findById(id))!;
@@ -150,6 +222,26 @@ describe('BackupService', () => {
     it('実行中の消し込みが終わってから復元するので、復元した内容が残る', async () => {
       const after = await setup(true);
       expect(after.checkedCount(DAY)).toBe(0);
+    });
+
+    it('設定の保存の途中で書き出し・復元をしない（design.md 5.21）', async () => {
+      class SlowSettings extends InMemoryAdviceSettingsRepository {
+        override async save(s: AdviceSettings) {
+          await new Promise((r) => setTimeout(r, 5));
+          await super.save(s);
+        }
+      }
+      const slow = { ...stores(new InMemoryChecklistRepository()), settings: new SlowSettings() };
+      const settingsSerial = new SerialExecutor();
+      const settings = new AdviceSettingsService(slow.settings, clock, { currentMemberId: () => null }, settingsSerial);
+      const service = new BackupService(new RepositoryBackupStore(slow), clock, new JsonBackupSerializer(), new SerialExecutor(), settingsSerial);
+
+      // 押した直後に書き出しても、変えたあとの設定が入る
+      const [, { json }] = await Promise.all([settings.update({ kidsMode: true }), service.exportAll()]);
+      expect(JSON.parse(json).adviceSettings.kidsMode).toBe(true);
+      // 保存の途中に復元しても、復元した設定が残る
+      await Promise.all([settings.update({ kidsMode: false }), service.importReplacingAll(json)]);
+      expect((await slow.settings.load()).kidsMode).toBe(true);
     });
 
     it('（参考）共有しないと、消し込みが復元の後に保存されて復元内容を上書きしてしまう', async () => {
