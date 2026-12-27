@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SharedServices } from '../../composition';
 import type { PushDeviceStatus, VapidKeyPair } from '../../application/push/PushService';
+import type { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import type { Checklist } from '../../domain/checklist/Checklist';
 import type { Weekday } from '../../domain/checklist/validation';
 import type { NotificationChanges, NotificationSettings, NotifyBreak, NotifyDays } from '../../domain/notification/NotificationSettings';
@@ -16,6 +17,12 @@ import { useChecklists } from '../hooks/useChecklists';
 import { useNow } from '../hooks/useNow';
 import { useServices } from '../ServiceContext';
 
+interface PendingNotification {
+  value: NotificationSettings;
+  /** 保存できたときに画面が持っていた設定。これから変わったら、新しい設定を見せる */
+  savedOver?: AdviceSettings | null;
+}
+
 /** 通知の設定（design.md 5.17）。何を通知するかは世帯で共通、受け取るかは端末ごと */
 export function NotificationSettingsPage() {
   const { advice, shared } = useServices();
@@ -23,20 +30,32 @@ export function NotificationSettingsPage() {
   const lists = useChecklists();
   const today = LocalDate.fromDate(useNow());
   const [error, setError] = useState<string | null>(null);
-  // 保存が終わるまでは押した値を見せる（保存後は設定の通知で settings が変わる）
-  const [pending, setPending] = useState<NotificationSettings | null>(null);
+  // 押した値を見せる。保存できたら、設定の通知で settings が変わるまで保存した値を見せ続ける
+  // （保存の完了から通知までの間に前の値へ戻すと、オンにしたリストの設定が一瞬消えて、開いたシートも閉じる）
+  const [pending, setPending] = useState<PendingNotification | null>(null);
   const saving = useRef(0);
-  const notification = pending ?? settings?.notification ?? null;
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  const superseded = pending !== null && pending.savedOver !== undefined && pending.savedOver !== settings;
+  const notification = (superseded ? null : pending?.value) ?? settings?.notification ?? null;
 
-  const run = (next: NotificationSettings, change: () => Promise<unknown>) => {
+  const run = (next: NotificationSettings, change: () => Promise<AdviceSettings>) => {
     setError(null);
-    setPending(next);
+    setPending({ value: next });
     saving.current += 1;
     change()
-      .catch((e: unknown) => setError(errorMessage(e)))
-      .finally(() => {
+      .then(
+        (saved): PendingNotification => ({ value: saved.notification, savedOver: settingsRef.current }),
+        (e: unknown) => {
+          setError(errorMessage(e));
+          return null;
+        },
+      )
+      .then((result) => {
         saving.current -= 1;
-        if (saving.current === 0) setPending(null);
+        if (saving.current === 0) setPending(result);
       });
   };
 

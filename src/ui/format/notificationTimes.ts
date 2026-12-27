@@ -10,10 +10,11 @@ export const NOT_READY_TIME_OPTIONS: readonly string[] = Array.from({ length: 36
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${minutes % 60 === 0 ? '00' : '30'}`;
 });
 
-/** お休みの期間「7/21(水)〜8/31(火)」（1日だけなら「7/21(水)」。design.md 5.17・Q34）。今年でない日は「2028年1/7(金)」 */
+/** お休みの期間「7/21(水)〜8/31(火)」（1日だけなら「7/21(水)」。design.md 5.17・Q34）。年は、今年でない・始まりと違う年のときだけ */
 export function breakText(b: NotifyBreak, today: LocalDate): string {
-  const text = (d: LocalDate) => (d.year === today.year ? shortDateText(d) : `${d.year}年${shortDateText(d)}`);
-  return b.from.equals(b.to) ? text(b.from) : `${text(b.from)}〜${text(b.to)}`;
+  const text = (d: LocalDate, year: number) => (d.year === year ? shortDateText(d) : `${d.year}年${shortDateText(d)}`);
+  const from = text(b.from, today.year);
+  return b.from.equals(b.to) ? from : `${from}〜${text(b.to, b.from.year)}`;
 }
 
 /** 通知する日の下に出す説明の1行（warning は目立たせる行） */

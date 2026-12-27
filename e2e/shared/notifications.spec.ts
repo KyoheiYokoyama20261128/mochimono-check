@@ -81,7 +81,7 @@ test('通知するリスト（既定はオフ）・知らせる日・種類・�
   await sheet.getByLabel('終わりの日').fill('2099-08-31');
   await sheet.getByRole('button', { name: '足す', exact: true }).click();
   await expect(sheet).toBeHidden();
-  await expect(breaks.getByText('2099年7/21(火)〜2099年8/31(月)')).toBeVisible();
+  await expect(breaks.getByText('2099年7/21(火)〜8/31(月)')).toBeVisible();
   // 確認してから消す
   await breaks.getByRole('button', { name: /を削除$/ }).click();
   await page.getByRole('button', { name: '削除する' }).click();

@@ -61,6 +61,7 @@ describe('breakText（お休みの期間。design.md 5.17・Q34）', () => {
     const today = LocalDate.of(2027, 7, 1);
     expect(breakText({ from: LocalDate.of(2027, 7, 21), to: LocalDate.of(2027, 8, 31) }, today)).toBe('7/21(水)〜8/31(火)');
     expect(breakText({ from: LocalDate.of(2027, 12, 25), to: LocalDate.of(2028, 1, 7) }, today)).toBe('12/25(土)〜2028年1/7(金)');
+    expect(breakText({ from: LocalDate.of(2028, 7, 21), to: LocalDate.of(2028, 8, 31) }, today)).toBe('2028年7/21(金)〜8/31(木)');
     expect(breakText({ from: LocalDate.of(2027, 8, 6), to: LocalDate.of(2027, 8, 6) }, today)).toBe('8/6(金)');
   });
 });
