@@ -7,7 +7,7 @@ import { VEHICLES, type Vehicle } from './vehicles';
  * 画像は public/vehicles/、出典・加工は docs/vehicles.md
  */
 export interface StampVehicle extends Vehicle {
-  /** 読みがな。名前がひらがな・カタカナだけなら付けない。長い名前は漢字のところだけ */
+  /** 読みがな。名前がひらがな・カタカナだけなら付けない。長い名前は読みにくいところだけ */
   reading?: string;
 }
 
@@ -39,7 +39,8 @@ export const STAMP_VEHICLES: readonly StampVehicle[] = [
   added('asama', 'あさま', '#D81E4A', { shinkansen: true }),
   added('tsubame', 'つばめ', '#C4161C', { shinkansen: true }),
   added('mizuho-sakura', 'みずほ・さくら', '#4FA9CF', { shinkansen: true }),
-  added('romancecar', 'ロマンスカー', '#D7262E'),
+  added('romancecar', 'ロマンスカー VSE', '#D7262E', { reading: 'ブイエスイー' }),
+  added('romancecar-gse', 'ロマンスカー GSE', '#D8342F', { reading: 'ジーエスイー' }),
   added('azusa', 'あずさ', '#8E7CC3'),
   added('super-view-odoriko', 'スーパービュー踊り子', '#1FAE9E', { reading: 'おどりこ' }),
   added('freight', '貨物列車', '#8E1F2B', { reading: 'かもつれっしゃ' }),
@@ -70,11 +71,11 @@ export const STAMP_ROTATIONS: readonly StampRotation[] = [
     ],
   },
   {
-    // 31種類。同じ種類が続かないように混ぜる
+    // 32種類。同じ種類が続かないように混ぜる
     from: LocalDate.of(2027, 1, 1),
     vehicleIds: [
       '0-kei', 'keio-line', 'yui-rail', 'doctor-yellow', 'romancecar', 'yamanote-line',
-      '500-kei', 'super-view-odoriko', 'steam', 'hayabusa', 'freight', 'tsubame', 'odakyu-bus',
+      '500-kei', 'super-view-odoriko', 'steam', 'hayabusa', 'freight', 'tsubame', 'romancecar-gse', 'odakyu-bus',
       'azusa', 'max', 'sobu-line', 'rail-star', 'tram', 'kagayaki',
       'nanbu-line', '700-kei', 'chuo-rapid', 'tsubasa', 'shinjuku-line', 'komachi',
       '100-kei', 'odakyu-line', 'mizuho-sakura', 'keio-bus', 'asama', '300-kei',
