@@ -1,15 +1,15 @@
 """
 電車パレードの電車の画像を、先頭車の画像から「先頭＋中間＋最後尾」につなげて作る（docs/vehicles.md）。
 
-  python3 scripts/compose_trains.py   # assets/vehicles-src/<id>.png → public/vehicles/<id>.png
+  python3 scripts/compose_trains.py [id ...]   # assets/vehicles-src/<id>.png → public/vehicles/<id>.png（id を省くと全部）
 
 - 通勤電車（3両の絵）: 先頭車＋2両目＋3両目＋最後尾（先頭車を左右反転）
-- 新幹線（先頭車だけの絵）: 先頭車＋中間車2両（先頭車のドアと窓の部分をくり返す）＋最後尾（先頭車を左右反転）
+- 新幹線・ロマンスカー（先頭車だけの絵）: 先頭車＋中間車2両（先頭車のドアと窓の部分をくり返す）＋最後尾（先頭車を左右反転）
 """
 import sys
 from PIL import Image
 import numpy as np
-src, out = (sys.argv[1], sys.argv[2]) if len(sys.argv) > 2 else ("assets/vehicles-src", "public/vehicles")
+src, out = "assets/vehicles-src", "public/vehicles"
 JOINT = (88, 92, 96, 255)
 
 def body_extent(a, x):
@@ -28,7 +28,7 @@ def commuter(a):
     return np.concatenate([head, car2, car3, a[:, 243:247], a[:, 0:146][:, ::-1]], axis=1)
 
 # 中間車に使う範囲の始まり（先頭車の、ドアと窓だけの部分。鼻・帯の曲がりを含めない）
-MIDDLE_FROM = {'komachi': 234, 'hayabusa': 234, 'kagayaki': 290}
+MIDDLE_FROM = {'komachi': 234, 'hayabusa': 234, 'kagayaki': 290, 'doctor-yellow': 226, 'romancecar-gse': 118, 'romancecar-mse': 125}
 
 def shinkansen(a, name):
     w = a.shape[1]
@@ -38,7 +38,9 @@ def shinkansen(a, name):
     middle = np.concatenate([seg, j, seg], axis=1)
     return np.concatenate([a[:, :w - 2], j, middle, j, a[:, :w - 2][:, ::-1]], axis=1)
 
-for name in ['odakyu-line', 'keio-line', 'sobu-line', 'yamanote-line', 'chuo-rapid', 'kagayaki', 'hayabusa', 'komachi']:
+ALL = ['odakyu-line', 'keio-line', 'sobu-line', 'yamanote-line', 'chuo-rapid', 'kagayaki', 'hayabusa', 'komachi', 'nanbu-line', 'shinjuku-line', 'romancecar-gse', 'romancecar-mse', 'doctor-yellow']
+
+for name in sys.argv[1:] or ALL:
     a = np.array(Image.open(f'{src}/{name}.png').convert('RGBA'))
     b = commuter(a) if name.endswith(('-line', '-rapid')) else shinkansen(a, name)
     Image.fromarray(b).save(f'{out}/{name}.png', optimize=True)

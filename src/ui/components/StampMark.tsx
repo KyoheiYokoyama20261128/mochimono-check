@@ -1,11 +1,11 @@
 import type { CSSProperties } from 'react';
-import { VEHICLES } from '../../config/vehicles';
+import { STAMP_ROTATIONS, stampVehicleById, type StampVehicle } from '../../config/stampVehicles';
 import type { LocalDate } from '../../domain/shared/LocalDate';
-import { stampVehicleIndex } from '../../domain/stamps/StampBook';
+import { stampVehicleId } from '../../domain/stamps/StampBook';
 
 /** その日のスタンプの車両（design.md 5.15） */
-export function stampVehicleOf(day: LocalDate) {
-  return VEHICLES[stampVehicleIndex(day, VEHICLES.length)]!;
+export function stampVehicleOf(day: LocalDate): StampVehicle {
+  return stampVehicleById(stampVehicleId(day, STAMP_ROTATIONS));
 }
 
 /**

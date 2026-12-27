@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" width="800" height="300">
+  <defs>
+    <!-- 手描きのような、少しざらっとした縁と色むら -->
+    <filter id="rough" x="-2%" y="-2%" width="104%" height="104%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="2" seed="4" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+      <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="3" seed="9" result="m"/>
+      <feColorMatrix in="m" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.35 0 0 0 -0.1" result="s"/>
+      <feComposite in="s" in2="d" operator="in" result="t"/>
+      <feMerge><feMergeNode in="d"/><feMergeNode in="t"/></feMerge>
+    </filter>
+    <clipPath id="body">
+      <path d="M778 34 H196 C160 34 138 44 118 68 L52 150 C34 166 24 184 24 206 V226 Q24 240 40 240 H778 Z"/>
+    </clipPath>
+  </defs>
+  <g filter="url(#rough)">
+    <!-- 台車・床下 -->
+    <rect x="330" y="236" width="230" height="24" fill="#2b2b2b"/>
+    <g fill="#1a1a1a">
+      <rect x="138" y="232" width="124" height="22"/><rect x="622" y="232" width="124" height="22"/>
+      <circle cx="160" cy="250" r="21"/><circle cx="240" cy="250" r="21"/><circle cx="644" cy="250" r="21"/><circle cx="724" cy="250" r="21"/>
+    </g>
+    <g fill="#4a4a4a"><circle cx="160" cy="250" r="10"/><circle cx="240" cy="250" r="10"/><circle cx="644" cy="250" r="10"/><circle cx="724" cy="250" r="10"/></g>
+    <g clip-path="url(#body)">
+      <rect width="800" height="300" fill="#ffffff"/>
+      <!-- 下半分のエメラルドグリーンと、境目の青い帯 -->
+      <path d="M0 176 C60 160 110 150 190 150 H800 V300 H0 Z" fill="#1fae9e"/>
+      <path d="M0 176 C60 160 110 150 190 150 H800 V138 H188 C108 138 58 148 0 164 Z" fill="#1d5fb4"/>
+      <rect y="222" width="800" height="20" fill="#7f8c93"/>
+      <!-- 大きな前面の窓（黒い縁。横まで回り込む） -->
+      <path d="M112 74 L58 142 C90 134 120 130 158 128 L196 62 C200 52 192 46 182 47 C150 49 130 54 112 74 Z" fill="#22282d"/>
+      <path d="M117 82 L78 130 C100 125 122 123 150 121 L180 66 C183 59 178 57 172 58 C146 60 130 66 117 82 Z" fill="#1679c4"/>
+      <path d="M128 76 L96 118 L112 116 L148 62 C140 65 134 69 128 76 Z" fill="#5fb0e6"/>
+    </g>
+    <!-- ライト -->
+    <path d="M44 184 L76 176 L78 188 L46 196 Z" fill="#fff3b0" stroke="#7f8c93" stroke-width="3"/>
+    <!-- 上の階の大きな窓（屋根のすぐ下まで） -->
+    <g fill="#6fb1e4" stroke="#22282d" stroke-width="5" stroke-linejoin="round">
+      <rect x="224" y="56" width="86" height="62" rx="7"/><rect x="318" y="56" width="86" height="62" rx="7"/>
+      <rect x="500" y="56" width="86" height="62" rx="7"/><rect x="594" y="56" width="86" height="62" rx="7"/><rect x="688" y="56" width="72" height="62" rx="7"/>
+    </g>
+    <g fill="#a9d3f2"><path d="M232 62 H262 L236 104 H232 Z"/><path d="M326 62 H356 L330 104 H326 Z"/><path d="M508 62 H538 L512 104 H508 Z"/><path d="M602 62 H632 L606 104 H602 Z"/><path d="M696 62 H722 L700 104 H696 Z"/></g>
+    <!-- 下の階の窓 -->
+    <g fill="#6fb1e4">
+      <rect x="236" y="168" width="58" height="36" rx="6"/><rect x="326" y="168" width="58" height="36" rx="6"/>
+      <rect x="514" y="168" width="58" height="36" rx="6"/><rect x="606" y="168" width="58" height="36" rx="6"/><rect x="694" y="168" width="58" height="36" rx="6"/>
+    </g>
+    <!-- ドア -->
+    <rect x="424" y="84" width="58" height="138" rx="9" fill="none" stroke="#8fa0ab" stroke-width="5"/>
+    <rect x="437" y="98" width="32" height="38" rx="5" fill="#6fb1e4"/>
+    <!-- 車体の縁 -->
+    <path d="M778 34 H196 C160 34 138 44 118 68 L52 150 C34 166 24 184 24 206 V226 Q24 240 40 240 H778 Z" fill="none" stroke="#a7b4bd" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+</svg>

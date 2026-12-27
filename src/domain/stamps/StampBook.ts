@@ -13,13 +13,22 @@ export interface Stamp {
 const EPOCH = LocalDate.of(1970, 1, 1);
 
 /**
- * スタンプの絵柄にする車両の番号（0〜count-1）。日付の通し番号を車両の数で割った余り。
- * 同じ日ならいつ見ても同じ車両になる（design.md 5.15）
+ * スタンプの絵柄にする車両の並び（design.md 5.15）。from の日から、1日に1つずつ順番に使う。
+ * 車両を増やすときは、もうもらったスタンプの絵柄が変わらないように、先の日付から始まる並びを足す（前の並びは直さない）
  */
-export function stampVehicleIndex(day: LocalDate, count: number): number {
-  if (!Number.isInteger(count) || count <= 0) throw new RangeError(`count must be a positive integer: ${count}`);
-  const n = EPOCH.daysBetween(day);
-  return ((n % count) + count) % count;
+export interface StampRotation {
+  /** この並びを使い始める日。いちばん古い並びは null */
+  readonly from: LocalDate | null;
+  readonly vehicleIds: readonly string[];
+}
+
+/** その日のスタンプの車両。同じ日ならいつ見ても同じ車両になる。並びは from の古い順に渡す */
+export function stampVehicleId(day: LocalDate, rotations: readonly StampRotation[]): string {
+  const rotation = rotations.filter((r) => r.from === null || r.from.compareTo(day) <= 0).at(-1);
+  const count = rotation?.vehicleIds.length ?? 0;
+  if (rotation === undefined || count === 0) throw new RangeError(`no stamp vehicle for ${day.toString()}`);
+  const n = (rotation.from ?? EPOCH).daysBetween(day);
+  return rotation.vehicleIds[((n % count) + count) % count]!;
 }
 
 /**

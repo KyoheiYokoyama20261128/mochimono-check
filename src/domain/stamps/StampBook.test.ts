@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDate } from '../shared/LocalDate';
-import { STAMPS_PER_CARD, StampBook, stampVehicleIndex } from './StampBook';
+import { STAMPS_PER_CARD, StampBook, stampVehicleId } from './StampBook';
 
 const d = (text: string) => LocalDate.parse(text);
 const at = new Date('2026-12-10T11:00:00Z');
@@ -62,17 +62,27 @@ describe('StampBook（design.md 5.15）', () => {
   });
 });
 
-describe('stampVehicleIndex（design.md 5.15）', () => {
-  it('同じ日はいつも同じ番号で、0〜車両の数-1 におさまる。次の日は次の番号', () => {
-    const a = stampVehicleIndex(d('2026-12-11'), 10);
-    expect(stampVehicleIndex(d('2026-12-11'), 10)).toBe(a);
-    expect(a).toBeGreaterThanOrEqual(0);
-    expect(a).toBeLessThan(10);
-    expect(stampVehicleIndex(d('2026-12-12'), 10)).toBe((a + 1) % 10);
-    expect(stampVehicleIndex(d('1969-12-31'), 10)).toBe(9);
+describe('stampVehicleId（design.md 5.15）', () => {
+  const old = { from: null, vehicleIds: ['a', 'b', 'c'] };
+  const added = { from: d('2027-01-01'), vehicleIds: ['x', 'a', 'y', 'b', 'c'] };
+
+  it('同じ日はいつも同じ車両で、次の日は次の車両。最後まで行ったら最初に戻る', () => {
+    // 1970-01-01 が最初の車両
+    expect(['1970-01-01', '1970-01-02', '1970-01-03', '1970-01-04'].map((x) => stampVehicleId(d(x), [old]))).toEqual(['a', 'b', 'c', 'a']);
+    expect(stampVehicleId(d('1969-12-31'), [old])).toBe('c');
   });
 
-  it('車両の数が正の整数でなければ RangeError', () => {
-    expect(() => stampVehicleIndex(d('2026-12-11'), 0)).toThrow(RangeError);
+  it('並びを足しても、始まる日より前の絵柄は変わらない。始まる日は新しい並びの最初の車両', () => {
+    for (const x of ['2026-12-11', '2026-12-28', '2026-12-31']) {
+      expect(stampVehicleId(d(x), [old, added])).toBe(stampVehicleId(d(x), [old]));
+    }
+    const days = ['2027-01-01', '2027-01-02', '2027-01-05', '2027-01-06'];
+    expect(days.map((x) => stampVehicleId(d(x), [old, added]))).toEqual(['x', 'a', 'c', 'x']);
+  });
+
+  it('使う並びが無い・空なら RangeError', () => {
+    expect(() => stampVehicleId(d('2026-12-11'), [])).toThrow(RangeError);
+    expect(() => stampVehicleId(d('2026-12-11'), [added])).toThrow(RangeError);
+    expect(() => stampVehicleId(d('2026-12-11'), [{ from: null, vehicleIds: [] }])).toThrow(RangeError);
   });
 });
