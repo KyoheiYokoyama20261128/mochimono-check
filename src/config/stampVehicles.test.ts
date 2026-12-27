@@ -26,8 +26,8 @@ describe('STAMP_VEHICLES（design.md 5.15・5.20）', () => {
     }
   });
 
-  it('パレードで走るのは12種類だけ。どれもスタンプにもある', () => {
-    expect(VEHICLES).toHaveLength(12);
+  it('パレードで走るのは13種類だけ。どれもスタンプにもある', () => {
+    expect(VEHICLES).toHaveLength(13);
     for (const v of VEHICLES) expect(ids).toContain(v.id);
   });
 });

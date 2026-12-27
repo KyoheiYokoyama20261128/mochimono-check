@@ -41,6 +41,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
   { id: 'kagayaki', name: 'かがやき', kind: 'train', image: 'vehicles/kagayaki.png', color: '#5AA9DC', accentColor: '#B87333', imageWidth: 1288, speed: 220, shinkansen: true },
   { id: 'hayabusa', name: 'はやぶさ', kind: 'train', image: 'vehicles/hayabusa.png', color: '#00895A', accentColor: '#E8457C', imageWidth: 1144, speed: 220, shinkansen: true },
   { id: 'komachi', name: 'こまち', kind: 'train', image: 'vehicles/komachi.png', color: '#C8102E', imageWidth: 1152, speed: 220, shinkansen: true },
+  { id: 'doctor-yellow', name: 'ドクターイエロー', kind: 'train', image: 'vehicles/doctor-yellow.png', color: '#F2B800', accentColor: '#1D5FB4', imageWidth: 1248, speed: 220, shinkansen: true },
   { id: 'sobu-line', name: '総武線', kind: 'train', image: 'vehicles/sobu-line.png', color: '#FFD400', imageWidth: 490 },
   { id: 'yamanote-line', name: '山手線', kind: 'train', image: 'vehicles/yamanote-line.png', color: '#9ACD32', imageWidth: 490 },
   { id: 'chuo-rapid', name: '中央快速線', kind: 'train', image: 'vehicles/chuo-rapid.png', color: '#F15A22', imageWidth: 490 },

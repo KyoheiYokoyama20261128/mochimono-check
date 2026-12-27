@@ -21,7 +21,6 @@ SOURCES = {
     '300-kei': '300kei.png',
     '500-kei': '500kei.png',
     '700-kei': '700kei.png',
-    'doctor-yellow': 'doctoryellow.png',
     'rail-star': '700reilstar.png',
     'tsubasa': '400kei.png',
     'max': 'E4.png',
@@ -42,8 +41,12 @@ COMMUTERS = {
     'shinjuku-line': ('train8_green.png', [(0.68, '#A5D11F'), (0.32, '#1F3F8F')]),
 }
 
-# 自分で描いた絵（super-view-odoriko と同じく PNG にして置く）のうち、パレードでも走るので編成にするもの
-DRAWN_TRAINS = ['romancecar-gse', 'romancecar-mse']
+# パレードでも走るので編成にするもの。ロマンスカーは自分で描いた絵（super-view-odoriko と同じく PNG にして置く）
+PARADE_TRAINS = {
+    'doctor-yellow': 'doctoryellow.png',
+    'romancecar-gse': 'romancecar-gse.png',
+    'romancecar-mse': 'romancecar-mse.png',
+}
 
 
 def fit(im):
@@ -96,9 +99,9 @@ def main(raw):
     for id_, (name, stripes) in COMMUTERS.items():
         im = Image.open(os.path.join(raw, name)).convert('RGBA')
         fit(repaint_band(im, stripes)).save(f'assets/vehicles-src/{id_}.png', optimize=True)
-    for id_ in DRAWN_TRAINS:
-        fit(Image.open(os.path.join(raw, f'{id_}.png')).convert('RGBA')).save(f'assets/vehicles-src/{id_}.png', optimize=True)
-    trains = [*COMMUTERS, *DRAWN_TRAINS]
+    for id_, name in PARADE_TRAINS.items():
+        fit(Image.open(os.path.join(raw, name)).convert('RGBA')).save(f'assets/vehicles-src/{id_}.png', optimize=True)
+    trains = [*COMMUTERS, *PARADE_TRAINS]
     subprocess.run([sys.executable, 'scripts/compose_trains.py', *trains], check=True)
     made += [f'public/vehicles/{id_}.png' for id_ in trains]
     subprocess.run(['pngquant', '--quality=88-100', '--speed', '1', '--strip', '--force', '--ext', '.png', *made], check=True)

@@ -3,7 +3,7 @@ import type { StampRotation } from '../domain/stamps/StampBook';
 import { VEHICLES, type Vehicle } from './vehicles';
 
 /**
- * スタンプ（design.md 5.15）と電車図鑑（5.20）の車両。パレードの12種類に、スタンプ・図鑑だけの車両を足したもの。
+ * スタンプ（design.md 5.15）と電車図鑑（5.20）の車両。パレードの13種類に、スタンプ・図鑑だけの車両を足したもの。
  * 画像は public/vehicles/、出典・加工は docs/vehicles.md
  */
 export interface StampVehicle extends Vehicle {
@@ -27,7 +27,7 @@ export const STAMP_VEHICLES: readonly StampVehicle[] = [
   parade('hayabusa'),
   parade('komachi'),
   parade('kagayaki'),
-  added('doctor-yellow', 'ドクターイエロー', '#F2B800', { shinkansen: true }),
+  parade('doctor-yellow'),
   added('0-kei', '0系', '#1F4E9E', { reading: 'ゼロけい', shinkansen: true }),
   added('100-kei', '100系', '#1F4E9E', { reading: 'ひゃくけい', shinkansen: true }),
   added('300-kei', '300系', '#1F4E9E', { reading: 'さんびゃくけい', shinkansen: true }),

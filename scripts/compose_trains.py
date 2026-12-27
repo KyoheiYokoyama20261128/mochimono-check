@@ -28,7 +28,7 @@ def commuter(a):
     return np.concatenate([head, car2, car3, a[:, 243:247], a[:, 0:146][:, ::-1]], axis=1)
 
 # 中間車に使う範囲の始まり（先頭車の、ドアと窓だけの部分。鼻・帯の曲がりを含めない）
-MIDDLE_FROM = {'komachi': 234, 'hayabusa': 234, 'kagayaki': 290, 'romancecar-gse': 118, 'romancecar-mse': 125}
+MIDDLE_FROM = {'komachi': 234, 'hayabusa': 234, 'kagayaki': 290, 'doctor-yellow': 226, 'romancecar-gse': 118, 'romancecar-mse': 125}
 
 def shinkansen(a, name):
     w = a.shape[1]
@@ -38,7 +38,7 @@ def shinkansen(a, name):
     middle = np.concatenate([seg, j, seg], axis=1)
     return np.concatenate([a[:, :w - 2], j, middle, j, a[:, :w - 2][:, ::-1]], axis=1)
 
-ALL = ['odakyu-line', 'keio-line', 'sobu-line', 'yamanote-line', 'chuo-rapid', 'kagayaki', 'hayabusa', 'komachi', 'nanbu-line', 'shinjuku-line', 'romancecar-gse', 'romancecar-mse']
+ALL = ['odakyu-line', 'keio-line', 'sobu-line', 'yamanote-line', 'chuo-rapid', 'kagayaki', 'hayabusa', 'komachi', 'nanbu-line', 'shinjuku-line', 'romancecar-gse', 'romancecar-mse', 'doctor-yellow']
 
 for name in sys.argv[1:] or ALL:
     a = np.array(Image.open(f'{src}/{name}.png').convert('RGBA'))

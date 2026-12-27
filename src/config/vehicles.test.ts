@@ -48,11 +48,11 @@ describe('VEHICLES', () => {
     expect(pickNextVehicle(one, one[0]!.id, () => 0.5).id).toBe(one[0]!.id);
   });
 
-  it('汽笛はバスがバス、新幹線（かがやき・はやぶさ・こまち）が新幹線、ほかは在来線（Q-A47）', () => {
+  it('汽笛はバスがバス、新幹線（かがやき・はやぶさ・こまち・ドクターイエロー）が新幹線、ほかは在来線（Q-A47）', () => {
     const horns = Object.fromEntries(VEHICLES.map((v) => [v.id, hornOf(v)]));
     expect(horns['odakyu-bus']).toBe('horn-bus');
     expect(horns['keio-bus']).toBe('horn-bus');
-    for (const id of ['kagayaki', 'hayabusa', 'komachi']) expect(horns[id]).toBe('horn-shinkansen');
+    for (const id of ['kagayaki', 'hayabusa', 'komachi', 'doctor-yellow']) expect(horns[id]).toBe('horn-shinkansen');
     expect(horns['yamanote-line']).toBe('horn-local');
     // 速さ 220 の車両（新幹線）にだけ shinkansen を付ける
     for (const v of VEHICLES) expect(v.shinkansen === true).toBe(v.speed === 220);
