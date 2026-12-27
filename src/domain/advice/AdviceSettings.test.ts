@@ -54,6 +54,24 @@ describe('AdviceSettings', () => {
     expect(AdviceSettings.restore({ ...s.toSnapshot(), kidsMode: 'true' as unknown as boolean }).kidsMode).toBe(false);
   });
 
+  it('時間割・使わない持ち物をたたむをリストごとに切り替えられ、既定・古いスナップショットは使わない（design.md 5.18）', () => {
+    expect(AdviceSettings.defaults().usesTimetable('a')).toBe(false);
+    expect(AdviceSettings.defaults().foldsUnused('a')).toBe(false);
+    const s = AdviceSettings.defaults().withTimetable('a', true, actor, now).withUnusedFolded('b', true, actor, now);
+    expect([s.usesTimetable('a'), s.usesTimetable('b')]).toEqual([true, false]);
+    expect([s.foldsUnused('a'), s.foldsUnused('b')]).toEqual([false, true]);
+    expect(s.updatedBy).toBe(actor);
+    expect(AdviceSettings.restore(s.toSnapshot())).toEqual(s);
+    expect(s.withTimetable('a', true, actor, now).timetableChecklistIds).toEqual(['a']);
+    expect(s.withTimetable('a', false, actor, now).usesTimetable('a')).toBe(false);
+    expect(s.withUnusedFolded('b', false, actor, now).foldsUnused('b')).toBe(false);
+    const old: Partial<ReturnType<AdviceSettings['toSnapshot']>> = s.toSnapshot();
+    delete old.timetableChecklistIds;
+    delete old.foldUnusedChecklistIds;
+    const restored = AdviceSettings.restore(old as ReturnType<AdviceSettings['toSnapshot']>);
+    expect(restored.usesTimetable('a') || restored.foldsUnused('b')).toBe(false);
+  });
+
   it('年末年始をお休みにするかを変えられ、値の無い古いスナップショットはお休み（Q-A39）', () => {
     const s = AdviceSettings.defaults().update({ yearEndIsDayOff: false }, actor, now);
     expect(s.yearEndIsDayOff).toBe(false);

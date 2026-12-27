@@ -41,4 +41,7 @@ export interface AdviceSettingsPayload {
   notify_partner_ready: boolean;
   /** 通知する日（20261218002500。design.md 5.17・Q29）。リスト ID → 曜日（0=日〜6=土）と祝日 */
   notify_days: Record<string, { weekdays: number[]; holidays: boolean }>;
+  /** 時間割を使うリスト・使わない持ち物をたたむリスト（20261227002600。design.md 5.18） */
+  timetable_checklist_ids: string[];
+  fold_unused_checklist_ids: string[];
 }

@@ -512,6 +512,155 @@
   text-align: center;
 }
 
+/* 対象日に使わない持ち物をたたむ（design.md 5.18）。見出しはタップ領域 48pt */
+.check-fold {
+  margin-top: var(--space-2);
+}
+
+.check-fold > summary {
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  align-content: center;
+  color: var(--color-text-muted);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* リストの設定のスイッチ（説明つき。2つ以上並ぶとき） */
+.setting-switch + .setting-switch {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* S11 時間割（design.md 5.18）: 持ち物 × 月〜金の表。ますは 48pt 以上 */
+.timetable {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.timetable th,
+.timetable td {
+  padding: 0;
+}
+
+.timetable thead th {
+  height: 40px;
+  color: var(--color-text-muted);
+  font-size: 15px;
+}
+
+.timetable thead th + th {
+  width: 52px;
+}
+
+.timetable tbody tr {
+  border-top: 1px solid var(--color-border);
+}
+
+.timetable__name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-2) var(--space-1);
+}
+
+.timetable__name .weekday-mark {
+  margin-left: 0;
+}
+
+.timetable__label {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* 行の高さいっぱいを押せるようにする（td の高さ指定は、中の height: 100% を効かせるため） */
+.timetable td {
+  height: 1px;
+}
+
+.timetable__cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: transparent;
+}
+
+.timetable__cell:focus-visible {
+  outline-offset: -3px;
+}
+
+/* 使う曜日は、色（塗り）と丸の大きさの両方で示す */
+.timetable__cell--on {
+  background: var(--color-accent-soft);
+}
+
+.timetable__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border);
+}
+
+.timetable__cell--on .timetable__dot {
+  width: 24px;
+  height: 24px;
+  background: var(--color-accent);
+}
+
+/* 狭い画面（表示の拡大など）では、左右の余白まで表を広げて名前の列を確保する */
+@media (max-width: 359px) {
+  .timetable {
+    width: calc(100% + var(--space-4) * 2);
+    margin: 0 calc(var(--space-4) * -1);
+    border-radius: 0;
+  }
+
+  .timetable thead th + th {
+    width: var(--tap-min);
+  }
+}
+
+.timetable__note {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.timetable__subjects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.timetable__subject {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
 /* D2 の曜日のボタン（月〜日の7つ。押すとオン・オフ。design.md 5.9） */
 .weekday-picker {
   display: grid;

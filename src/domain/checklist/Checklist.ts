@@ -1,5 +1,5 @@
 import { DomainError, ItemNotFoundError, ResetUndoUnavailableError, ValidationError } from './errors';
-import { Item, type ItemIconId, type ItemId, type ItemSnapshot } from './Item';
+import { Item, type ItemIconId, type ItemId, type ItemSnapshot, type Weekday } from './Item';
 import {
   NAME_MAX_LENGTH,
   normalizeName,
@@ -9,6 +9,7 @@ import {
   validateMemberIdOrNull,
   validateSortOrder,
 } from './validation';
+import { mergeWorkweek } from './weekdayTable';
 import type { MemberId } from '../household/Member';
 import type { LocalDate } from '../shared/LocalDate';
 import { normalizeForMatching } from '../shared/normalizeForMatching';
@@ -67,6 +68,18 @@ function isCheckValid(checkedAtMs: number | null, lastResetAtMs: number | null):
   if (checkedAtMs === null) return false;
   if (lastResetAtMs !== null && checkedAtMs <= lastResetAtMs) return false;
   return true;
+}
+
+/** 時間割の画面で保存する変更（design.md 5.18）。weekdayTableDraft の結果に、足す持ち物の ID を付けたもの */
+export interface WeekdayTableChanges {
+  readonly updates: readonly { itemId: ItemId; workweek: readonly Weekday[] }[];
+  readonly additions: readonly { id: ItemId; name: string; icon: ItemIconId | null; weekdays: readonly Weekday[] }[];
+  readonly removals: readonly ItemId[];
+}
+
+function someWeekdays(weekdays: readonly Weekday[]): readonly Weekday[] {
+  if (weekdays.length === 0) throw new ValidationError('使う曜日を選んでください', 'weekdays');
+  return weekdays;
 }
 
 /**
@@ -257,6 +270,22 @@ export class Checklist {
   removeItem(itemId: ItemId, now: Date): Checklist {
     this.getItem(itemId);
     return this.copy({ items: this.items.filter((i) => i.id !== itemId) }, now);
+  }
+
+  /**
+   * 時間割の画面（design.md 5.18）の変更をまとめて反映する。updates は月〜金だけを置き換え、土日は今の曜日を残す。
+   * 使う曜日が無くなる更新・追加は ValidationError（曜日なし＝毎日になるのを防ぐ）。
+   * 画面を開いているあいだに消された持ち物の updates / removals は無視する。変わらなければ自身を返す
+   */
+  applyWeekdayTable(changes: WeekdayTableChanges, now: Date): Checklist {
+    const exists = (id: ItemId) => this.items.some((i) => i.id === id);
+    let next = changes.removals.filter(exists).reduce<Checklist>((c, id) => c.removeItem(id, now), this);
+    for (const { itemId, workweek } of changes.updates) {
+      const current = next.items.find((i) => i.id === itemId);
+      if (current === undefined) continue;
+      next = next.updateItem(itemId, { weekdays: someWeekdays(mergeWorkweek(current.weekdays, workweek)), onlyOn: null }, now);
+    }
+    return changes.additions.reduce((c, a) => c.addItem({ ...a, weekdays: someWeekdays(a.weekdays) }, now), next);
   }
 
   /**
@@ -464,6 +493,16 @@ export class Checklist {
    */
   itemsShownOn(day: LocalDate): Item[] {
     return this.items.filter((i) => i.isShownOn(day));
+  }
+
+  /** チェック画面に並べる持ち物のうち、対象日に使うもの（スキップ中も含む。design.md 5.18「たたむ」） */
+  itemsNeededOn(day: LocalDate): Item[] {
+    return this.itemsShownOn(day).filter((i) => i.isNeededOn(day));
+  }
+
+  /** チェック画面に並べる持ち物のうち、曜日が対象日に当たらないもの（たたむ対象。チェックの有無では変えない。design.md 5.18） */
+  itemsNotNeededOn(day: LocalDate): Item[] {
+    return this.itemsShownOn(day).filter((i) => !i.isNeededOn(day));
   }
 
   /** 終わっていない持ち物（並び順どおり。日付が day より前の今回だけの持ち物を除く）。文章で送る（5.8）に使う */

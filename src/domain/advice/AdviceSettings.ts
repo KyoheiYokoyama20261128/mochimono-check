@@ -53,6 +53,10 @@ export interface AdviceSettingsSnapshot {
   kidsMode: boolean;
   /** 通知の設定（世帯で共有。既定はどのリストも通知しない。design.md 5.17・Q28）。値の無い古い設定は既定 */
   notification: NotificationSettingsSnapshot;
+  /** 時間割を使うリスト（世帯で共有。既定は空＝どのリストも使わない。design.md 5.18・Q33） */
+  timetableChecklistIds: string[];
+  /** 対象日に使わない持ち物をたたむリスト（世帯で共有。既定は空。design.md 5.18・Q33） */
+  foldUnusedChecklistIds: string[];
   updatedBy: MemberId | null;
   updatedAt: Date | null;
 }
@@ -134,6 +138,8 @@ export class AdviceSettings {
     readonly birthdays: readonly Birthday[],
     readonly kidsMode: boolean,
     readonly notification: NotificationSettings,
+    readonly timetableChecklistIds: readonly string[],
+    readonly foldUnusedChecklistIds: readonly string[],
     readonly updatedBy: MemberId | null,
     private readonly updatedAtMs: number | null,
   ) {
@@ -142,12 +148,13 @@ export class AdviceSettings {
 
   /**
    * 何も保存されていないときの設定（すべてのリストで出す・語なし・AI を使う・電車パレードと空模様を出す・
-   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない・子どもモードは使わない・どのリストも通知しない）
+   * 年末年始はお休み・この先1週間の情報にはどの資料も出さない・子どもモードは使わない・どのリストも通知しない・
+   * 時間割も、使わない持ち物をたたむのも使わない）
    */
   static defaults(): AdviceSettings {
     return new AdviceSettings(
       AudienceKeywords.empty(), 'all', [], [], new Map(), new Map(), true, true, true, true, Object.freeze([]), Object.freeze([]), false,
-      NotificationSettings.defaults(), null, null,
+      NotificationSettings.defaults(), Object.freeze([]), Object.freeze([]), null, null,
     );
   }
 
@@ -177,6 +184,9 @@ export class AdviceSettings {
       s.kidsMode === true,
       // 足す前に保存した設定（値が無い）は既定（どのリストも通知しない）
       NotificationSettings.restore(s.notification),
+      // 足す前に保存した設定（値が無い）はどのリストも使わない
+      ids(s.timetableChecklistIds ?? [], 'timetableChecklistIds'),
+      ids(s.foldUnusedChecklistIds ?? [], 'foldUnusedChecklistIds'),
       s.updatedBy,
       s.updatedAt ? s.updatedAt.getTime() : null,
     );
@@ -207,6 +217,16 @@ export class AdviceSettings {
   /** このリストのお休みの日の決め方（土日祝日はリストごと、年末年始は世帯で共通） */
   dayOffRuleFor(checklistId: string): DayOffRule {
     return { weekendAndHolidays: this.treatsWeekendAsDayOff(checklistId), yearEnd: this.yearEndIsDayOff };
+  }
+
+  /** このリストで時間割を使うか（既定はオフ。design.md 5.18） */
+  usesTimetable(checklistId: string): boolean {
+    return this.timetableChecklistIds.includes(checklistId);
+  }
+
+  /** このリストで、対象日に使わない持ち物をたたむか（既定はオフ。design.md 5.18） */
+  foldsUnused(checklistId: string): boolean {
+    return this.foldUnusedChecklistIds.includes(checklistId);
   }
 
   /** このリストで使う自分向けの語（語ごとの「使わないリスト」を除く。1つも無ければ絞り込まない） */
@@ -249,6 +269,8 @@ export class AdviceSettings {
         | 'birthdays'
         | 'kidsMode'
         | 'notification'
+        | 'timetableChecklistIds'
+        | 'foldUnusedChecklistIds'
       >
     >,
     actor: MemberId | null,
@@ -283,6 +305,18 @@ export class AdviceSettings {
   withWeekendDayOff(checklistId: string, dayOff: boolean, actor: MemberId | null, now: Date): AdviceSettings {
     const rest = this.noDayOffChecklistIds.filter((x) => x !== checklistId);
     return this.update({ noDayOffChecklistIds: dayOff ? rest : [...rest, checklistId] }, actor, now);
+  }
+
+  /** リストの「時間割を使う」を切り替える（design.md 5.18） */
+  withTimetable(checklistId: string, on: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    const rest = this.timetableChecklistIds.filter((x) => x !== checklistId);
+    return this.update({ timetableChecklistIds: on ? [...rest, checklistId] : rest }, actor, now);
+  }
+
+  /** リストの「使わない持ち物をたたむ」を切り替える（design.md 5.18） */
+  withUnusedFolded(checklistId: string, on: boolean, actor: MemberId | null, now: Date): AdviceSettings {
+    const rest = this.foldUnusedChecklistIds.filter((x) => x !== checklistId);
+    return this.update({ foldUnusedChecklistIds: on ? [...rest, checklistId] : rest }, actor, now);
   }
 
   /** 語をこのリストで使う・使わない */
@@ -353,6 +387,8 @@ export class AdviceSettings {
       birthdays: this.birthdays.map((b) => ({ ...b })),
       kidsMode: this.kidsMode,
       notification: this.notification.toSnapshot(),
+      timetableChecklistIds: [...this.timetableChecklistIds],
+      foldUnusedChecklistIds: [...this.foldUnusedChecklistIds],
       updatedBy: this.updatedBy,
       updatedAt: this.updatedAt,
     };

@@ -5,10 +5,12 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DuplicateChecklistSheet } from '../components/DuplicateChecklistSheet';
 import { CopyIcon, ShareIcon, TrashIcon } from '../components/icons';
 import { PageHeader } from '../components/PageHeader';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { TextField } from '../components/TextField';
 import { checklistShareText, shareLabel } from '../format/checklistShareText';
 import { errorMessage, validationErrorOf } from '../format/errorMessage';
 import { checklistTargetDay } from '../format/weekdays';
+import { useAdviceSettings } from '../hooks/useAdvice';
 import { useChecklist } from '../hooks/useChecklist';
 import { useLeaveOnListNotFound } from '../hooks/useLeaveOnListNotFound';
 import { useLeaveWhenListGone } from '../hooks/useLeaveWhenListGone';
@@ -17,7 +19,7 @@ import type { NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 import { ChecklistLoadFallback } from './ChecklistLoadFallback';
 
-/** S4 リスト設定（名前の変更・リストを文章で送る・リストの複製・リストの削除） */
+/** S4 リスト設定（名前の変更・曜日の持ち物の使い方・リストを文章で送る・リストの複製・リストの削除） */
 export function ChecklistSettingsPage() {
   const { id = '' } = useParams();
   const state = useChecklist(id);
@@ -102,6 +104,8 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
           </button>
         </form>
 
+        <WeekdayItemsSection checklistId={id} />
+
         <ShareSection checklist={checklist} />
 
         <section className="card" aria-labelledby="duplicate-title">
@@ -144,6 +148,32 @@ function SettingsView({ checklist }: { checklist: Checklist }) {
         onCancel={() => setConfirmingDelete(false)}
       />
     </div>
+  );
+}
+
+/** 曜日の持ち物の使い方（design.md 5.18）。どちらも既定はオフ。世帯で共有する */
+function WeekdayItemsSection({ checklistId }: { checklistId: string }) {
+  const { advice, shared } = useServices();
+  const settings = useAdviceSettings();
+  return (
+    <section className="card" aria-labelledby="weekday-items-title">
+      <h2 id="weekday-items-title" className="card__title">
+        曜日の持ち物
+      </h2>
+      <SettingSwitch
+        label="時間割を使う"
+        description="持ち物の編集に［時間割］ボタンが出ます。教科ごとの曜日を、月〜金の表でまとめて直せます。"
+        value={settings?.usesTimetable(checklistId) ?? null}
+        onChange={(on) => advice.settings.setTimetable(checklistId, on)}
+      />
+      <SettingSwitch
+        label="今日使わない持ち物をたたむ"
+        description="チェック画面で、その日に使わない曜日の持ち物を下にまとめてたたみます。"
+        value={settings?.foldsUnused(checklistId) ?? null}
+        onChange={(on) => advice.settings.setUnusedFolded(checklistId, on)}
+      />
+      <p className="card__text">オフに戻しても、持ち物と曜日はそのまま残ります。{shared && 'この設定は世帯のメンバーと共通です。'}</p>
+    </section>
   );
 }
 

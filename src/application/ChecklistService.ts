@@ -6,6 +6,7 @@ import type {
 } from '../domain/checklist/ChecklistRepository';
 import { moveChecklist, nextChecklistSortOrder } from '../domain/checklist/checklistOrder';
 import { ChecklistNotFoundError } from '../domain/checklist/errors';
+import type { WeekdayTableDraft } from '../domain/checklist/weekdayTable';
 import type { ItemIconId, ItemId } from '../domain/checklist/Item';
 import type { Clock } from '../domain/shared/Clock';
 import type { IdGenerator } from '../domain/shared/IdGenerator';
@@ -133,6 +134,13 @@ export class ChecklistService {
     },
   ): Promise<Checklist> {
     return this.modify(id, (c, now) => c.updateItem(itemId, changes, now));
+  }
+
+  /** 時間割の画面の変更を1回で保存する（design.md 5.18）。変更が無ければ保存しない。1件でも不正なら何も保存しない */
+  saveWeekdayTable(id: ChecklistId, draft: WeekdayTableDraft): Promise<Checklist> {
+    return this.modify(id, (c, now) =>
+      c.applyWeekdayTable({ ...draft, additions: draft.additions.map((a) => ({ ...a, id: this.ids.generate() })) }, now),
+    );
   }
 
   removeItem(id: ChecklistId, itemId: ItemId): Promise<Checklist> {

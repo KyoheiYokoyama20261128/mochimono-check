@@ -49,6 +49,7 @@ const router = createHashRouter([
       { path: '/lists/:id', element: <ChecklistPage /> },
       { path: '/lists/:id/edit', element: <ChecklistEditPage /> },
       { path: '/lists/:id/settings', lazy: async () => ({ Component: (await settingsPages()).ChecklistSettingsPage }) },
+      { path: '/lists/:id/timetable', lazy: async () => ({ Component: (await settingsPages()).TimetablePage }) },
       { path: '/settings', lazy: async () => ({ Component: (await settingsPages()).AppSettingsPage }) },
       { path: '/settings/invite', lazy: async () => ({ Component: (await settingsPages()).InvitePage }) },
       { path: '/settings/advice', lazy: async () => ({ Component: (await settingsPages()).AdviceSettingsPage }) },

@@ -128,6 +128,35 @@ describe('ChecklistService', () => {
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
+  it('saveWeekdayTable は時間割の変更を1回で保存し、不正・変更なしなら保存しない（5.18）', async () => {
+    const { id } = await service.createChecklist('小学校');
+    await service.addItem(id, '国語', 1, null, [1]);
+    const c = await service.addItem(id, '音楽', 1, null, [2]);
+    const [ja, music] = c.items.map((i) => i.id);
+    const save = vi.spyOn(repo, 'save');
+    const after = await service.saveWeekdayTable(id, {
+      updates: [{ itemId: ja!, workweek: [1, 3] }],
+      additions: [
+        { name: '算数', icon: 'arithmetic', weekdays: [2] },
+        { name: '理科', icon: 'science', weekdays: [4] },
+      ],
+      removals: [music!],
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(after.items.map((i) => [i.name, i.weekdays])).toEqual([
+      ['国語', [1, 3]],
+      ['算数', [2]],
+      ['理科', [4]],
+    ]);
+    expect(await service.get(id)).toBe(after);
+
+    await service.saveWeekdayTable(id, { updates: [], additions: [], removals: [] });
+    await expect(
+      service.saveWeekdayTable(id, { updates: [{ itemId: ja!, workweek: [] }], additions: [], removals: [] }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('addItem / updateItem で曜日を保存する（5.9）', async () => {
     const { id } = await service.createChecklist('保育園');
     await service.addItem(id, 'シーツ', 1, null, [4, 1]);

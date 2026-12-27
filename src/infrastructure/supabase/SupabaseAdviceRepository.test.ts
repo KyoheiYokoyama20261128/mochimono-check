@@ -83,7 +83,9 @@ describe('SupabaseAdviceRowMapper', () => {
       .withBirthdayAdded({ name: 'さくらちゃん', month: 6, day: 15 }, 'member-1', at)
       .withNotificationList('list-1', true, 'member-1', at)
       .withNotification({ notReady: false, notReadyAt: '19:00', partnerReady: false }, 'member-1', at)
-      .withNotificationDays('list-1', { weekdays: [1, 2, 3, 4, 5], holidays: false }, 'member-1', at);
+      .withNotificationDays('list-1', { weekdays: [1, 2, 3, 4, 5], holidays: false }, 'member-1', at)
+      .withTimetable('school', true, 'member-1', at)
+      .withUnusedFolded('school', true, 'member-1', at);
     const payload = SupabaseAdviceRowMapper.settingsToPayload(s);
     expect(payload.notify_days).toEqual({ 'list-1': { weekdays: [1, 2, 3, 4, 5], holidays: false } });
     expect(payload.notify_checklist_ids).toEqual(['list-1']);
@@ -98,6 +100,8 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(payload.show_sky).toBe(false);
     expect(payload.year_end_day_off).toBe(false);
     expect(payload.kids_mode).toBe(true);
+    expect(payload.timetable_checklist_ids).toEqual(['school']);
+    expect(payload.fold_unused_checklist_ids).toEqual(['school']);
     expect(payload.upcoming_source_ids).toEqual(['src-2']);
     const row = { ...payload, updated_by: 'member-1', updated_at: '2026-12-01T10:00:00+00:00' };
     expect(SupabaseAdviceRowMapper.settingsFromRow(row)).toEqual(s);
@@ -127,6 +131,19 @@ describe('SupabaseAdviceRowMapper', () => {
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).kidsMode).toBe(false);
     // notify_*（20261216002300）の前の行は、どのリストも通知しない（種類はオン・20:30）
     expect(SupabaseAdviceRowMapper.settingsFromRow(row).notification).toEqual(AdviceSettings.defaults().notification);
+  });
+
+  it('時間割・使わない持ち物をたたむの列（20261227002600）が無い行は、どのリストも使わない（design.md 5.18）', () => {
+    const row: Record<string, unknown> = {
+      ...SupabaseAdviceRowMapper.settingsToPayload(AdviceSettings.defaults()),
+      updated_by: null,
+      updated_at: '2026-12-01T10:00:00+00:00',
+    };
+    delete row.timetable_checklist_ids;
+    delete row.fold_unused_checklist_ids;
+    const s = SupabaseAdviceRowMapper.settingsFromRow(row);
+    expect([s.timetableChecklistIds, s.foldUnusedChecklistIds]).toEqual([[], []]);
+    expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, timetable_checklist_ids: 'a' })).toThrow(CorruptDataError);
   });
 
   it('通知の時刻の形が違えば壊れたデータ（design.md 5.17）', () => {

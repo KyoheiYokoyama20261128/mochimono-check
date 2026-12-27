@@ -667,6 +667,11 @@ export interface AdviceServices {
 - 誕生日に対応したアプリを公開する前に適用する（前のサーバーではキーが無視され、保存されない）。
 - pgTAP: `supabase/tests/19_advice_birthdays.test.sql`。
 
+#### `supabase/migrations/20261227002600_timetable_and_fold.sql`（`docs/design.md` 5.18・Q33）
+- `household_advice_settings` に `timetable_checklist_ids uuid[]` と `fold_unused_checklist_ids uuid[]`（どちらも not null・既定 `'{}'`・50件まで）を足す。
+- `save_advice_settings` に2つのキーを足す（UUID の配列でなければ・50件を超えれば `invalid_payload`。重複はまとめる。キーが無い（古いアプリ）ときは保存済みの値を残す）。
+- pgTAP: `supabase/tests/25_timetable_and_fold.test.sql`。
+
 #### `supabase/migrations/20261214002100_advice_kids_mode.sql`（`docs/design.md` 5.14・Q25）
 - `household_advice_settings.kids_mode boolean not null default false`。
 - `save_advice_settings` に `kids_mode` キーを足す（真偽値でなければ `invalid_payload`。キーが無い（古いアプリ）ときは保存済みの値を残す）。

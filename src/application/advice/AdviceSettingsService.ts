@@ -43,6 +43,16 @@ export class AdviceSettingsService {
     return this.apply((s) => s.withWeekendDayOff(checklistId, dayOff, this.member.currentMemberId(), this.clock.now()));
   }
 
+  /** このリストで時間割を使う・使わない（世帯で共通。design.md 5.18） */
+  async setTimetable(checklistId: string, on: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withTimetable(checklistId, on, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** このリストで、対象日に使わない持ち物をたたむ・たたまない（世帯で共通。design.md 5.18） */
+  async setUnusedFolded(checklistId: string, on: boolean): Promise<AdviceSettings> {
+    return this.apply((s) => s.withUnusedFolded(checklistId, on, this.member.currentMemberId(), this.clock.now()));
+  }
+
   /** このリストを通知する・しない（世帯で共通。design.md 5.17） */
   async setNotificationList(checklistId: string, on: boolean): Promise<AdviceSettings> {
     return this.apply((s) => s.withNotificationList(checklistId, on, this.member.currentMemberId(), this.clock.now()));
