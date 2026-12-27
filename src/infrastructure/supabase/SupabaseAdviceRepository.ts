@@ -147,6 +147,12 @@ export class SupabaseAdviceSettingsRepository implements AdviceSettingsRepositor
     this.notifier.notifyLocal();
   }
 
+  /** バックアップの復元（SupabaseBackupStore）で設定が置き換わった。手元の設定を入れ替えて通知する（リスナーが読み直す） */
+  adoptRestored(settings: AdviceSettings): void {
+    this.cached = settings;
+    this.notifier.notifyLocal();
+  }
+
   subscribe(listener: () => void): () => void {
     return this.notifier.subscribe(listener);
   }

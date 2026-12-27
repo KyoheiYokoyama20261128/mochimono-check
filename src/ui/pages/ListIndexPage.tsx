@@ -10,6 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StampBookSheet } from '../components/StampBookSheet';
 import { StampMark } from '../components/StampMark';
 import { StatusMessage } from '../components/StatusMessage';
+import { formatBackupSummary } from '../format/backupFormat';
 import { errorMessage } from '../format/errorMessage';
 import { memberNameOf } from '../format/formatCheckCaption';
 import { formatRemainingItems } from '../format/remainingItems';
@@ -38,12 +39,12 @@ export function ListIndexPage() {
   const stampBook = useStampBook();
   const [stampBookOpen, setStampBookOpen] = useState(false);
   const latestStamp = stampBook?.stamps.at(-1) ?? null;
-  // 復元件数は履歴の state で受け取り、画面の state に移してから履歴からは消す
+  // 復元の結果は履歴の state で受け取り、画面の state に移してから履歴からは消す
   // （戻る・再読み込みで「復元しました」がまた出ないように）
-  const [restoredCount] = useState(() => navState?.restoredCount);
+  const [restored] = useState(() => navState?.restored);
   useEffect(() => {
-    if (navState?.restoredCount === undefined) return;
-    void navigate(location.pathname, { replace: true, state: { ...navState, restoredCount: undefined } satisfies NavState });
+    if (navState?.restored === undefined) return;
+    void navigate(location.pathname, { replace: true, state: { ...navState, restored: undefined } satisfies NavState });
   }, [navState, location.pathname, navigate]);
   const [skipped, setSkipped] = useState<SkippedDataReport | null>(null);
   const loaded = state.status === 'ready';
@@ -101,9 +102,9 @@ export function ListIndexPage() {
         }
       />
       <main className="page__content">
-        {restoredCount !== undefined && (
+        {restored !== undefined && (
           <p className="notice" role="status">
-            バックアップから{restoredCount}件のリストを復元しました
+            バックアップから復元しました（{formatBackupSummary(restored)}）
           </p>
         )}
         {skipped && (

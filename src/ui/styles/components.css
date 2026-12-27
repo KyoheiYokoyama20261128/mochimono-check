@@ -966,6 +966,7 @@
 .modal__message {
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
+  white-space: pre-line; /* 文の中の改行を出す（復元の確認など） */
 }
 
 .modal__actions {

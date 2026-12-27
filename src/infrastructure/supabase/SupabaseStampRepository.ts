@@ -84,6 +84,12 @@ export class SupabaseStampRepository implements StampRepository {
     return book;
   }
 
+  /** バックアップの復元（SupabaseBackupStore）でスタンプが足された。手元の帳面にも足して通知する（リスナーが読み直す） */
+  adoptRestored(book: StampBook): void {
+    this.cached = (this.cached ?? StampBook.empty()).merge(book);
+    this.notifier.notifyLocal();
+  }
+
   subscribe(listener: () => void): () => void {
     return this.notifier.subscribe(listener);
   }

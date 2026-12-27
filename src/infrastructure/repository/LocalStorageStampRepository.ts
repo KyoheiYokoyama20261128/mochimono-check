@@ -1,7 +1,7 @@
-import type { StampRepository } from '../../application/stamps/StampRepository';
 import { NewerDataVersionError } from '../../domain/checklist/ChecklistRepository';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { StampBook } from '../../domain/stamps/StampBook';
+import type { MergeableStampRepository } from '../backup/RepositoryBackupStore';
 import { StampMapper } from '../serialization/stamps/StampMapper';
 import { LocalStorageKeyStore } from './LocalStorageKeyStore';
 import type { StorageEventSource, StorageLike } from './LocalStorageChecklistRepository';
@@ -12,7 +12,7 @@ export const STAMPS_STORAGE_KEY = 'mochimono-check:stamps:v1';
  * ローカルモードのスタンプ帳（端末ごと。design.md 5.15）。既存のリストとは別のキー。
  * 壊れていれば空として扱う（次に押したときに書き直す）。新しい形式なら読まず・上書きしない
  */
-export class LocalStorageStampRepository implements StampRepository {
+export class LocalStorageStampRepository implements MergeableStampRepository {
   private readonly store: LocalStorageKeyStore;
   private readonly logger: Pick<Console, 'warn'>;
 
@@ -36,6 +36,12 @@ export class LocalStorageStampRepository implements StampRepository {
     const next = current.withStamp(day, now);
     if (next !== current) this.store.write(StampMapper.toRoot(next));
     return next;
+  }
+
+  async mergeAll(book: StampBook): Promise<void> {
+    const current = await this.load();
+    const next = current.merge(book);
+    if (next !== current) this.store.write(StampMapper.toRoot(next));
   }
 
   subscribe(listener: () => void): () => void {

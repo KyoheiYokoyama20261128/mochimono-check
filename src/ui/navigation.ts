@@ -1,4 +1,5 @@
 import { useNavigate, useLocation } from 'react-router';
+import type { BackupSummary } from '../application/backup/BackupContents';
 
 /** 画面遷移のときに付ける state */
 export interface NavState {
@@ -9,8 +10,8 @@ export interface NavState {
    * 置き換えた親画面の下には元の画面があるので、親画面からは履歴を戻れる。
    */
   replaceWithParent?: boolean;
-  /** バックアップから復元したリストの件数（一覧画面で知らせる） */
-  restoredCount?: number;
+  /** バックアップから復元したもの（一覧画面で知らせる。design.md 5.21） */
+  restored?: BackupSummary;
   /** 複製元のリスト名（複製してできたリストのチェック画面で知らせる。design.md 5.5） */
   duplicatedFrom?: string;
   /** 登録情報の知らせ（S8 で出す）。deleted: 開いていた資料が削除された */

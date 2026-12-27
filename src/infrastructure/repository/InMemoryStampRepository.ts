@@ -1,9 +1,9 @@
-import type { StampRepository } from '../../application/stamps/StampRepository';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import { StampBook } from '../../domain/stamps/StampBook';
+import type { MergeableStampRepository } from '../backup/RepositoryBackupStore';
 
 /** メモリに持つスタンプ帳（テスト・localStorage が使えない環境） */
-export class InMemoryStampRepository implements StampRepository {
+export class InMemoryStampRepository implements MergeableStampRepository {
   private book: StampBook;
   private readonly listeners = new Set<() => void>();
 
@@ -16,12 +16,18 @@ export class InMemoryStampRepository implements StampRepository {
   }
 
   async addIfAbsent(day: LocalDate, now: Date): Promise<StampBook> {
-    const next = this.book.withStamp(day, now);
-    if (next !== this.book) {
-      this.book = next;
-      for (const l of [...this.listeners]) l();
-    }
+    this.replace(this.book.withStamp(day, now));
     return this.book;
+  }
+
+  async mergeAll(book: StampBook): Promise<void> {
+    this.replace(this.book.merge(book));
+  }
+
+  private replace(next: StampBook): void {
+    if (next === this.book) return;
+    this.book = next;
+    for (const l of [...this.listeners]) l();
   }
 
   subscribe(listener: () => void): () => void {

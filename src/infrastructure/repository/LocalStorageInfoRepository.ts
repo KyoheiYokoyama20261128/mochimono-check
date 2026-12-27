@@ -1,9 +1,9 @@
 import { NewerDataVersionError } from '../../domain/checklist/ChecklistRepository';
 import { InfoLibrary } from '../../domain/info/InfoLibrary';
-import type { InfoRepository } from '../../domain/info/InfoRepository';
 import type { InfoSourceEntry } from '../../domain/info/InfoSourceEntry';
 import type { Clock } from '../../domain/shared/Clock';
 import { LocalDate } from '../../domain/shared/LocalDate';
+import type { ReplaceableInfoRepository } from '../backup/RepositoryBackupStore';
 import { InfoMapper } from '../serialization/info/InfoMapper';
 import { SystemClock } from '../SystemClock';
 import { CORRUPTED_KEY_PREFIX, type StorageEventSource, type StorageLike } from './LocalStorageChecklistRepository';
@@ -26,7 +26,7 @@ export interface LocalStorageInfoRepositoryOptions {
  * 読めた資料だけで書き直す（既存のリストと同じ考え方。退避できなければ書き換えない）。
  * 保存のたびに、対象期間の終わりが 13か月より前の資料を消す
  */
-export class LocalStorageInfoRepository implements InfoRepository {
+export class LocalStorageInfoRepository implements ReplaceableInfoRepository {
   private readonly store: LocalStorageKeyStore;
   private readonly clock: Clock;
   private readonly logger: Pick<Console, 'warn'>;
@@ -52,6 +52,12 @@ export class LocalStorageInfoRepository implements InfoRepository {
     const library = this.read();
     if (library.find(sourceId) === null) return;
     this.write(library.withoutSource(sourceId));
+  }
+
+  async replaceAll(items: readonly InfoSourceEntry[]): Promise<void> {
+    // 新しい形式のデータを上書きしないよう、先に読んで確かめる
+    this.read();
+    this.write(InfoLibrary.of(items));
   }
 
   subscribe(listener: () => void): () => void {

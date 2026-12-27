@@ -119,7 +119,7 @@ export function toAppError(
   return new RemoteServiceError({ cause: e });
 }
 
-/** バックアップ復元（replace_all_checklists）のエラー。ID の重なり（23505）は BackupIdConflictError */
+/** バックアップ復元（restore_backup・replace_all_checklists）のエラー。ID の重なり（23505）は BackupIdConflictError */
 export function toReplaceAllError(error: unknown): Error {
   const e = error instanceof UserFacingError || error instanceof DomainError ? null : toRemoteCallError(error);
   if (e !== null && e.kind === 'server' && e.code === UNIQUE_VIOLATION) return new BackupIdConflictError({ cause: e });

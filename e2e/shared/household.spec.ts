@@ -46,3 +46,45 @@ test('招待コードで世帯に入ると、相手のチェックが届き、�
   await expect(page.getByText('準備OK')).toBeVisible();
   await expect(page.getByRole('dialog').getByText(/明日 12\/11\(金\) のアドバイス/)).toBeVisible();
 });
+
+test('バックアップを書き出して復元すると、世帯の内容が書き出したときに戻る（design.md 5.21）', async ({ page }) => {
+  await page.evaluate(() => {
+    // 共有シートが使えない環境として、ダウンロードで書き出す
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    Object.defineProperty(navigator, 'canShare', { value: undefined });
+  });
+  await joinPapasHousehold(page);
+  await page.getByRole('link', { name: 'アプリの設定' }).click();
+  const kids = page.getByRole('switch', { name: '子どもモードを使う' });
+  await kids.check();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '書き出す' }).click();
+  const path = await (await download).path();
+  await kids.uncheck();
+  await expect(kids).toBeEnabled();
+  await page.getByRole('button', { name: '一覧' }).click();
+
+  // 書き出したあとに、チェックを1つ変える
+  await page.getByRole('link', { name: /保育園/ }).click();
+  await row(page, '連絡帳').click();
+  await expect(row(page, '連絡帳')).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: '一覧' }).click();
+
+  await page.getByRole('link', { name: 'アプリの設定' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'ファイルを選んで復元' }).click();
+  await (await chooser).setFiles(path);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/世帯のリスト・登録した資料・設定が、すべてこの内容に置き換わります/)).toBeVisible();
+  await expect(dialog.getByText(/パートナーの端末にも反映されます/)).toBeVisible();
+  await dialog.getByRole('button', { name: '復元する' }).click();
+  await expect(page.getByText(/^バックアップから復元しました（リスト1件/)).toBeVisible();
+
+  await page.getByRole('link', { name: /保育園/ }).click();
+  await expect(row(page, '着替え')).toHaveAttribute('aria-checked', 'true');
+  await expect(row(page, '着替え')).toContainText('パパ');
+  await expect(row(page, '連絡帳')).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: '一覧' }).click();
+  await page.getByRole('link', { name: 'アプリの設定' }).click();
+  await expect(kids).toBeChecked();
+});

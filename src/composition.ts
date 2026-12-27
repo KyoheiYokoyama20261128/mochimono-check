@@ -33,7 +33,8 @@ import {
   type StorageEventSource,
   type StorageLike,
 } from './infrastructure/repository/LocalStorageChecklistRepository';
-import { JsonChecklistSerializer } from './infrastructure/serialization/JsonChecklistSerializer';
+import { JsonBackupSerializer } from './infrastructure/serialization/JsonBackupSerializer';
+import { RepositoryBackupStore } from './infrastructure/backup/RepositoryBackupStore';
 import { InMemoryStampRepository } from './infrastructure/repository/InMemoryStampRepository';
 import { LocalStorageStampRepository } from './infrastructure/repository/LocalStorageStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
@@ -144,9 +145,12 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const repository = options.repository ?? createLocalRepository(options, clock);
   // 変更操作（消し込み・編集・復元）はサービスをまたいで1つずつ実行する（design.md 2.3）
   const serial = new SerialExecutor();
+  const settingsSerial = new SerialExecutor();
+  const stores = createLocalStores(options, clock);
+  const backupStore = new RepositoryBackupStore({ checklists: repository, info: stores.info, settings: stores.settings, stamps: stores.stamps });
   return {
     checklistService: new ChecklistService(repository, clock, ids, serial),
-    backupService: new BackupService(repository, clock, new JsonChecklistSerializer(), serial),
+    backupService: new BackupService(backupStore, clock, new JsonBackupSerializer(), serial, settingsSerial),
     clock,
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
     sound: options.sound ?? createSoundServices(options.storage ?? browserLocalStorage()),
@@ -155,42 +159,42 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     device: new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage()),
     prepTimer: new LocalPrepTimerStore(options.storage ?? browserLocalStorage()),
     share: options.share ?? createBrowserTextShareGateway(),
-    stamps: createLocalStampService(options, clock),
-    advice: createLocalAdviceServices(options, clock, ids),
+    stamps: new StampService(stores.stamps, clock),
+    advice: createAdviceServices({
+      repository: stores.advices,
+      settingsRepository: stores.settings,
+      settingsSerial,
+      infoRepository: stores.info,
+      clock,
+      ids,
+      member: NO_CURRENT_MEMBER,
+      weather: options.weather,
+      holidays: options.holidays,
+    }),
   };
 }
 
-/** ローカルモードのスタンプ帳（端末ごと。既存のリストとは別のキー）。localStorage が使えない環境ではメモリに持つ */
-export function createLocalStampService(options: CreateServicesOptions, clock: Clock): StampService {
-  const storage = options.storage ?? browserLocalStorage();
-  const eventSource = options.eventSource ?? (typeof window === 'undefined' ? undefined : window);
-  return new StampService(
-    storage === null ? new InMemoryStampRepository() : new LocalStorageStampRepository(storage, { eventSource }),
-    clock,
-  );
-}
-
 /**
- * ローカルモードのアドバイス（端末ごと。既存のリストとは別のキー。design-advice.md 2.1）。
+ * ローカルモードの、リスト以外の保存先（端末ごと。既存のリストとは別のキー。design.md 5.15・design-advice.md 2.1）。
  * localStorage が使えない環境（テストなど）ではメモリに持つ
  */
-export function createLocalAdviceServices(options: CreateServicesOptions, clock: Clock, ids: IdGenerator): AdviceServices {
+function createLocalStores(options: CreateServicesOptions, clock: Clock) {
   const storage = options.storage ?? browserLocalStorage();
   const eventSource = options.eventSource ?? (typeof window === 'undefined' ? undefined : window);
-  return createAdviceServices({
-    repository:
-      storage === null
-        ? new InMemoryAdviceRepository()
-        : new LocalStorageAdviceRepository(storage, { eventSource, retentionDays: ADVICE_RETENTION_DAYS }),
-    settingsRepository:
-      storage === null ? new InMemoryAdviceSettingsRepository() : new LocalStorageAdviceSettingsRepository(storage, { eventSource }),
-    infoRepository: storage === null ? new InMemoryInfoRepository() : new LocalStorageInfoRepository(storage, { eventSource, clock }),
-    clock,
-    ids,
-    member: NO_CURRENT_MEMBER,
-    weather: options.weather,
-    holidays: options.holidays,
-  });
+  if (storage === null) {
+    return {
+      stamps: new InMemoryStampRepository(),
+      advices: new InMemoryAdviceRepository(),
+      settings: new InMemoryAdviceSettingsRepository(),
+      info: new InMemoryInfoRepository(),
+    };
+  }
+  return {
+    stamps: new LocalStorageStampRepository(storage, { eventSource }),
+    advices: new LocalStorageAdviceRepository(storage, { eventSource, retentionDays: ADVICE_RETENTION_DAYS }),
+    settings: new LocalStorageAdviceSettingsRepository(storage, { eventSource }),
+    info: new LocalStorageInfoRepository(storage, { eventSource, clock }),
+  };
 }
 
 /** 準備OKの音声ファイル（public/sounds/junbi-ok.mp3。GitHub Pages では /mochimono-check/ の下） */
