@@ -3,6 +3,7 @@ import { StampService } from './application/stamps/StampService';
 import { SupabaseStampRemoteApi } from './infrastructure/supabase/StampRemoteApi';
 import { SupabaseStampRepository } from './infrastructure/supabase/SupabaseStampRepository';
 import { LocalDeviceUiStateStore } from './infrastructure/device/LocalDeviceUiStateStore';
+import { LocalPrepTimerStore } from './infrastructure/device/LocalPrepTimerStore';
 import { LocalParadeMotionPreferenceStore } from './infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from './infrastructure/motion/LocalSkyPreferenceStore';
 import { BackupService } from './application/BackupService';
@@ -78,6 +79,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
   const parade = new LocalParadeMotionPreferenceStore(options.storage ?? browserLocalStorage());
   const sky = new LocalSkyPreferenceStore(options.storage ?? browserLocalStorage());
   const device = new LocalDeviceUiStateStore(options.storage ?? browserLocalStorage());
+  const prepTimer = new LocalPrepTimerStore(options.storage ?? browserLocalStorage());
   // 通知（design.md 5.17）。受け取るかは端末ごと、送るのは中継サーバー
   const push = createPushService({
     relayUrl: import.meta.env.VITE_ADVICE_RELAY_URL,
@@ -104,6 +106,7 @@ export function createSharedRuntime(options: CreateAppRuntimeOptions & { supabas
         parade,
         sky,
         device,
+        prepTimer,
         share,
         // スタンプ帳は世帯で1冊（design.md 5.15）
         stamps: new StampService(new SupabaseStampRepository(stampApi, membership.householdId, { lifecycle }), clock),

@@ -1,6 +1,6 @@
 import { ValidationError } from '../checklist/errors';
 import type { Weekday } from '../checklist/validation';
-import type { LocalDate } from '../shared/LocalDate';
+import { LocalDate } from '../shared/LocalDate';
 
 /** 通知するリストの上限（アドバイスの設定のリスト ID の一覧と同じ） */
 export const NOTIFY_CHECKLIST_IDS_MAX = 50;
@@ -35,6 +35,28 @@ export interface NotifyDaysSnapshot {
   holidays: boolean;
 }
 
+/** 1つのリストのお休みの期間の上限（design.md 5.17・Q34） */
+export const NOTIFY_BREAKS_MAX = 10;
+/** お休みの期間1件の長さの上限（両端を含む日数） */
+export const NOTIFY_BREAK_DAYS_MAX = 366;
+
+/** お休みの期間（夏休みなど。両端を含む。持って行く日で決める。design.md 5.17・Q34） */
+export interface NotifyBreak {
+  readonly from: LocalDate;
+  readonly to: LocalDate;
+}
+
+/** 保存の形のお休みの期間（"YYYY-MM-DD"） */
+export interface NotifyBreakSnapshot {
+  from: string;
+  to: string;
+}
+
+/** 終わった期間か（today より前に終わった） */
+export function isBreakOver(b: NotifyBreak, today: LocalDate): boolean {
+  return b.to.compareTo(today) < 0;
+}
+
 export interface NotificationSettingsSnapshot {
   /** 通知するリスト（既定は空＝どのリストも通知しない） */
   checklistIds: string[];
@@ -48,6 +70,8 @@ export interface NotificationSettingsSnapshot {
   partnerReady: boolean;
   /** 通知する日（Q29。通知するリストのうち、すべての日でないものだけ。リスト ID → 曜日と祝日） */
   days: Record<string, NotifyDaysSnapshot>;
+  /** お休みの期間（Q34・Q35。通知するリストのうち、期間のあるものだけ。リスト ID → 期間） */
+  breaks: Record<string, NotifyBreakSnapshot[]>;
 }
 
 export type NotificationChanges = Partial<NotificationSettingsSnapshot>;
@@ -65,13 +89,15 @@ export class NotificationSettings {
     readonly partnerReady: boolean,
     /** 通知する日（すべての日のリストは持たない） */
     private readonly days: ReadonlyMap<string, NotifyDays>,
+    /** お休みの期間（期間の無いリストは持たない。始まりの順） */
+    private readonly breaks: ReadonlyMap<string, readonly NotifyBreak[]>,
   ) {
     Object.freeze(this);
   }
 
   /** 何も保存されていないとき（通知するリストは無し・種類はすべてオン・準備がまだは 20:30） */
   static defaults(): NotificationSettings {
-    return new NotificationSettings(Object.freeze([]), true, DEFAULT_NOT_READY_AT, true, true, new Map());
+    return new NotificationSettings(Object.freeze([]), true, DEFAULT_NOT_READY_AT, true, true, new Map(), new Map());
   }
 
   /** 値の無い（足す前の）設定は既定。形の違う値は ValidationError */
@@ -92,6 +118,7 @@ export class NotificationSettings {
       s.upcoming !== false,
       s.partnerReady !== false,
       restoreDays(s.days, ids),
+      restoreBreaks(s.breaks, ids),
     );
   }
 
@@ -139,6 +166,35 @@ export class NotificationSettings {
     });
   }
 
+  /** このリストのお休みの期間（始まりの順。design.md 5.17・Q34） */
+  breaksFor(checklistId: string): readonly NotifyBreak[] {
+    return this.breaks.get(checklistId) ?? [];
+  }
+
+  /** 持って行く日 day が、このリストのお休みの期間の中か（両端を含む）。今回だけの持ち物の扱いは呼ぶ側（scheduledNotices） */
+  onBreak(checklistId: string, day: LocalDate): boolean {
+    return this.breaksFor(checklistId).some((b) => b.from.compareTo(day) <= 0 && day.compareTo(b.to) <= 0);
+  }
+
+  /** お休みの期間を足す（Q34）。today より前に終わった期間はここで消す。通知していないリスト・日付の順が逆・長すぎる・多すぎるなら ValidationError */
+  withBreakAdded(checklistId: string, added: NotifyBreak, today: LocalDate): NotificationSettings {
+    if (!this.notifies(checklistId)) throw new ValidationError('通知していないリストです', 'notification.breaks');
+    if (isBreakOver(added, today)) throw new ValidationError('もう終わった期間です', 'notification.breaks');
+    return this.withBreaks(checklistId, [...this.breaksFor(checklistId).filter((b) => !isBreakOver(b, today)), added]);
+  }
+
+  /** お休みの期間を消す（無ければそのまま） */
+  withBreakRemoved(checklistId: string, removed: NotifyBreak): NotificationSettings {
+    return this.withBreaks(
+      checklistId,
+      this.breaksFor(checklistId).filter((b) => !(b.from.equals(removed.from) && b.to.equals(removed.to))),
+    );
+  }
+
+  private withBreaks(checklistId: string, list: readonly NotifyBreak[]): NotificationSettings {
+    return this.with({ breaks: { ...this.toSnapshot().breaks, [checklistId]: list.map(breakSnapshot) } });
+  }
+
   /** どれかのリストを通知するか */
   get hasLists(): boolean {
     return this.checklistIds.length > 0;
@@ -149,7 +205,7 @@ export class NotificationSettings {
     return NotificationSettings.restore({ ...this.toSnapshot(), ...changes });
   }
 
-  /** リストを通知する・しない（通知するリストの末尾に足す）。オフにすると、そのリストの通知する日も消える */
+  /** リストを通知する・しない（通知するリストの末尾に足す）。オフにすると、そのリストの通知する日・お休みの期間も消える */
   withList(checklistId: string, on: boolean): NotificationSettings {
     if (checklistId.length === 0) throw new ValidationError('リストの指定が不正です', 'notification.checklistIds');
     const rest = this.checklistIds.filter((x) => x !== checklistId);
@@ -164,6 +220,7 @@ export class NotificationSettings {
       upcoming: this.upcoming,
       partnerReady: this.partnerReady,
       days: Object.fromEntries([...this.days].map(([id, d]) => [id, { weekdays: [...d.weekdays], holidays: d.holidays }])),
+      breaks: Object.fromEntries([...this.breaks].map(([id, list]) => [id, list.map(breakSnapshot)])),
     };
   }
 }
@@ -198,4 +255,53 @@ function notifyDaysOf(value: unknown): NotifyDays {
     set.add(w as Weekday);
   }
   return Object.freeze({ weekdays: Object.freeze([...set].sort((a, b) => a - b)), holidays });
+}
+
+function breakSnapshot(b: NotifyBreak): NotifyBreakSnapshot {
+  return { from: b.from.toString(), to: b.to.toString() };
+}
+
+/**
+ * お休みの期間を読む（Q34）。値が無ければ無し。通知するリスト（ids）でないものは捨て、始まりの順・重複なしにそろえる。
+ * 形の違う値・上限を超える値は ValidationError
+ */
+function restoreBreaks(value: unknown, ids: readonly string[]): ReadonlyMap<string, readonly NotifyBreak[]> {
+  const out = new Map<string, readonly NotifyBreak[]>();
+  if (value === undefined || value === null) return out;
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalidBreaks();
+  const raw = value as Record<string, unknown>;
+  for (const id of ids) {
+    const list = raw[id];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) throw invalidBreaks();
+    const unique = new Map(list.map(notifyBreakOf).map((b) => [`${b.from.toString()}/${b.to.toString()}`, b]));
+    if (unique.size > NOTIFY_BREAKS_MAX) {
+      throw new ValidationError(`お休みの期間は、1つのリストに${NOTIFY_BREAKS_MAX}件までです`, 'notification.breaks');
+    }
+    if (unique.size === 0) continue;
+    out.set(id, Object.freeze([...unique.values()].sort((a, b) => a.from.compareTo(b.from) || a.to.compareTo(b.to))));
+  }
+  return out;
+}
+
+const invalidBreaks = () => new ValidationError('お休みの期間の指定が不正です', 'notification.breaks');
+
+function notifyBreakOf(value: unknown): NotifyBreak {
+  if (typeof value !== 'object' || value === null) throw invalidBreaks();
+  const { from, to } = value as { from?: unknown; to?: unknown };
+  if (typeof from !== 'string' || typeof to !== 'string') throw invalidBreaks();
+  const b = { from: parseDay(from), to: parseDay(to) };
+  if (b.to.compareTo(b.from) < 0) throw new ValidationError('終わりの日は、始まりの日と同じかそれより後にしてください', 'notification.breaks');
+  if (b.to.compareTo(b.from.plusDays(NOTIFY_BREAK_DAYS_MAX - 1)) > 0) {
+    throw new ValidationError('お休みの期間は1年までです', 'notification.breaks');
+  }
+  return Object.freeze(b);
+}
+
+function parseDay(text: string): LocalDate {
+  try {
+    return LocalDate.parse(text);
+  } catch {
+    throw invalidBreaks();
+  }
 }

@@ -12,6 +12,7 @@ import { StampService } from '../application/stamps/StampService';
 import { SupabaseStampRepository } from '../infrastructure/supabase/SupabaseStampRepository';
 import { FakeStampRemoteApi } from '../testing/FakeStampRemoteApi';
 import { LocalDeviceUiStateStore } from '../infrastructure/device/LocalDeviceUiStateStore';
+import { LocalPrepTimerStore } from '../infrastructure/device/LocalPrepTimerStore';
 import { LocalParadeMotionPreferenceStore } from '../infrastructure/motion/LocalParadeMotionPreferenceStore';
 import { LocalSkyPreferenceStore } from '../infrastructure/motion/LocalSkyPreferenceStore';
 import { AuthService } from '../application/auth/AuthService';
@@ -201,6 +202,7 @@ export function createFakeAppRuntime(): AppRuntime {
   const parade = new LocalParadeMotionPreferenceStore(window.localStorage);
   const sky = new LocalSkyPreferenceStore(window.localStorage);
   const device = new LocalDeviceUiStateStore(window.localStorage);
+  const prepTimer = new LocalPrepTimerStore(window.localStorage);
 
   const myHousehold = (): HouseholdId => {
     const id = householdGateway.householdId();
@@ -299,6 +301,7 @@ export function createFakeAppRuntime(): AppRuntime {
           parade,
           sky,
           device,
+          prepTimer,
           share,
           stamps: new StampService(new SupabaseStampRepository(stampApi, m.householdId, { lifecycle }), clock),
           advice: createAdviceServices({

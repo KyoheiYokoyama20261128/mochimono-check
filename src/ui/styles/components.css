@@ -2053,6 +2053,137 @@
   gap: 4px;
 }
 
+/* ---- したくタイマー（子どもモード。design.md 5.19） ---- */
+.page--with-timer {
+  /* 下の帯の分だけ余白を取る */
+  padding-bottom: calc(148px + var(--safe-bottom));
+}
+
+.prep-timer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-bar);
+  padding: var(--space-2) calc(var(--space-4) + var(--safe-right)) calc(var(--space-2) + var(--safe-bottom))
+    calc(var(--space-4) + var(--safe-left));
+}
+
+.prep-timer__inner {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 608px;
+  margin: 0 auto;
+}
+
+.prep-timer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 56px;
+}
+
+.prep-timer__text {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  /* ひらがなの文なので、分かち書きの空白と句点で折り返す */
+  word-break: keep-all;
+}
+
+.prep-timer--arrived .prep-timer__text {
+  font-size: 17px;
+}
+
+.prep-timer--finished .prep-timer__text {
+  color: var(--color-accent-strong);
+  font-size: 24px;
+}
+
+.prep-timer__close {
+  flex: none;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
+}
+
+.prep-timer__lane {
+  /* 駅の幅。車両の先頭は、左端から少し入った所から駅の手前まで進む（長い新幹線は後ろが左にはみ出す） */
+  --stop-width: 76px;
+  --start: 48px;
+  border-radius: var(--radius-small);
+}
+
+.prep-timer__vehicle {
+  position: absolute;
+  bottom: 9px;
+  left: calc(var(--start) + (100% - var(--start) - var(--stop-width)) * var(--progress));
+  transform: translateX(-100%);
+  transition: left 1s linear;
+}
+
+.prep-timer__vehicle--bus {
+  bottom: 4px;
+}
+
+/* 駅・バス停の看板（柱と板） */
+.prep-timer__stop {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: var(--stop-width);
+  height: 100%;
+  background: linear-gradient(#6b7075, #6b7075) center bottom / 4px 100% no-repeat;
+}
+
+.prep-timer__sign {
+  margin-top: 4px;
+  padding: 2px 6px;
+  border: 2px solid #2f5d8a;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1d3f61;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.prep-timer-sheet {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.prep-timer-sheet .card__text {
+  word-break: keep-all;
+}
+
+.prep-timer-sheet__choices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.prep-timer-sheet__choice {
+  min-height: 72px;
+  gap: var(--space-3);
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.prep-timer-sheet__last {
+  padding: 2px var(--space-3);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-accent-strong);
+  font-size: 15px;
+}
+
 /* ---- スタンプ帳（design.md 5.15） ---- */
 .stamp {
   display: inline-flex;
@@ -2242,6 +2373,25 @@
 
 .notify-days__hint .field__hint {
   margin: 0;
+}
+
+.notify-breaks__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.notify-breaks__range {
+  font-weight: 700;
+  /* 「〜」の後で折り返す */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.notify-breaks__over {
+  color: var(--color-text-muted);
+  font-size: 14px;
 }
 
 .notify-days__holiday {

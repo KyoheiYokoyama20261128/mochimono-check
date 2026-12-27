@@ -672,6 +672,11 @@ export interface AdviceServices {
 - `save_advice_settings` に2つのキーを足す（UUID の配列でなければ・50件を超えれば `invalid_payload`。重複はまとめる。キーが無い（古いアプリ）ときは保存済みの値を残す）。
 - pgTAP: `supabase/tests/25_timetable_and_fold.test.sql`。
 
+#### `supabase/migrations/20261227002700_notify_breaks.sql`（`docs/design.md` 5.17・Q34・Q35）
+- `household_advice_settings.notify_breaks jsonb not null default '{}'`（リスト ID → `[{from, to}]`）。
+- `save_advice_settings` に `notify_breaks` キーを足す（50リスト・1リスト10件・1件366日まで。実在しない日・逆順・知らないキーは `invalid_payload`。キーが無い（古いアプリ）ときは保存済みの値を残す）。
+- pgTAP: `supabase/tests/26_notify_breaks.test.sql`。
+
 #### `supabase/migrations/20261214002100_advice_kids_mode.sql`（`docs/design.md` 5.14・Q25）
 - `household_advice_settings.kids_mode boolean not null default false`。
 - `save_advice_settings` に `kids_mode` キーを足す（真偽値でなければ `invalid_payload`。キーが無い（古いアプリ）ときは保存済みの値を残す）。

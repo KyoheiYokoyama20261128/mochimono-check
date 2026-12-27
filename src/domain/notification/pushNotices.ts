@@ -157,12 +157,13 @@ export function scheduledNotices(input: ScheduledNoticesInput): ScheduledNotice[
 }
 
 /**
- * 対象日に「準備がまだ」を送るか。今回だけの持ち物がある日は送る。リストの通知する日（Q29。祝日は「祝日」で決める）でない日・
- * お休みの日は送らない
+ * 対象日に「準備がまだ」を送るか。今回だけの持ち物がある日は送る。リストのお休みの期間（Q34）・
+ * 通知する日（Q29。祝日は「祝日」で決める）でない日・お休みの日は送らない
  */
 function sendsNotReady(checklist: Checklist, input: ScheduledNoticesInput): boolean {
   if (onlyOnItems(checklist, input.day).length > 0) return true;
   const { settings, day } = input;
+  if (settings.notification.onBreak(checklist.id, day)) return false;
   if (!settings.notification.notReadyOn(checklist.id, day, isJapaneseHoliday(day, input.holidays))) return false;
   const count = input.info.entriesOn(day, settings.audienceFor(checklist.id), (sourceId) => settings.usesSource(sourceId, checklist.id)).length;
   return !isDayOff(day, count, settings.dayOffRuleFor(checklist.id), input.holidays);

@@ -173,6 +173,21 @@ describe('SupabaseAdviceRowMapper', () => {
     }
   });
 
+  it('お休みの期間（notify_breaks。Q34）を往復でき、列（20261227002700）が無い行は無し。形が違えば壊れたデータ', () => {
+    const at = new Date('2026-12-01T10:00:00.000Z');
+    const period = { from: LocalDate.of(2027, 7, 21), to: LocalDate.of(2027, 8, 31) };
+    const settings = AdviceSettings.defaults().withNotificationList('list-1', true, null, at).withNotificationBreakAdded('list-1', period, null, at);
+    const payload = SupabaseAdviceRowMapper.settingsToPayload(settings);
+    expect(payload.notify_breaks).toEqual({ 'list-1': [{ from: '2027-07-21', to: '2027-08-31' }] });
+    const row: Record<string, unknown> = { ...payload, updated_by: null, updated_at: '2026-12-01T10:00:00+00:00' };
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).notification.breaksFor('list-1')).toEqual([period]);
+    for (const notify_breaks of [[], 'x', { 'list-1': [1] }, { 'list-1': [{ from: '2027-07-21', to: '2027-02-30' }] }]) {
+      expect(() => SupabaseAdviceRowMapper.settingsFromRow({ ...row, notify_breaks })).toThrow(CorruptDataError);
+    }
+    delete row.notify_breaks;
+    expect(SupabaseAdviceRowMapper.settingsFromRow(row).notification.breaksFor('list-1')).toEqual([]);
+  });
+
   it('birthdays の形が違えば壊れたデータ', () => {
     const base = {
       audience_keywords: [],

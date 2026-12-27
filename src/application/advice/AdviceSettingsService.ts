@@ -1,6 +1,6 @@
 import type { AdviceSettings, AdviceSettingsSnapshot } from '../../domain/advice/AdviceSettings';
 import type { Birthday } from '../../domain/advice/birthdays';
-import type { NotificationChanges, NotifyDays } from '../../domain/notification/NotificationSettings';
+import type { NotificationChanges, NotifyBreak, NotifyDays } from '../../domain/notification/NotificationSettings';
 import type { Clock } from '../../domain/shared/Clock';
 import type { CurrentMemberProvider } from '../CurrentMemberProvider';
 import { SerialExecutor } from '../SerialExecutor';
@@ -61,6 +61,16 @@ export class AdviceSettingsService {
   /** 通知するリストの「準備がまだ」を送る日を変える（世帯で共通。design.md 5.17・Q29） */
   async setNotificationDays(checklistId: string, days: NotifyDays): Promise<AdviceSettings> {
     return this.apply((s) => s.withNotificationDays(checklistId, days, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 通知するリストのお休みの期間を足す（世帯で共通。design.md 5.17・Q34） */
+  async addNotificationBreak(checklistId: string, added: NotifyBreak): Promise<AdviceSettings> {
+    return this.apply((s) => s.withNotificationBreakAdded(checklistId, added, this.member.currentMemberId(), this.clock.now()));
+  }
+
+  /** 通知するリストのお休みの期間を消す */
+  async removeNotificationBreak(checklistId: string, removed: NotifyBreak): Promise<AdviceSettings> {
+    return this.apply((s) => s.withNotificationBreakRemoved(checklistId, removed, this.member.currentMemberId(), this.clock.now()));
   }
 
   /** 通知の種類・「準備がまだ」の時刻を変える（世帯で共通。design.md 5.17） */

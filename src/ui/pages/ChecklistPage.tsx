@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { ItemDraft } from '../../application/ChecklistService';
+import { hornOf } from '../../config/vehicles';
+import { PrepTimer, type PrepTimerMinutes } from '../../domain/timer/PrepTimer';
 import type { Checklist, ResetUndo } from '../../domain/checklist/Checklist';
 import type { Item } from '../../domain/checklist/Item';
 import { birthdayMessage, birthdaysOn } from '../../domain/advice/birthdays';
@@ -15,9 +17,12 @@ import { UndoToast } from '../components/UndoToast';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EarlierRoundNotice } from '../components/EarlierRoundNotice';
-import { GearIcon, PencilIcon, ResetIcon, SmileIcon } from '../components/icons';
+import { GearIcon, PencilIcon, ResetIcon, SmileIcon, TimerIcon } from '../components/icons';
 import { InfoItemAddSheet, type InfoItemAddRequest } from '../components/InfoItemAddSheet';
 import { KidsExitButton } from '../components/KidsExitButton';
+import { PrepTimerBar } from '../components/PrepTimerBar';
+import { PrepTimerSheet } from '../components/PrepTimerSheet';
+import { stampVehicleOf } from '../components/StampMark';
 import type { ItemEditorValues } from '../components/ItemEditorSheet';
 import { ItemRow } from '../components/ItemRow';
 import { LastCheckedLabel } from '../components/LastCheckedLabel';
@@ -86,7 +91,7 @@ function useDuplicatedFromNotice(): string | undefined {
 }
 
 function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; duplicatedFrom?: string | undefined }) {
-  const { checklistService, shared, sound, device, stamps, advice } = useServices();
+  const { checklistService, shared, sound, device, stamps, advice, clock, prepTimer } = useServices();
   // 共有モードだけ「誰が」を出す（ローカルモードは第1段階と同じ表示）
   const names = useMemberNames();
   const now = useNow();
@@ -149,6 +154,27 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
     device.setKidsModeActive(false);
     setKidsActive(false);
   };
+  // したくタイマー（子どもモードだけ。design.md 5.19）。端末に保存してあるので、再読み込みしても続く
+  // 時間がたったら消すのは帯（PrepTimerBar）が決める。この画面の now は時計を刻まないので判定に使わない
+  const [timer, setTimer] = useState(() => {
+    const saved = prepTimer.current();
+    return saved?.isExpired(clock.now()) ? null : saved;
+  });
+  const [timerSheetOpen, setTimerSheetOpen] = useState(false);
+  const shownTimer = kids && timer?.checklistId === id ? timer : null;
+  const startTimer = (minutes: PrepTimerMinutes) => {
+    const started = PrepTimer.start(id, minutes, clock.now());
+    // iOS は AudioContext をタップの中でしか始められない（着いたときの汽笛のためにも、ここで prime する）
+    sound.player.prime();
+    sound.player.play(hornOf(stampVehicleOf(day)));
+    prepTimer.start(started);
+    setTimer(started);
+    setTimerSheetOpen(false);
+  };
+  const closeTimer = useCallback(() => {
+    prepTimer.clear();
+    setTimer(null);
+  }, [prepTimer]);
   const adviceEnabledRef = useRef(adviceEnabled);
   useEffect(() => {
     adviceEnabledRef.current = adviceEnabled;
@@ -362,10 +388,19 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
   );
 
   return (
-    <div className={kids ? 'page page--kids' : 'page page--with-bar'}>
+    <div className={kids ? `page page--kids${shownTimer === null ? '' : ' page--with-timer'}` : 'page page--with-bar'}>
       <PageHeader
         title={checklist.name}
         back={kids ? undefined : { parent: '/', label: '一覧' }}
+        leading={
+          // 準備するものが無い・もう全部そろっているときは出さない
+          kids && shownTimer === null && neededCount > 0 && !checklist.isReady(day) ? (
+            <button type="button" className="header-button" onClick={() => setTimerSheetOpen(true)}>
+              <TimerIcon />
+              <span>タイマー</span>
+            </button>
+          ) : undefined
+        }
         action={
           kids ? (
             <KidsExitButton onExit={exitKidsMode} />
@@ -486,6 +521,14 @@ function ChecklistView({ checklist, duplicatedFrom }: { checklist: Checklist; du
         </Link>
       </BottomActionBar>
       )}
+
+      {shownTimer !== null && <PrepTimerBar timer={shownTimer} readyAt={checklist.readyAt(day)} onClose={closeTimer} />}
+      <PrepTimerSheet
+        open={kids && timerSheetOpen}
+        onClose={() => setTimerSheetOpen(false)}
+        lastMinutes={prepTimer.lastMinutes()}
+        onStart={startTimer}
+      />
 
       {resetUndo !== null && (
         <UndoToast message="リセットしました" actionLabel="元に戻す" onAction={() => void undoReset()} busy={undoing} />

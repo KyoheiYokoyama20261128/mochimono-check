@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { setUp } from '../support';
+import { NOW, setUp } from '../support';
 
 /** 子どもモード（design.md 5.14）。使うかは設定（世帯で共有）、入るのはその端末だけ */
 
@@ -67,4 +67,46 @@ test('子どもモードを使う → ［子どもモード］で編集・リセ
   await hold(page, exit, 2300);
   await expect(page.getByRole('region', { name: '操作' }).getByRole('button', { name: 'リセット' })).toBeVisible();
   await expect(page.getByRole('button', { name: '一覧' })).toBeVisible();
+});
+
+test('したくタイマー: 時間を選ぶと下に電車の帯が出て、着くまでに準備OKになると「まにあったね！」（design.md 5.19）', async ({ page }) => {
+  await page.goto('./#/settings');
+  await page.getByRole('switch', { name: '子どもモードを使う' }).check();
+  await expect(page.getByRole('switch', { name: '子どもモードを使う' })).toBeChecked();
+  await page.goto('./#/');
+  await createList(page);
+  const start = page.getByRole('button', { name: 'タイマー', exact: true });
+  const bar = page.getByRole('region', { name: 'したくタイマー' });
+  // 大人の表示には出さない
+  await expect(page.getByRole('button', { name: '子どもモード' })).toBeVisible();
+  await expect(start).toHaveCount(0);
+
+  await page.getByRole('button', { name: '子どもモード' }).click();
+  await start.click();
+  await page.getByRole('dialog').getByRole('button', { name: '5ふん', exact: true }).click();
+  await expect(bar.getByText('あと 5ふん')).toBeVisible();
+  await expect(start).toHaveCount(0);
+
+  // 3分たって再読み込みしても続く
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 3 * 60_000));
+  await page.reload();
+  await expect(bar.getByText('あと 2ふん')).toBeVisible();
+  // 時間を過ぎても責めない（12/11 のスタンプの車両はバスなので「バスてい」）
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 6 * 60_000));
+  await expect(bar.getByText('バスていに ついたよ。あと すこし がんばろう')).toBeVisible();
+  await bar.getByRole('button', { name: 'やめる' }).click();
+  await expect(bar).toHaveCount(0);
+
+  // もう一度。前に選んだ時間に印が付く
+  await start.click();
+  await page.getByRole('dialog').getByRole('button', { name: '5ふん まえと おなじ' }).click();
+  // 画面を開いてから時間がたっていても（始めた時刻が画面の時刻より後でも）、帯は出たまま
+  await expect(bar.getByText('あと 5ふん')).toBeVisible();
+  await page.getByRole('checkbox', { name: /^連絡帳/ }).click();
+  await page.getByRole('dialog').getByText('閉じる', { exact: true }).click();
+  await expect(bar.getByText('まにあったね！')).toBeVisible();
+  await bar.getByRole('button', { name: 'とじる' }).click();
+  await expect(bar).toHaveCount(0);
+  // 準備OKのあいだは始められない
+  await expect(start).toHaveCount(0);
 });

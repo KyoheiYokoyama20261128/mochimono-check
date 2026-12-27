@@ -85,6 +85,13 @@ export const SmileIcon = (p: IconProps) => (
     <path d="M9 9.5v.5M15 9.5v.5" />
   </Svg>
 );
+/** したくタイマー（ストップウォッチ。design.md 5.19） */
+export const TimerIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="13.5" r="7.5" />
+    <path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5V6" />
+  </Svg>
+);
 export const ResetIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 4v6h6" />

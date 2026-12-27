@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AdviceSettings } from '../../domain/advice/AdviceSettings';
 import { NewerDataVersionError } from '../../domain/checklist/ChecklistRepository';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { AdviceMapper } from '../serialization/advice/AdviceMapper';
 import { ADVICE_SETTINGS_STORAGE_KEY, LocalStorageAdviceSettingsRepository } from './LocalStorageAdviceSettingsRepository';
 
@@ -50,7 +51,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     await new LocalStorageAdviceSettingsRepository(storage).save(s);
     expect(await new LocalStorageAdviceSettingsRepository(storage).load()).toEqual(s);
     expect(JSON.parse(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)!)).toEqual({
-      schemaVersion: 10,
+      schemaVersion: 11,
       audienceKeywords: ['さくら', '全体'],
       adviceTarget: 'selected',
       adviceChecklistIds: ['a'],
@@ -71,6 +72,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
         upcoming: false,
         partnerReady: true,
         days: { a: { weekdays: [0, 6], holidays: true } },
+        breaks: {},
       },
       timetableChecklistIds: ['school'],
       foldUnusedChecklistIds: ['school'],
@@ -325,7 +327,7 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     );
     const s = await new LocalStorageAdviceSettingsRepository(storage).load();
     expect(s.kidsMode).toBe(true);
-    expect(s.notification.toSnapshot()).toEqual({ checklistIds: [], notReady: true, notReadyAt: '20:30', upcoming: true, partnerReady: true, days: {} });
+    expect(s.notification.toSnapshot()).toEqual({ checklistIds: [], notReady: true, notReadyAt: '20:30', upcoming: true, partnerReady: true, days: {}, breaks: {} });
   });
 
   it('v9 は v10 に移行して読む（時間割も、たたむのも、どのリストも使わない。design.md 5.18）', async () => {
@@ -348,6 +350,26 @@ describe('LocalStorageAdviceSettingsRepository', () => {
     const s = await new LocalStorageAdviceSettingsRepository(storage).load();
     expect(s.notification.notifies('a')).toBe(true);
     expect(s.notification.toSnapshot().days).toEqual({});
+  });
+
+  it('v10 は v11 に移行して読む（お休みの期間は無し。design.md 5.17・Q34）。v11 は往復で同じになる', async () => {
+    const storage = new MemoryStorage();
+    const period = { from: LocalDate.of(2027, 7, 21), to: LocalDate.of(2027, 8, 31) };
+    const saved = AdviceSettings.defaults().withNotificationList('a', true, null, now).withNotificationBreakAdded('a', period, null, now);
+    const repo = new LocalStorageAdviceSettingsRepository(storage, { logger: { warn: vi.fn() } });
+    await repo.save(saved);
+    expect((await repo.load()).notification.breaksFor('a')).toEqual([period]);
+
+    const dto = JSON.parse(JSON.stringify(AdviceMapper.settingsToDto(saved)));
+    for (const breaks of [[], { a: {} }, { a: [{ from: '2027-07-21' }] }, { a: [{ from: '2027-08-31', to: '2027-07-21' }] }]) {
+      storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ ...dto, notification: { ...dto.notification, breaks } }));
+      expect(await repo.load()).toEqual(AdviceSettings.defaults());
+    }
+    delete dto.notification.breaks;
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ ...dto, schemaVersion: 10 }));
+    const old = await repo.load();
+    expect(old.notification.notifies('a')).toBe(true);
+    expect(old.notification.breaksFor('a')).toEqual([]);
   });
 
   it('v9 で通知する日の形が違えば壊れたとみなし、既定の設定', async () => {
@@ -383,10 +405,10 @@ describe('LocalStorageAdviceSettingsRepository', () => {
 
   it('新しい schemaVersion は読まず・上書きしない', async () => {
     const storage = new MemoryStorage();
-    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 11 }));
+    storage.setItem(ADVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 12 }));
     const repo = new LocalStorageAdviceSettingsRepository(storage);
     await expect(repo.load()).rejects.toBeInstanceOf(NewerDataVersionError);
     await expect(repo.save(AdviceSettings.defaults())).rejects.toBeInstanceOf(NewerDataVersionError);
-    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":11}');
+    expect(storage.getItem(ADVICE_SETTINGS_STORAGE_KEY)).toBe('{"schemaVersion":12}');
   });
 });

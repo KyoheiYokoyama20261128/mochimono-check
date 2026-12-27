@@ -7,7 +7,7 @@ iPhone のホーム画面に追加したアプリに、持ち物の準備の通�
 > リポジトリ・`wrangler.toml`・GitHub の Variables / Secrets・チャット・ログには書かないでください。サービスの鍵は RLS を通らずにすべてのデータを読み書きできる鍵です。
 
 ## 1. データベースに通知の列・表を足す
-`supabase/migrations/20261216002300_push_notifications.sql`・`supabase/migrations/20261217002400_relay_service_role_grants.sql`・`supabase/migrations/20261218002500_notify_days.sql` を、この順に、`docs/supabase-setup.md` の手順2と同じ方法（SQL Editor で実行、または `npx supabase db push`）で適用します。
+`supabase/migrations/20261216002300_push_notifications.sql`・`supabase/migrations/20261217002400_relay_service_role_grants.sql`・`supabase/migrations/20261218002500_notify_days.sql`・（ほかの機能の `20261227002600_timetable_and_fold.sql` のあとに）`supabase/migrations/20261227002700_notify_breaks.sql` を、この順に、`docs/supabase-setup.md` の手順2と同じ方法（SQL Editor で実行、または `npx supabase db push`）で適用します。
 - 世帯の設定（`household_advice_settings`）に通知の設定の列が増え、端末の購読を覚える表 `push_subscriptions` ができます。
 - 古いアプリのままでも動きます（通知の設定は保存済みの値のまま残ります）。
 - 3つ目のファイルは、リストごとの「準備がまだ」で知らせる日（持って行く日の曜日と祝日）を足します。

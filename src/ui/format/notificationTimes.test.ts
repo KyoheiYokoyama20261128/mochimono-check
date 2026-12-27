@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isNotReadyTime } from '../../domain/notification/NotificationSettings';
-import { NOT_READY_TIME_OPTIONS, notifyDaysHint } from './notificationTimes';
+import { LocalDate } from '../../domain/shared/LocalDate';
+import { breakText, NOT_READY_TIME_OPTIONS, notifyDaysHint } from './notificationTimes';
 
 describe('NOT_READY_TIME_OPTIONS', () => {
   it('6:00〜23:30 の30分刻みで、どれも保存できる時刻', () => {
@@ -52,5 +53,15 @@ describe('notifyDaysHint（通知が届く日。design.md 5.17・Q30）', () => 
       { text: 'どの日も選んでいないので、このリストの「準備がまだ」は届きません。', warning: true },
     ]);
     expect(texts({ ...base, notReady: false })).toEqual(['「準備がまだ」の通知はオフです（下の「通知の種類」で切り替えます）。']);
+  });
+});
+
+describe('breakText（お休みの期間。design.md 5.17・Q34）', () => {
+  it('今年の日は月日だけ、違う年は年も出す。1日だけなら1つ', () => {
+    const today = LocalDate.of(2027, 7, 1);
+    expect(breakText({ from: LocalDate.of(2027, 7, 21), to: LocalDate.of(2027, 8, 31) }, today)).toBe('7/21(水)〜8/31(火)');
+    expect(breakText({ from: LocalDate.of(2027, 12, 25), to: LocalDate.of(2028, 1, 7) }, today)).toBe('12/25(土)〜2028年1/7(金)');
+    expect(breakText({ from: LocalDate.of(2028, 7, 21), to: LocalDate.of(2028, 8, 31) }, today)).toBe('2028年7/21(金)〜8/31(木)');
+    expect(breakText({ from: LocalDate.of(2027, 8, 6), to: LocalDate.of(2027, 8, 6) }, today)).toBe('8/6(金)');
   });
 });

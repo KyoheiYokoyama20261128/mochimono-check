@@ -6,6 +6,7 @@ import {
   basisFromRaw,
   birthdaysFromRaw,
   keywordExclusionsFromRaw,
+  notifyBreaksFromRaw,
   notifyDaysFromRaw,
   sectionsFromRaw,
   sourceExclusionsFromRaw,
@@ -37,6 +38,8 @@ function notificationFromRow(o: Record<string, unknown>, path: string): Notifica
     partnerReady: o.notify_partner_ready !== false,
     // 通知する日（20261218002500。Q29）。列が無ければすべての日
     days: notifyDaysFromRaw(o.notify_days ?? {}, `${path}.notify_days`),
+    // お休みの期間（20261227002700。Q34）。列が無ければ無し
+    breaks: notifyBreaksFromRaw(o.notify_breaks ?? {}, `${path}.notify_breaks`),
   };
 }
 
@@ -101,6 +104,7 @@ export const SupabaseAdviceRowMapper = {
       notify_upcoming: s.notification.upcoming,
       notify_partner_ready: s.notification.partnerReady,
       notify_days: s.notification.toSnapshot().days,
+      notify_breaks: s.notification.toSnapshot().breaks,
       timetable_checklist_ids: [...s.timetableChecklistIds],
       fold_unused_checklist_ids: [...s.foldUnusedChecklistIds],
     };
