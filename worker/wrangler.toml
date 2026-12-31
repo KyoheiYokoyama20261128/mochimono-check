@@ -21,7 +21,7 @@ crons = ["0,30 * * * *"]
 ALLOWED_ORIGINS = "https://kyoheiyokoyama20261128.github.io"
 # 最新の Flash を指す別名（特定の版は提供終了で使えなくなる。gemini-2.5-flash は 2026-12-01 に終了し 404 になった）
 GEMINI_MODEL = "gemini-flash-latest"
-# 軽いモデル。アドバイスは最初からこれを使う。読み取りは GEMINI_MODEL が混雑（503）などで2回失敗したときに最後に試す
+# 軽いモデル。アドバイスと持ち物の候補は最初からこれを使う。読み取りでは使わない（Q-A53）
 GEMINI_FALLBACK_MODEL = "gemini-flash-lite-latest"
 DAILY_LIMIT_ADVICE = "50"
 DAILY_LIMIT_EXTRACT = "30"

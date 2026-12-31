@@ -471,7 +471,7 @@ export class ItemSuggestionService {
 | `HolidaysJpCalendar` | `HolidayCalendar` の実装（Q-A44）。`https://holidays-jp.github.io/api/v1/date.json`（前年〜翌年の祝日。キー不要・CORS 可）を `fetch` して `HolidayTable` に。端末の localStorage `mochimono-check:holidays-jp:v1`（`{ schemaVersion: 1, fetchedAt, dates }`。ただのキャッシュなので形が違えば捨てて取り直す。migrations は持たない）に保存し、24時間以内なら取りに行かない。取れない・不正なら古いキャッシュ、それも無ければ `null`（計算で判定）。タイムアウト 5秒。例外は投げない |
 | `PdfJsReader` | `pdfjs-dist` でページ数・文字（`getTextContent()` を行ごとに並べ直す）・ページ画像（`page.render()` → JPEG）を返す |
 | `CanvasImagePreparer` | 写真を縮小して JPEG にする（向きの補正を含む） |
-| `RelayClient` | 中継サーバーへの `fetch`。タイムアウト（アドバイス 25秒、読み取り 90秒。中継サーバー側は 20秒・85秒）、HTTP ステータス → エラーの理由に変換（429→`limit`、その他→`unavailable`）、応答の検証は `contract/relay.ts` |
+| `RelayClient` | 中継サーバーへの `fetch`。タイムアウト（アドバイス 25秒、読み取り 105秒。中継サーバー側は 20秒・100秒）、HTTP ステータス → エラーの理由に変換（429→`limit`、その他→`unavailable`）、応答の検証は `contract/relay.ts` |
 | `GeminiAdvisor` | `WeatherAdvisor` の実装。`context.toExternalPayload(template)` を `/v1/advice` に送る |
 | `GeminiEntryExtractionGateway` | `EntryExtractionGateway` の実装。`/v1/extract` |
 | `GeminiItemSuggestionGateway` | `ItemSuggestionGateway` の実装（Q-A43）。`/v1/items`。送る形は `toItemsRequest(entry)` の1か所で作る（見出しと内容だけ。ID・資料の題名・日付・作成者は送らない）。時間切れ 15秒（中継サーバー側は 12秒）。応答は `parseItemsResponse` で検証 |
@@ -813,7 +813,7 @@ alter publication supabase_realtime add table public.info_sources, public.househ
 
 ### 3.1 構成
 - `worker/` に独立したプロジェクト（`package.json`、`wrangler.toml`、TypeScript、Vitest）。フロントのビルド・テストとは別に `npm --prefix worker test` で動かす。
-- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。**読み取り**は、Gemini が混雑（503）・一時的な 500・通信エラーのときは 1秒・2秒待ってやり直し、3回目は予備のモデル `GEMINI_FALLBACK_MODEL`（既定 `gemini-flash-lite-latest`）で試す（時間切れはやり直さない）。**アドバイス**は、**最初から軽いモデル `GEMINI_FALLBACK_MODEL`** を使い（通常のモデルが 20秒以内に答えないことがあったため。2026-12-03）、10秒（`ADVICE_FIRST_ATTEMPT_MS`）まで待って、時間切れ・混雑・通信エラーなら待たずにもう一度、残りの時間（約10秒）で頼む。どちらも全体で時間切れの範囲内。429・400 はやり直さない。
+- Gemini API は `fetch` で直接呼ぶ（SDK は使わない。依存を減らすため）。モデル名は `wrangler.toml` の変数 `GEMINI_MODEL`（既定は最新の Flash を指す別名 `gemini-flash-latest`。無料枠で使えるモデルは変わり、特定の版は提供終了で 404 になるため。`gemini-2.5-flash` は 2026-12-01 に終了した）。考える量は少なめ（gemini-3 以降は `thinkingLevel: 'low'`、2.x の flash は `thinkingBudget: 0`）にする。**読み取り**は、Gemini が混雑（503）・一時的な 500・通信エラーのときは 1秒・2秒待って、同じ `GEMINI_MODEL` で3回まで試す。**軽いモデルは使わない**（Q-A53）。時間切れはやり直さず、100秒まるごと待つ。**アドバイス**は、**最初から軽いモデル `GEMINI_FALLBACK_MODEL`**（既定 `gemini-flash-lite-latest`）を使い（通常のモデルが 20秒以内に答えないことがあったため。2026-12-03）、10秒（`ADVICE_FIRST_ATTEMPT_MS`）まで待って、時間切れ・混雑・通信エラーなら待たずにもう一度、残りの時間（約10秒）で頼む。どちらも全体で時間切れの範囲内。429・400 はやり直さない。
 - **API キーは `wrangler secret put GEMINI_API_KEY` で Workers のシークレットに保存**。リポジトリ・`wrangler.toml`・フロントのコード・GitHub Actions のログには書かない。
 - 1日の回数は **Workers KV**（無料枠）に `count:<YYYY-MM-DD(JST)>:<endpoint>` で保存（有効期限 2日）。
 - **持ち物の候補**（`/v1/items`、Q-A43）はアドバイスと同じく**最初から軽いモデル**を使う。6秒まで待って、時間切れ・混雑・通信エラーなら待たずにもう一度、全体で 12秒。
@@ -1443,6 +1443,7 @@ export const VEHICLES: readonly VehicleConfig[] = [
   - チェック画面を開いたら天気を先読みし（持ち物をチェックしているあいだに取る）、取れた予報を30分使い回す。取り直しに失敗したら3時間以内の予報を代わりに使う
   - 天気本体の制限時間（12秒）・UV の待ち時間（1.5秒）は変えない
   - 取れなかった理由を「天気を取得できませんでした」の下に小さく出す。まだ失敗が多ければ、その理由をもとに次の対策を考える
+- **Q-A53. 献立表の PDF の読み取りが `gemini_timeout` で失敗する**（2026-12-31）→ 中継サーバーのログでは、続けて3回のうち2回が 85秒で時間切れ、3回目は 82秒で成功（混雑の記録は無し）。`GEMINI_MODEL` の応答に 80秒以上かかり、制限ぎりぎりになっていた。**制限時間を中継サーバー 100秒・アプリ 105秒に延ばす**（3.1）。**読み取りでは軽いモデルを使わない**（混雑のときの3回目も `GEMINI_MODEL` にする）。
 - **Q-A52. お祝いの日は電車パレードの設定がオフでも走らせたい**（2026-12-12）→ 誕生日・スタンプが10個目・20個目…の日は、`showParade` が false でも準備OKのシートに電車パレード（「おめでとう」の旗つき）を出す（`AdviceSettings.showsParade(celebrating)`）。アドバイスを出さないリストではシート自体を開かないのは変わらない。視差効果を減らす設定で止めるかは、これまでどおり端末ごとの設定に従う（5.3・5.3b）。
 - **Q-A51. 季節の飾りを増やしたい**（2026-12-12。Claude が節分・梅雨・雪の季節・夏・お月見を提案し、お月見以外を選んだ）→ **節分（2/1〜2/3）・雪だるま（1/8〜1/31 と 2/4〜2/29）・梅雨（6/1〜6/30）・夏（7/8〜8/31）**を足す。絵はいらすとやの候補の一覧から、いったん Claude のおすすめで組み込み、差し替えたいものがあれば利用者が選び直す。節分は地面に赤鬼と枡・豆が舞う、雪だるまは地面に雪だるまだけ、梅雨は地面に紫陽花とかたつむり・空にてるてる坊主（上の端から吊るして振り子のようにゆれる）、夏は地面にひまわり・空に花火（1つずつ開いて消える）。新しい動き（吊るす `hanging`・開く `bursting`）を `SeasonalImages` に足す（5.3b）。
 - **Q-A50. 季節の飾りの動くものを見直したい**（2026-12-12）→ 動き方を飾りごとに確かめて見直す。まず**クリスマスの空のサンタのそりは不要なので削除**（クリスマスは地面のツリーだけ。`sleigh.png` も消す）。続いて**ハロウィンの空の魔女と黒猫も削除**（ハロウィンは地面のかぼちゃだけ。`witch.png` も消す）。空を右から左へ横切る飾りが無くなったので、その仕組み（`SeasonalImages.flyer`・`.sky__flyer`・`sky-fly`）も外す。ほかの動くもの（凧・舞う花や葉・こいのぼり・星）は確認しながら決める（5.3b）。

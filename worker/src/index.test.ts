@@ -291,7 +291,7 @@ describe('POST /v1/extract', () => {
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', retry: 1, upstreamStatus: 503, reason: 'http', finishReason: null, nextModel: 'same' }));
   });
 
-  it('2回続けて混雑なら、3回目は予備のモデルで試す。それでもだめなら 502（原因の印は最後の失敗）', async () => {
+  it('混雑が続いても3回とも GEMINI_MODEL で試し、軽いモデルは使わない（Q-A53）。だめなら 502（原因の印は最後の失敗）', async () => {
     const { deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), new Response('{}', { status: 503 }), new Response('{}', { status: 500 })]);
     const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
     const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
@@ -301,10 +301,40 @@ describe('POST /v1/extract', () => {
     expect(urls.map((u) => u.split('/models/')[1])).toEqual([
       'gemini-flash-latest:generateContent',
       'gemini-flash-latest:generateContent',
-      'gemini-flash-lite-latest:generateContent',
+      'gemini-flash-latest:generateContent',
     ]);
     expect(sleeps).toEqual([1_000, 2_000]);
-    expect(logs[1]).toContain('"nextModel":"fallback"');
+    expect(logs[1]).toContain('"nextModel":"same"');
+  });
+
+  it('時間のかかる資料は 100秒まで待つ。過ぎたら gemini_timeout（やり直さない。Q-A53）', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const run = (answerAfterMs: number) => {
+        const { deps } = setup();
+        const fetch = vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+              setTimeout(() => resolve(geminiResponse({ title: '献立', entries: [], notes: null })), answerAfterMs);
+              init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            }),
+        );
+        const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+        return { fetch, pending: handle(request('/v1/extract', { body: textBody }), env, { ...deps, fetch }) };
+      };
+      const slow = run(99_000);
+      await vi.advanceTimersByTimeAsync(99_000);
+      expect((await slow.pending).status).toBe(200);
+
+      const tooSlow = run(101_000);
+      await vi.advanceTimersByTimeAsync(100_000);
+      const res = await tooSlow.pending;
+      expect(res.status).toBe(502);
+      expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_timeout');
+      expect(tooSlow.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('無料枠の上限（429）・キーの誤り（400）はやり直さない', async () => {
