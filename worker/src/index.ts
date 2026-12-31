@@ -32,11 +32,12 @@ type GeminiEndpoint = 'advice' | 'extract' | 'items';
 /** 中継サーバーの端点（ログの endpoint にも使う） */
 type Route = GeminiEndpoint | 'push_config' | 'push_ready' | 'push_test';
 
-/** 中継サーバーの時間切れ（フロントの時間切れ 25秒・90秒・15秒より少し短く） */
-export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 85_000, items: 12_000 } as const;
+/** 中継サーバーの時間切れ（フロントの時間切れ 25秒・105秒・15秒より少し短く）。
+ * 読み取りは、献立表のように項目の多い資料で 80秒以上かかることがあるので長めにする（Q-A53） */
+export const GEMINI_TIMEOUT_MS = { advice: 20_000, extract: 100_000, items: 12_000 } as const;
 /** 出力の上限（考えた分も含まれるので、欲しい出力より大きめに） */
 export const GEMINI_MAX_OUTPUT_TOKENS = { advice: 8_192, extract: 65_536, items: 2_048 } as const;
-/** やり直しの前に待つ時間（読み取りの2回目・3回目）。3回目は GEMINI_FALLBACK_MODEL があればそれを使う */
+/** やり直しの前に待つ時間（読み取りの2回目・3回目） */
 export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 /**
  * アドバイスの1回目に待つ時間。これを過ぎたら打ち切り、残りの時間でもう一度頼む。
@@ -45,12 +46,6 @@ export const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 export const ADVICE_FIRST_ATTEMPT_MS = 10_000;
 /** 持ち物の候補の1回目に待つ時間（Q-A43）。過ぎたら打ち切り、残りの時間（約6秒）でもう一度頼む */
 export const ITEMS_FIRST_ATTEMPT_MS = 6_000;
-/**
- * 読み取りで、GEMINI_MODEL がこの時間を過ぎても答えないとき、GEMINI_FALLBACK_MODEL（軽いモデル）にも同時に頼む（Q-A53）。
- * 献立表のように項目の多い資料では GEMINI_MODEL が 80秒以上かかり、85秒に間に合わないことがあるため。
- * GEMINI_MODEL は打ち切らずに待ち続け、先に読み取れた方を使う
- */
-export const EXTRACT_BACKUP_AFTER_MS = 30_000;
 /** 残り時間がこれより短ければ、やり直さない */
 const MIN_ATTEMPT_MS = 5_000;
 
@@ -65,8 +60,7 @@ interface Attempt {
 /**
  * 呼び方の計画（'fallback' は GEMINI_FALLBACK_MODEL＝軽いモデル。未設定なら GEMINI_MODEL）。
  * - アドバイス: 最初から軽いモデル。10秒まで待ち、時間切れ・混雑なら、すぐ軽いモデルでもう一度（残りの約10秒）
- * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。3回目は軽いモデル（時間切れはやり直さない。85秒まるごと待つ）。
- *   30秒で答えが無ければ、待ちながら軽いモデルにも頼む（withBackup）
+ * - 読み取り: 混雑なら 1秒・2秒待ってやり直す。軽いモデルは使わない（Q-A53）。時間切れはやり直さず、100秒まるごと待つ
  * - 持ち物の候補: アドバイスと同じく最初から軽いモデル。6秒まで待ち、時間切れ・混雑なら、すぐもう一度（残りの約6秒）
  */
 const ATTEMPTS: Record<GeminiEndpoint, readonly Attempt[]> = {
@@ -77,7 +71,7 @@ const ATTEMPTS: Record<GeminiEndpoint, readonly Attempt[]> = {
   extract: [
     { model: 'main', delayMs: 0 },
     { model: 'main', delayMs: GEMINI_RETRY_DELAYS_MS[0] },
-    { model: 'fallback', delayMs: GEMINI_RETRY_DELAYS_MS[1] },
+    { model: 'main', delayMs: GEMINI_RETRY_DELAYS_MS[1] },
   ],
   items: [
     { model: 'fallback', delayMs: 0, maxMs: ITEMS_FIRST_ATTEMPT_MS },
@@ -153,33 +147,6 @@ async function callGeminiWithRetry(
       const nextModel = modelOf(next) === modelOf(step) ? 'same' : 'fallback';
       deps.log(JSON.stringify({ endpoint, retry: i + 1, ...e.toLog(), nextModel }));
     }
-  }
-}
-
-/**
- * main を始め、afterMs を過ぎても終わらなければ backup も始めて、先に成功した方を返す（もう片方は中止する）。
- * main が afterMs より前に失敗したら、backup は始めずにその失敗を投げる。両方失敗したら main の失敗を投げる
- */
-async function withBackup<T>(
-  main: (signal: AbortSignal) => Promise<T>,
-  backup: (signal: AbortSignal) => Promise<T>,
-  afterMs: number,
-): Promise<T> {
-  const controller = new AbortController();
-  const first = main(controller.signal);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), afterMs);
-  });
-  try {
-    const winner = await Promise.race([first.then((value) => ({ value })), late]);
-    if (winner !== 'late') return winner.value;
-    const second = backup(controller.signal);
-    // 両方失敗したときは main の失敗を投げる（second の失敗は握りつぶす）
-    return await Promise.any([first, second]).catch(() => first);
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
   }
 }
 
@@ -296,35 +263,21 @@ async function extract(request: Request, env: Env, deps: Deps) {
     ...(req.text !== null ? [{ text: req.text }] : []),
     ...(req.images ?? []).map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } })),
   ];
-  const geminiReq = {
-    systemInstruction: extractSystemInstruction(req),
-    parts,
-    responseSchema: EXTRACT_RESPONSE_SCHEMA,
-    temperature: 0,
-    maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.extract,
-  };
-  const parse = (raw: unknown) => {
-    const result = parseExtractResponse(raw);
-    if (result === null) throw new UpstreamError(200, 'bad_shape');
-    return result;
-  };
-  const main = async (signal?: AbortSignal) =>
-    parse(await callGeminiWithRetry('extract', { ...geminiReq, signal }, GEMINI_TIMEOUT_MS.extract, env, deps));
-  const backupModel = env.GEMINI_FALLBACK_MODEL?.trim() || env.GEMINI_MODEL;
-  const backup = async (signal: AbortSignal) => {
-    deps.log(JSON.stringify({ endpoint: 'extract', backup: 'start' }));
-    const timeoutMs = GEMINI_TIMEOUT_MS.extract - EXTRACT_BACKUP_AFTER_MS;
-    try {
-      const result = parse(await callGemini({ ...geminiReq, signal, apiKey: env.GEMINI_API_KEY, model: backupModel, timeoutMs }, deps.fetch));
-      deps.log(JSON.stringify({ endpoint: 'extract', backup: 'ok' }));
-      return result;
-    } catch (e) {
-      // GEMINI_MODEL が先に答えて中止したときは、失敗として残さない
-      if (!signal.aborted && e instanceof UpstreamError) deps.log(JSON.stringify({ endpoint: 'extract', backup: 'failed', ...e.toLog() }));
-      throw e;
-    }
-  };
-  const parsed = backupModel === env.GEMINI_MODEL ? await main() : await withBackup(main, backup, EXTRACT_BACKUP_AFTER_MS);
+  const raw = await callGeminiWithRetry(
+    'extract',
+    {
+      systemInstruction: extractSystemInstruction(req),
+      parts,
+      responseSchema: EXTRACT_RESPONSE_SCHEMA,
+      temperature: 0,
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS.extract,
+    },
+    GEMINI_TIMEOUT_MS.extract,
+    env,
+    deps,
+  );
+  const parsed = parseExtractResponse(raw);
+  if (parsed === null) throw new UpstreamError(200, 'bad_shape');
   return { ...parsed, title: parsed.title.trim().length > 0 ? parsed.title.trim() : req.title };
 }
 

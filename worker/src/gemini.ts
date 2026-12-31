@@ -36,8 +36,6 @@ export interface GeminiRequest {
   temperature: number;
   maxOutputTokens: number;
   timeoutMs: number;
-  /** 呼び出し元が中止する合図（もう1つのモデルが先に答えたときなど） */
-  signal?: AbortSignal;
 }
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -49,7 +47,7 @@ export function generateContentUrl(model: string): string {
 }
 
 /** 送る本文。API キーは本文・URL に入れず、ヘッダー x-goog-api-key で送る */
-export function buildGeminiBody(req: Omit<GeminiRequest, 'apiKey' | 'timeoutMs' | 'signal'>): unknown {
+export function buildGeminiBody(req: Omit<GeminiRequest, 'apiKey' | 'timeoutMs'>): unknown {
   return {
     systemInstruction: { parts: [{ text: req.systemInstruction }] },
     contents: [{ role: 'user', parts: req.parts }],
@@ -83,9 +81,6 @@ export function isRetryable(e: UpstreamError): boolean {
 export async function callGemini(req: GeminiRequest, fetchImpl: FetchLike): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), req.timeoutMs);
-  const onAbort = () => controller.abort();
-  if (req.signal?.aborted) onAbort();
-  req.signal?.addEventListener('abort', onAbort, { once: true });
   let res: Response;
   try {
     res = await fetchImpl(generateContentUrl(req.model), {
@@ -98,7 +93,6 @@ export async function callGemini(req: GeminiRequest, fetchImpl: FetchLike): Prom
     throw new UpstreamError(null, controller.signal.aborted ? 'timeout' : 'network');
   } finally {
     clearTimeout(timer);
-    req.signal?.removeEventListener('abort', onAbort);
   }
   if (!res.ok) {
     // エラー本文は読まずに捨てる（応答・ログに出さない）

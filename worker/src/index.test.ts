@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AdviceRequestPayload } from '../../contract/relay';
 import { counterKey } from './dailyLimit';
 import { handle, type Deps } from './index';
@@ -291,7 +291,7 @@ describe('POST /v1/extract', () => {
     expect(logs[0]).toBe(JSON.stringify({ endpoint: 'extract', retry: 1, upstreamStatus: 503, reason: 'http', finishReason: null, nextModel: 'same' }));
   });
 
-  it('2回続けて混雑なら、3回目は予備のモデルで試す。それでもだめなら 502（原因の印は最後の失敗）', async () => {
+  it('混雑が続いても3回とも GEMINI_MODEL で試し、軽いモデルは使わない（Q-A53）。だめなら 502（原因の印は最後の失敗）', async () => {
     const { deps, fetch, logs, sleeps } = setup([new Response('{}', { status: 503 }), new Response('{}', { status: 503 }), new Response('{}', { status: 500 })]);
     const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
     const res = await handle(request('/v1/extract', { body: textBody }), env, deps);
@@ -301,113 +301,40 @@ describe('POST /v1/extract', () => {
     expect(urls.map((u) => u.split('/models/')[1])).toEqual([
       'gemini-flash-latest:generateContent',
       'gemini-flash-latest:generateContent',
-      'gemini-flash-lite-latest:generateContent',
+      'gemini-flash-latest:generateContent',
     ]);
     expect(sleeps).toEqual([1_000, 2_000]);
-    expect(logs[1]).toContain('"nextModel":"fallback"');
+    expect(logs[1]).toContain('"nextModel":"same"');
   });
 
-  describe('30秒で答えが無ければ、待ちながら軽いモデルにも頼む（Q-A53）', () => {
-    const MAIN = 'gemini-flash-latest';
-    const LITE = 'gemini-flash-lite-latest';
-    type Reply = { afterMs: number; response: () => Response };
-    const ok = (title: string) => () => geminiResponse({ title, entries: [], notes: null });
-    beforeEach(() => {
-      vi.useFakeTimers({ now: NOW });
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    /** モデルごとに、決めた時間のあとで答える Gemini */
-    function start(replies: Record<string, Reply>, env = testEnv({ GEMINI_FALLBACK_MODEL: LITE })) {
-      const { deps, logs } = setup();
-      const calls: string[] = [];
-      const aborted: string[] = [];
-      const fetch = (url: string, init: RequestInit) => {
-        const model = url.split('/models/')[1]?.split(':')[0] ?? '';
-        calls.push(model);
-        return new Promise<Response>((resolve, reject) => {
-          const reply = replies[model];
-          if (reply) setTimeout(() => resolve(reply.response()), reply.afterMs);
-          init.signal?.addEventListener('abort', () => {
-            aborted.push(model);
-            reject(new Error('aborted'));
-          });
-        });
+  it('時間のかかる資料は 100秒まで待つ。過ぎたら gemini_timeout（やり直さない。Q-A53）', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const run = (answerAfterMs: number) => {
+        const { deps } = setup();
+        const fetch = vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+              setTimeout(() => resolve(geminiResponse({ title: '献立', entries: [], notes: null })), answerAfterMs);
+              init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            }),
+        );
+        const env = testEnv({ GEMINI_FALLBACK_MODEL: 'gemini-flash-lite-latest' });
+        return { fetch, pending: handle(request('/v1/extract', { body: textBody }), env, { ...deps, fetch }) };
       };
-      return { pending: handle(request('/v1/extract', { body: textBody }), env, { ...deps, fetch }), calls, aborted, logs };
-    }
-    const titleOf = async (res: Response) => ((await res.json()) as { title: string }).title;
+      const slow = run(99_000);
+      await vi.advanceTimersByTimeAsync(99_000);
+      expect((await slow.pending).status).toBe(200);
 
-    it('30秒までは通常のモデルだけ。30秒で軽いモデルにも頼み、先に読めた軽いモデルの結果を使って通常のモデルを中止する', async () => {
-      const t = start({ [LITE]: { afterMs: 15_000, response: ok('軽い') } });
-      await vi.advanceTimersByTimeAsync(29_999);
-      expect(t.calls).toEqual([MAIN]);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(t.calls).toEqual([MAIN, LITE]);
-      expect(t.aborted).toEqual([]);
-      await vi.advanceTimersByTimeAsync(15_000);
-      const res = await t.pending;
-      expect(res.status).toBe(200);
-      expect(await titleOf(res)).toBe('軽い');
-      expect(t.aborted).toEqual([MAIN]);
-      expect(t.logs).toEqual([
-        JSON.stringify({ endpoint: 'extract', backup: 'start' }),
-        JSON.stringify({ endpoint: 'extract', backup: 'ok' }),
-        JSON.stringify({ endpoint: 'extract', method: 'POST', status: 200 }),
-      ]);
-    });
-
-    it('30秒以内に答えれば、軽いモデルには頼まない', async () => {
-      const t = start({ [MAIN]: { afterMs: 29_000, response: ok('通常') } });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await titleOf(await t.pending)).toBe('通常');
-      expect(t.calls).toEqual([MAIN]);
-    });
-
-    it('通常のモデルが先に答えれば（または軽いモデルが失敗しても）、通常のモデルの結果を使う', async () => {
-      const slowLite = start({ [MAIN]: { afterMs: 40_000, response: ok('通常') } });
-      await vi.advanceTimersByTimeAsync(40_000);
-      expect(await titleOf(await slowLite.pending)).toBe('通常');
-      expect(slowLite.aborted).toEqual([LITE]);
-      expect(slowLite.logs.join()).not.toContain('failed');
-
-      const failedLite = start({
-        [MAIN]: { afterMs: 82_000, response: ok('通常') },
-        [LITE]: { afterMs: 1_000, response: () => new Response('{}', { status: 503 }) },
-      });
-      await vi.advanceTimersByTimeAsync(82_000);
-      expect(await titleOf(await failedLite.pending)).toBe('通常');
-      expect(failedLite.logs[1]).toBe(
-        JSON.stringify({ endpoint: 'extract', backup: 'failed', upstreamStatus: 503, reason: 'http', finishReason: null }),
-      );
-    });
-
-    it('軽いモデルの応答の形が違うときも、通常のモデルを待つ', async () => {
-      const t = start({
-        [MAIN]: { afterMs: 60_000, response: ok('通常') },
-        [LITE]: { afterMs: 1_000, response: () => geminiResponse({ title: 'x' }) },
-      });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await titleOf(await t.pending)).toBe('通常');
-    });
-
-    it('両方とも答えなければ、85秒で 502（gemini_timeout）', async () => {
-      const t = start({});
-      await vi.advanceTimersByTimeAsync(85_000);
-      const res = await t.pending;
+      const tooSlow = run(101_000);
+      await vi.advanceTimersByTimeAsync(100_000);
+      const res = await tooSlow.pending;
       expect(res.status).toBe(502);
       expect(((await res.json()) as { error: { detail: string } }).error.detail).toBe('gemini_timeout');
-      expect(t.calls).toEqual([MAIN, LITE]);
-    });
-
-    it('軽いモデルの設定が無ければ、通常のモデルだけで 85秒まで待つ', async () => {
-      const t = start({ [MAIN]: { afterMs: 80_000, response: ok('通常') } }, testEnv());
-      await vi.advanceTimersByTimeAsync(80_000);
-      expect(await titleOf(await t.pending)).toBe('通常');
-      expect(t.calls).toEqual([MAIN]);
-    });
+      expect(tooSlow.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('無料枠の上限（429）・キーの誤り（400）はやり直さない', async () => {
